@@ -433,10 +433,10 @@ export default function CalendarPage() {
   // ── Render ────────────────────────────────────────────────────────────────
 
   return (
-    <div className="flex flex-col h-full bg-[#FAFAFA]">
+    <div className="flex flex-col h-full bg-[#FAFAFA] px-4 md:px-6">
 
       {/* ── Header ──────────────────────────────────────────────────────── */}
-      <div className="flex-shrink-0 bg-white border-b border-[#E5E5E5] px-5 py-3">
+      <div className="flex-shrink-0 bg-white border-b border-[#E5E5E5] px-4 md:px-5 py-3">
         <div className="flex items-center justify-between gap-4">
           {/* Month nav */}
           <div className="flex items-center gap-3">

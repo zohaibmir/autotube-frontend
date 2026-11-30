@@ -95,6 +95,8 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
   const [imageProvider, setImageProvider] = useState<string>('')
   const [captionsEnabled, setCaptionsEnabled] = useState(true)
   const [shortsDuration, setShortsDuration] = useState(120)
+  const [shortsMinDuration, setShortsMinDuration] = useState<number | ''>('')
+  const [shortsMaxDuration, setShortsMaxDuration] = useState<number | ''>('')
   const [madeForKids, setMadeForKids] = useState<'auto' | 'kids' | 'not_kids'>('auto')
   // YouTube category for uploads. Empty means "platform default" — the env var — and the label says so,
   // because a silent fallback is how this channel ended up in News & Politics for 74 videos.
@@ -122,6 +124,8 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
     setImageProvider(profile.default_image_provider || '')
     setCaptionsEnabled(profile.captions_enabled !== false)
     setShortsDuration(profile.shorts_duration_seconds ?? 120)
+    setShortsMinDuration(profile.shorts_min_duration_seconds ?? '')
+    setShortsMaxDuration(profile.shorts_max_duration_seconds ?? '')
     setMadeForKids(
       profile.made_for_kids === true ? 'kids'
         : profile.made_for_kids === false ? 'not_kids'
@@ -383,9 +387,45 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
           <span className="text-[11px] text-[#737373]">30-180 seconds; 120s if unset. Applies to generated-script Shorts, not extracted or raw animated clips.</span>
         </label>
 
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block text-xs">
+            Allowed minimum (optional)
+            <input
+              aria-label="Minimum Shorts length"
+              type="number"
+              min={30}
+              max={180}
+              step={1}
+              placeholder="Use target tolerance"
+              value={shortsMinDuration}
+              onChange={event => setShortsMinDuration(event.target.value === '' ? '' : Number(event.target.value))}
+              className="block w-full border rounded p-2 mt-1"
+            />
+          </label>
+          <label className="block text-xs">
+            Allowed maximum (optional)
+            <input
+              aria-label="Maximum Shorts length"
+              type="number"
+              min={30}
+              max={180}
+              step={1}
+              placeholder="Use target tolerance"
+              value={shortsMaxDuration}
+              onChange={event => setShortsMaxDuration(event.target.value === '' ? '' : Number(event.target.value))}
+              className="block w-full border rounded p-2 mt-1"
+            />
+          </label>
+        </div>
+        <p className="text-[11px] text-[#737373] -mt-2">
+          Set both to accept naturally rendered Shorts in that range, even when narration differs from the target. The video is never padded or truncated.
+        </p>
+
         <button
           onClick={() => save.mutate({
             shorts_duration_seconds: shortsDuration,
+            shorts_min_duration_seconds: shortsMinDuration === '' ? null : shortsMinDuration,
+            shorts_max_duration_seconds: shortsMaxDuration === '' ? null : shortsMaxDuration,
             default_visual_source: visualSource,
             default_art_style: visualSource === 'ai_image' ? (artStyle || undefined) : undefined,
             default_image_provider: visualSource === 'ai_image' ? (imageProvider || undefined) : undefined,
@@ -397,7 +437,15 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
             // which is why a list of length 1 means "no variants".
             target_languages: [primaryLanguage, ...extraLanguages],
           })}
-          disabled={save.isPending || isLoading || !!profileError || !Number.isInteger(shortsDuration) || shortsDuration < 30 || shortsDuration > 180}
+          disabled={
+            save.isPending || isLoading || !!profileError
+            || !Number.isInteger(shortsDuration) || shortsDuration < 30 || shortsDuration > 180
+            || (shortsMinDuration === '') !== (shortsMaxDuration === '')
+            || (shortsMinDuration !== '' && (
+              !Number.isInteger(shortsMinDuration) || !Number.isInteger(shortsMaxDuration)
+              || shortsMinDuration < 30 || shortsMaxDuration > 180 || shortsMinDuration > shortsMaxDuration
+            ))
+          }
           className="h-8 px-3 text-[12px] font-medium bg-[#0A0A0A] text-white rounded hover:bg-[#262626] transition-colors disabled:opacity-40 flex items-center gap-1.5"
         >
           {save.isPending ? <Loader2 size={12} strokeWidth={1.5} className="animate-spin" /> : null}

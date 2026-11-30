@@ -196,9 +196,9 @@ export default function SocialPage() {
         </button>
       </div>
 
-      <div className="px-8 space-y-6 pb-12">
+      <div className="px-4 md:px-8 space-y-6 pb-12">
         {/* Stat cards */}
-        <div className="grid grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {statsLoading ? (
             Array.from({ length: 4 }).map((_, i) => (
               <div key={i} className="bg-white border border-[#E5E5E5] rounded-md px-5 py-4 animate-pulse">

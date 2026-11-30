@@ -370,7 +370,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
         {/* W8: insufficient-credits banner — fired by the global 402 interceptor
             whenever a render is blocked by the credit gate on ANY page */}
         {creditBlock && location.pathname !== '/app/billing' && (
-          <div className="flex items-center justify-between gap-3 px-6 py-2.5 border-b text-[13px] bg-[#FEF2F2] border-[#FECACA] text-[#DC2626]">
+          <div className="flex items-center justify-between gap-3 px-4 md:px-6 py-2 border-b text-[13px] bg-[#FEF2F2] border-[#FECACA] text-[#DC2626]">
             <div className="flex items-center gap-2">
               <Zap size={14} strokeWidth={1.5} className="flex-shrink-0" />
               <span>
@@ -392,7 +392,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
         )}
         {/* Usage warning banner - shown at ≥80%, hidden if dismissed or on billing page */}
         {usageData && usageData.plan !== 'enterprise' && usageData.plan !== 'unlimited' && usageData.pct >= 80 && !bannerDismissed && location.pathname !== '/app/billing' && (
-          <div className={`flex items-center justify-between gap-3 px-6 py-2.5 border-b text-[13px] ${
+          <div className={`flex items-center justify-between gap-3 px-4 md:px-6 py-2 border-b text-[13px] ${
             usageData.pct >= 100
               ? 'bg-[#FEF2F2] border-[#FECACA] text-[#DC2626]'
               : 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]'

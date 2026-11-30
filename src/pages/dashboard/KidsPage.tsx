@@ -1469,10 +1469,10 @@ export default function KidsPage() {
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
-    <div className="flex flex-col h-full bg-[#FAFAFA]">
+    <div className="px-4 md:px-6 flex flex-col h-full bg-[#FAFAFA]">
 
       {/* ── Header ──────────────────────────────────────────────────────── */}
-      <div className="flex-shrink-0 bg-white border-b border-[#E5E5E5] px-5 py-3">
+      <div className="flex-shrink-0 bg-white border-b border-[#E5E5E5] px-4 md:px-5 py-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-7 h-7 rounded-md bg-[#F5F5F5] border border-[#E5E5E5] flex items-center justify-center">

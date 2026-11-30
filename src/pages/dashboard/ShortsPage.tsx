@@ -572,6 +572,9 @@ function ScriptMode({ channels }: { channels: Array<{ slug: string; name?: strin
           {job.measured_duration_seconds != null && <p className="text-xs">
             Actual: {job.measured_duration_seconds.toFixed(1)}s / target: {job.duration_seconds}s
           </p>}
+          {job.duration_adjusted && <p className="text-xs text-[#B45309]">
+            Accepted at the {job.duration_seconds}s profile; requested target was {job.requested_duration_seconds}s. The video was not padded or truncated.
+          </p>}
           {job.thumbnail_data_url && <img src={job.thumbnail_data_url} alt="Uploaded portrait cover" className="w-36 aspect-[9/16] object-cover rounded" />}
           {job.thumbnail && <div className="text-xs space-y-2">
             <p>{job.thumbnail.ok ? 'Cover accepted by YouTube; check its displayed crop on YouTube.' :
@@ -861,7 +864,7 @@ export default function ShortsPage() {
   const library = libraryData?.shorts ?? []
 
   return (
-    <div className="p-6 max-w-3xl">
+    <div className="px-4 md:px-6 max-w-3xl">
 
       {/* ── Page header ───────────────────────────────────────────────────── */}
       <div className="mb-6">

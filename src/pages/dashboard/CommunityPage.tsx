@@ -229,7 +229,7 @@ export default function CommunityPage() {
   const draftColor = draftLen > 500 ? '#DC2626' : draftLen > 350 ? '#D97706' : '#16A34A'
 
   return (
-    <div className="p-6 max-w-3xl">
+    <div className="px-4 md:px-6 max-w-3xl">
 
       {/* ── Page header ───────────────────────────────────────────────────── */}
       <div className="mb-6">

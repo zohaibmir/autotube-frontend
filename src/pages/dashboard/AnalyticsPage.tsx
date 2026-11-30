@@ -1270,7 +1270,7 @@ export default function AnalyticsPage() {
     : 'Never synced'
 
   return (
-    <div className="p-6 max-w-[1200px]">
+    <div className="px-4 md:px-6 max-w-[1200px]">
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <div>
@@ -1304,7 +1304,7 @@ export default function AnalyticsPage() {
       </div>
 
       {/* ── Stat cards ─────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <StatCard
           label="Total Videos"
           value={loading ? '—' : fmt(stats.total_videos ?? videos.length)}
@@ -1332,7 +1332,7 @@ export default function AnalyticsPage() {
       </div>
 
       {/* ── Middle row: costs + YPP ────────────────────────────────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
 
         {/* API cost breakdown (2/3 width) */}
         <div className="lg:col-span-2 bg-white border border-[#E5E5E5] rounded-lg p-5">

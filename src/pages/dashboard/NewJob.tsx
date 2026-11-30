@@ -263,7 +263,7 @@ export default function NewJob() {
   }
 
   return (
-    <div className="max-w-2xl">
+    <div className="px-4 md:px-6 max-w-2xl">
       <button
         onClick={() => (step === 0 ? navigate('/app/jobs') : setStep(step - 1))}
         className="inline-flex items-center gap-1.5 text-sm text-[#A3A3A3] hover:text-[#0A0A0A] mb-6 transition-colors"

@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import { useQueue, useQueueAdd, useQueueRemove, useQueueReorder } from '@hooks/useJobs'
 import { useChannels } from '@hooks/useJobs'
-import { calendarApi, schedulerApi } from '@api/services'
+import { calendarApi, queueApi, schedulerApi } from '@api/services'
 import { useQueryClient } from '@tanstack/react-query'
 import { useToast } from '@components/Toast'
 import { apiErrorMessage } from '@lib/apiError'
@@ -380,9 +380,14 @@ function BulkAddModal({
   const handle = async () => {
     if (!topics.length) return
     setBusy(true)
-    await onAdd(topics.slice(0, 50), channelSlug || undefined, contentType)
-    setBusy(false)
-    onClose()
+    try {
+      await onAdd(topics.slice(0, 50), channelSlug || undefined, contentType)
+      onClose()
+    } catch {
+      return
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -646,31 +651,28 @@ export default function QueuePage() {
   }
 
   const handleBulkAdd = async (topics: string[], channelSlug?: string, contentType?: string) => {
-    let added = 0
-    let skipped = 0
-    const payload = contentType ? { content_type: contentType } : undefined
-    for (const topic of topics) {
-      try {
-        const res = await addMutation.mutateAsync({
-          topic,
-          channelSlug: channelSlug || filterSlug || undefined,
-          contentType,
-          payload,
-        })
-        if (res?.duplicate) skipped++
-        else added++
-      } catch {
-        // skip failed topics
+    try {
+      const res = await queueApi.bulkAdd(
+        topics,
+        channelSlug || filterSlug || undefined,
+        contentType,
+        contentType ? { content_type: contentType } : undefined,
+      )
+      const added = Number(res?.added ?? 0)
+      const skipped = Number(res?.skipped ?? 0)
+      queryClient.invalidateQueries({ queryKey: ['queue'], exact: false })
+      if (added && skipped) {
+        toast.info(`${added} added · ${skipped} skipped as duplicates`)
+      } else if (added) {
+        toast.success(`${added} topic${added !== 1 ? 's' : ''} added to the end of the queue`)
+      } else if (skipped) {
+        toast.info(`${skipped} topic${skipped !== 1 ? 's' : ''} were duplicates, so nothing was added`)
+      } else {
+        toast.error('No topics added')
       }
-    }
-    if (added && skipped) {
-      toast.info(`${added} added · ${skipped} skipped as duplicates`)
-    } else if (added) {
-      toast.success(`${added} topic${added !== 1 ? 's' : ''} added to the end of the queue`)
-    } else if (skipped) {
-      toast.info(`${skipped} topic${skipped !== 1 ? 's' : ''} were duplicates, so nothing was added`)
-    } else {
-      toast.error('No topics added')
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Failed to add topics'))
+      throw err
     }
   }
 

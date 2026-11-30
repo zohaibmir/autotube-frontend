@@ -319,7 +319,7 @@ export default function DashboardHome() {
     .slice(0, 5)
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="px-4 md:px-6 py-4 space-y-6">
 
       {/* Header */}
       <div className="flex items-center justify-between">
@@ -422,7 +422,7 @@ export default function DashboardHome() {
       )}
 
       {/* Stat cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         {stats.map((s) => (
           <div key={s.label} className="bg-white border border-[#E5E5E5] rounded-md px-5 py-4">
             <div className="flex items-center justify-between mb-3">
@@ -436,7 +436,7 @@ export default function DashboardHome() {
       </div>
 
       {/* Quick Actions */}
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         {/* Ideas Engine */}
         <Link
           to="/app/create/ideas"

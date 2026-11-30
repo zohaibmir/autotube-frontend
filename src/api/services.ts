@@ -367,6 +367,24 @@ export const queueApi = {
     return response.data
   },
 
+  // POST /api/queue/bulk-add
+  bulkAdd: async (
+    topics: string[],
+    channelSlug?: string,
+    contentType?: string,
+    payload?: Record<string, unknown>,
+    dedupe = true,
+  ) => {
+    const response = await apiClient.post('/api/queue/bulk-add', {
+      topics,
+      channel_slug: channelSlug ?? null,
+      content_type: contentType ?? null,
+      payload: payload ?? null,
+      dedupe,
+    })
+    return response.data
+  },
+
   // DELETE /api/queue/delete/:id
   remove: async (id: string | number) => {
     const response = await apiClient.delete(`/api/queue/delete/${id}`)
@@ -1313,6 +1331,8 @@ export const channelProfilesApi = {
   // POST /api/channel-profiles/{slug} (partial save — only sent fields are updated)
   update: async (slug: string, fields: {
     shorts_duration_seconds?: number
+    shorts_min_duration_seconds?: number | null
+    shorts_max_duration_seconds?: number | null
     default_visual_source?: string
     default_art_style?: string
     default_image_provider?: string

@@ -147,7 +147,7 @@ export default function ChannelsPage() {
   return (
     <div className="min-h-screen bg-[#FAFAFA]">
       {/* Header */}
-      <div className="px-8 pt-8 pb-4 flex items-center justify-between">
+      <div className="px-4 md:px-8 pt-6 pb-4 flex items-center justify-between">
         <div>
           <h1 className="text-xl font-semibold text-[#0A0A0A]">Channels</h1>
           <p className="text-sm text-[#A3A3A3] mt-0.5">
@@ -196,7 +196,7 @@ export default function ChannelsPage() {
         </div>
       </div>
 
-      <div className="px-8 pb-12">
+      <div className="px-4 md:px-8 pb-12">
         {isLoading ? (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {[1, 2, 3].map((i) => <SkeletonCard key={i} />)}

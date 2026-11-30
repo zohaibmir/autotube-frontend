@@ -2720,14 +2720,14 @@ export default function Settings() {
   }
 
   return (
-    <div className="p-6">
-      <div className="mb-6">
+    <div className="px-4 py-4 md:px-6">
+      <div className="mb-4 md:mb-6">
         <h1 className="text-[18px] font-semibold text-[#0A0A0A]">Settings</h1>
         <p className="text-[13px] text-[#525252] mt-0.5">API keys, integrations, preferences, and account.</p>
       </div>
 
       {/* Underline tab bar */}
-      <div role="tablist" aria-label="Settings sections" className="flex border-b border-[#E5E5E5] mb-6">
+      <div role="tablist" aria-label="Settings sections" className="flex border-b border-[#E5E5E5] mb-4 md:mb-6">
         {visibleTabs.map((tab) => (
           <button
             key={tab.id}

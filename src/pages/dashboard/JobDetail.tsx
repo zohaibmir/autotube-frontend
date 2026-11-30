@@ -272,7 +272,7 @@ export default function JobDetail() {
 
   return (
     <div className="min-h-screen bg-[#FAFAFA]">
-      <div className="px-8 pt-8 pb-2">
+      <div className="px-4 md:px-8 pt-6 pb-2">
       <Link to="/app/jobs" className="inline-flex items-center gap-1.5 text-sm text-[#A3A3A3] hover:text-[#0A0A0A] mb-6 transition-colors">
         <ArrowLeft size={13} strokeWidth={1.5} /> Back to Jobs
       </Link>

@@ -110,27 +110,31 @@ export default function AIIdeasModal({
   const addSelected = async () => {
     if (!selectedIdeas.length) return
     setAdding(true)
-    let added = 0
-    let skipped = 0
-    for (const idea of selectedIdeas) {
-      try {
-        const res = await addIdea(idea, false)
-        if (res?.duplicate !== true) added++
-        else skipped++
-      } catch { /* skip failed adds */ }
+    try {
+      const res = await queueApi.bulkAdd(
+        selectedIdeas.map((idea) => idea.topic),
+        channelSlug || undefined,
+        contentType,
+        { content_type: contentType },
+      )
+      const added = Number(res?.added ?? 0)
+      const skipped = Number(res?.skipped ?? 0)
+      qc.invalidateQueries({ queryKey: ['queue'], exact: false })
+      qc.invalidateQueries({ queryKey: ['queue-history'], exact: false })
+      if (added && skipped) {
+        toast.info(`${added} added · ${skipped} skipped as duplicates`)
+      } else if (added) {
+        toast.success(`${added} idea${added !== 1 ? 's' : ''} added to the end of the queue`)
+      } else if (skipped) {
+        toast.info(`${skipped} skipped as duplicates`)
+      }
+      setIdeas((prev) => prev.filter((i) => !selected.has(i.topic_key ?? '')))
+      setSelected(new Set())
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Failed to add ideas'))
+    } finally {
+      setAdding(false)
     }
-    qc.invalidateQueries({ queryKey: ['queue'], exact: false })
-    qc.invalidateQueries({ queryKey: ['queue-history'], exact: false })
-    setAdding(false)
-    if (added && skipped) {
-      toast.info(`${added} added · ${skipped} skipped as duplicates`)
-    } else if (added) {
-      toast.success(`${added} idea${added !== 1 ? 's' : ''} added to the end of the queue`)
-    } else if (skipped) {
-      toast.info(`${skipped} skipped as duplicates`)
-    }
-    setIdeas((prev) => prev.filter((i) => !selected.has(i.topic_key ?? '')))
-    setSelected(new Set())
   }
 
   const reAdd = async (idea: Idea) => {

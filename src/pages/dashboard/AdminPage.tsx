@@ -665,7 +665,7 @@ export default function AdminPage() {
   if (user && !isAdmin) return <Navigate to="/app" replace />
 
   return (
-    <div className="p-6 max-w-[1200px]">
+    <div className="px-4 md:px-6 max-w-[1200px]">
       {/* ── Header ──────────────────────────────────────────────────────── */}
       <div className="flex items-center justify-between mb-6">
         <div>
@@ -698,7 +698,7 @@ export default function AdminPage() {
       </div>
 
       {/* ── System Health ─────────────────────────────────────────────── */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
         <HealthCard
           label="API Keys"
           value={byokQuery.isLoading ? '—' : `${connectedCount}/${totalServices}`}
@@ -745,7 +745,7 @@ export default function AdminPage() {
       <MarginSection data={marginQuery.data} isLoading={marginQuery.isLoading} />
 
       {/* ── AI Intelligence ───────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
         <DigestSection channelSlug={channelSlug} />
         <InsightsSection channelSlug={channelSlug} />
       </div>

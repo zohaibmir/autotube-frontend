@@ -122,7 +122,7 @@ export default function JobsList() {
     <div className="min-h-screen bg-[#FAFAFA]">
       {/* Lock-status banner */}
       {isLocked && (
-        <div className="mx-8 mb-2 flex items-center gap-3 bg-[#EFF6FF] border border-[#BFDBFE] rounded-md px-4 py-2.5">
+        <div className="mx-4 md:mx-8 mb-2 flex items-center gap-3 bg-[#EFF6FF] border border-[#BFDBFE] rounded-md px-4 py-2.5">
           <Lock size={13} strokeWidth={1.5} className="text-[#2563EB] shrink-0" />
           <div className="flex-1 min-w-0">
             <span className="text-[12px] font-medium text-[#1D4ED8]">Pipeline running</span>
@@ -144,7 +144,7 @@ export default function JobsList() {
       )}
 
       {/* Header */}
-      <div className="px-8 pt-8 pb-4 flex items-center justify-between">
+      <div className="px-4 md:px-8 pt-6 pb-4 flex items-center justify-between">
         <div>
           <h1 className="text-xl font-semibold text-[#0A0A0A]">Jobs</h1>
           <p className="text-sm text-[#A3A3A3] mt-0.5">All video generation jobs across your channels.</p>
@@ -158,7 +158,7 @@ export default function JobsList() {
       </div>
 
       {/* Filters + Bulk actions */}
-      <div className="px-8 pb-4 space-y-3">
+      <div className="px-4 md:px-8 pb-4 space-y-3">
         <div className="flex flex-col sm:flex-row gap-3">
           <div className="relative flex-grow max-w-xs">
             <Search size={14} strokeWidth={1.5} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#A3A3A3]" />
@@ -251,8 +251,8 @@ export default function JobsList() {
       </div>
 
       {/* Table */}
-      <div className="px-8 pb-12">
-      <div className="bg-white border border-[#E5E5E5] rounded-md overflow-hidden">
+      <div className="px-4 md:px-8 pb-12">
+      <div className="overflow-x-auto bg-white border border-[#E5E5E5] rounded-md">
         <table className="w-full">
           <thead className="bg-[#FAFAFA] border-b border-[#E5E5E5]">
             <tr>
@@ -366,7 +366,7 @@ export default function JobsList() {
 
       {/* Pagination */}
       {filtered.length > PAGE_SIZE && (
-        <div className="px-8 flex items-center justify-between mt-4 text-sm text-[#A3A3A3]">
+        <div className="px-4 md:px-8 flex items-center justify-between mt-4 text-sm text-[#A3A3A3]">
           <span>
             Showing {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filtered.length)} of {filtered.length} jobs
           </span>
