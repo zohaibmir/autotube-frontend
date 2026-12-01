@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Route } from '@playwright/test'
 import { gotoAuthed } from './helpers'
 
 const JOBS = [
@@ -6,9 +6,22 @@ const JOBS = [
   { job_id: 'error-1', topic: 'Bird facts', status: 'error', progress: 40, channel_slug: 'wild', start_time: '2026-11-30T10:00:00Z' },
 ]
 
+function fulfillFilteredJobs(route: Route) {
+  const url = new URL(route.request().url())
+  const search = (url.searchParams.get('search') ?? '').toLowerCase()
+  const status = url.searchParams.get('status')
+  const channel = url.searchParams.get('channel_slug')
+  const jobs = JOBS.filter((job) =>
+    (!search || `${job.topic} ${job.job_id} ${job.channel_slug}`.toLowerCase().includes(search))
+    && (!status || job.status === status)
+    && (!channel || job.channel_slug === channel),
+  )
+  return route.fulfill({ json: { ok: true, jobs, total: jobs.length, limit: 25, offset: 0 } })
+}
+
 test.describe('Jobs list workflows', () => {
   test('filters persist in the URL and narrow visible jobs', async ({ page }) => {
-    await page.route('**/api/pipeline/jobs**', (route) => route.fulfill({ json: { ok: true, jobs: JOBS } }))
+    await page.route('**/api/pipeline/jobs**', fulfillFilteredJobs)
     await page.route('**/api/pipeline/lock-status', (route) => route.fulfill({ json: { running: false, jobs: [] } }))
     await gotoAuthed(page, '/app/jobs')
     await page.getByRole('button', { name: 'error', exact: true }).click()

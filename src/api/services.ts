@@ -140,8 +140,31 @@ export interface JobQuote {
 export const jobsApi = {
   // GET /api/pipeline/jobs
   list: async (params?: { search?: string; status?: string }) => {
-    const response = await apiClient.get<{ ok: boolean; jobs: Job[] }>('/api/pipeline/jobs', { params })
+    const response = await apiClient.get<{ ok: boolean; jobs: Job[] }>('/api/pipeline/jobs', {
+      params: { ...params, limit: 100 },
+    })
     return response.data.jobs ?? []
+  },
+  listPage: async (params?: {
+    search?: string
+    status?: string
+    channel_slug?: string
+    limit?: number
+    offset?: number
+  }): Promise<{ jobs: Job[]; total: number; limit: number; offset: number }> => {
+    const response = await apiClient.get<{
+      ok: boolean
+      jobs: Job[]
+      total: number
+      limit: number
+      offset: number
+    }>('/api/pipeline/jobs', { params })
+    return {
+      jobs: response.data.jobs ?? [],
+      total: response.data.total ?? response.data.jobs?.length ?? 0,
+      limit: response.data.limit ?? params?.limit ?? 25,
+      offset: response.data.offset ?? params?.offset ?? 0,
+    }
   },
 
   get: async (jobId: string): Promise<Job | undefined> => {

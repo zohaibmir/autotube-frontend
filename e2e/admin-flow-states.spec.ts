@@ -1,0 +1,193 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type Page } from '@playwright/test'
+import { BASE_URL, realErrors } from './helpers'
+
+const margin = {
+  ok: true,
+  days: 30,
+  generated_at: '2026-12-01T00:00:00Z',
+  throttle_ratio: 0.75,
+  totals: {
+    users: 2,
+    paying_users: 1,
+    revenue_usd: 29,
+    cost_usd: 4.25,
+    priced_cost_usd: 3,
+    margin_pct: 89.7,
+    custom_priced_users: 0,
+  },
+  by_plan: [
+    { plan: 'pro', users: 1, revenue_usd: 29, cost_usd: 3, margin_pct: 89.7, custom_pricing: false },
+    { plan: 'free', users: 1, revenue_usd: 0, cost_usd: 1.25, margin_pct: null, custom_pricing: false },
+  ],
+  top_spenders: [{
+    user_id: 'user-1234',
+    email: 'creator@example.com',
+    plan: 'pro',
+    credits_remaining: 42,
+    cost_usd: 3,
+    events: 8,
+    byok_events: 1,
+    revenue_usd: 29,
+    margin_pct: 89.7,
+    custom_pricing: false,
+    throttled: false,
+    top_provider: 'elevenlabs',
+  }],
+  users: [],
+}
+
+async function primeRole(page: Page, role: 'user' | 'super_admin') {
+  await page.addInitScript((nextRole) => {
+    localStorage.setItem('vidora_access_token', 'e2e-token')
+    localStorage.setItem('vidora_refresh_token', 'e2e-refresh')
+    localStorage.setItem('vidora_user', JSON.stringify({
+      id: 'admin-e2e',
+      email: 'operator@example.com',
+      name: 'Operator',
+      plan: roleToPlan(nextRole),
+      role: nextRole,
+      created_at: '2026-01-01T00:00:00Z',
+    }))
+    function roleToPlan(value: string) {
+      return value === 'super_admin' ? 'unlimited' : 'free'
+    }
+  }, role)
+  await page.route('**/api/auth/me', (route) => route.fulfill({
+    json: {
+      user_id: role === 'super_admin' ? 'admin-e2e' : 'user-e2e',
+      email: 'operator@example.com',
+      plan: role === 'super_admin' ? 'unlimited' : 'free',
+      role,
+    },
+  }))
+}
+
+async function mockAdminApis(page: Page, options: { marginFailsOnce?: boolean } = {}) {
+  let marginAttempts = 0
+  const schedulerScopes: string[] = []
+  await page.route('**/api/channels?*', (route) => route.fulfill({
+    json: { ok: true, scope: 'all', channels: [{ slug: 'alpha', name: 'Alpha', is_mine: true }] },
+  }))
+  await page.route('**/api/billing/usage', (route) => route.fulfill({
+    json: { plan: 'unlimited', used: 0, limit: -1, pct: 0, credits_remaining: 9999 },
+  }))
+  await page.route('**/api/queue/pending*', (route) => route.fulfill({
+    json: { ok: true, items: [] },
+  }))
+  await page.route('**/api/auth/refresh', (route) => route.fulfill({
+    json: { access_token: 'e2e-refreshed', refresh_token: 'e2e-refresh' },
+  }))
+  await page.route('**/api/user/api-keys', (route) => route.fulfill({
+    json: { keys: { anthropic: true, elevenlabs: true, pexels: true, suno: true } },
+  }))
+  await page.route('**/api/scheduler/status*', (route) => {
+    const scope = new URL(route.request().url()).searchParams.get('channel_slug') ?? ''
+    schedulerScopes.push(scope)
+    return route.fulfill({ json: {
+      ok: true,
+      status: { running: true, last_run: '2026-12-01T00:00:00Z' },
+      queue: { pending_count: scope ? 2 : 5 },
+    } })
+  })
+  await page.route('**/api/db/costs', (route) => route.fulfill({ json: [{ cost: 4.25 }] }))
+  await page.route('**/api/admin/margin*', (route) => {
+    marginAttempts += 1
+    if (options.marginFailsOnce && marginAttempts === 1) {
+      return route.fulfill({ status: 503, json: { detail: 'Margin unavailable' } })
+    }
+    return route.fulfill({ json: margin })
+  })
+  await page.route('**/api/analytics/digest*', (route) => route.fulfill({
+    json: { status: 'insufficient_data', message: 'Sync at least three videos.' },
+  }))
+  await page.route('**/api/analytics/insights*', (route) => route.fulfill({
+    json: { status: 'ok', insights: [] },
+  }))
+  await page.route('**/api/analytics/status*', (route) => route.fulfill({
+    json: { ok: true, status: 'ok', last_sync: '2026-12-01T00:00:00Z' },
+  }))
+  await page.route('**/api/analytics/history*', (route) => route.fulfill({ json: { history: [] } }))
+  return { schedulerScopes, getMarginAttempts: () => marginAttempts }
+}
+
+async function mockShellApis(page: Page) {
+  await page.route('**/api/billing/usage', (route) => route.fulfill({
+    json: { plan: 'free', used: 0, limit: 100, pct: 0, credits_remaining: 100 },
+  }))
+  await page.route('**/api/queue/pending*', (route) => route.fulfill({
+    json: { ok: true, items: [] },
+  }))
+  await page.route('**/api/auth/refresh', (route) => route.fulfill({
+    json: { access_token: 'e2e-refreshed', refresh_token: 'e2e-refresh' },
+  }))
+}
+
+test.describe('Admin operational workflow', () => {
+  test('renders platform health, filters scheduler by channel, and keeps working links', async ({ page }) => {
+    await primeRole(page, 'super_admin')
+    const state = await mockAdminApis(page)
+    await page.goto(`${BASE_URL}/app/admin`)
+
+    await expect(page.getByRole('heading', { name: 'Admin', exact: true })).toBeVisible()
+    await expect(page.getByText('Gross margin by customer')).toBeVisible()
+    await expect(page.getByText('89.7%').first()).toBeVisible()
+    await page.getByRole('combobox', { name: 'Admin channel scope' }).selectOption('alpha')
+    await expect.poll(() => state.schedulerScopes).toContain('alpha')
+    await page.getByRole('link', { name: /Manage in Settings/ }).click()
+    await expect(page).toHaveURL(/\/app\/settings$/)
+  })
+
+  test('margin failure is visible and retryable without hiding the rest of admin', async ({ page }) => {
+    await primeRole(page, 'super_admin')
+    const state = await mockAdminApis(page, { marginFailsOnce: true })
+    await page.goto(`${BASE_URL}/app/admin`)
+
+    await expect(page.getByRole('alert').filter({ hasText: 'Could not load customer margin data.' })).toBeVisible()
+    await expect(page.getByText('Weekly AI Digest')).toBeVisible()
+    await page.getByRole('button', { name: 'Retry margin' }).click()
+    await expect(page.getByText('Gross margin by customer')).toBeVisible()
+    expect(state.getMarginAttempts()).toBe(2)
+  })
+
+  test('non-admin direct navigation redirects without starting cross-account requests', async ({ page }) => {
+    const errors: string[] = []
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text())
+    })
+    await primeRole(page, 'user')
+    await mockShellApis(page)
+    const adminRequests: string[] = []
+    await page.route('**/api/admin/**', (route) => {
+      adminRequests.push(route.request().url())
+      return route.fulfill({ status: 403, json: { detail: 'Admin access required' } })
+    })
+    await page.route('**/api/channels?all=true', (route) => {
+      adminRequests.push(route.request().url())
+      return route.fulfill({ status: 403, json: { detail: 'Admin access required' } })
+    })
+    await page.goto(`${BASE_URL}/app/admin`)
+
+    await expect(page).toHaveURL(/\/app$/)
+    expect(adminRequests).toEqual([])
+    expect(realErrors(errors)).toEqual([])
+  })
+
+  test('admin page remains accessible and within the mobile viewport', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await primeRole(page, 'super_admin')
+    await mockAdminApis(page)
+    await page.goto(`${BASE_URL}/app/admin`)
+    await expect(page.getByRole('heading', { name: 'Admin', exact: true })).toBeVisible()
+
+    const dimensions = await page.evaluate(() => ({
+      clientWidth: document.documentElement.clientWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+    }))
+    expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth + 1)
+    const audit = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+      .analyze()
+    expect(audit.violations).toEqual([])
+  })
+})

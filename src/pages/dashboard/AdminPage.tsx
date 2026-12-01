@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Navigate } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Activity, Brain, RefreshCw, Key, Layers,
@@ -55,7 +55,7 @@ function HealthCard({
 }) {
   const stateColor = {
     ok:      'text-[#16A34A]',
-    warn:    'text-[#D97706]',
+    warn:    'text-[#B45309]',
     error:   'text-[#DC2626]',
     neutral: 'text-[#A3A3A3]',
   }[state]
@@ -79,13 +79,12 @@ function HealthCard({
       </div>
       {sub && <span className="text-[11px] text-[#A3A3A3]">{sub}</span>}
       {linkLabel && linkPath && (
-        <a
-          href={linkPath}
-          onClick={(e) => { e.preventDefault(); window.location.hash = linkPath }}
+        <Link
+          to={linkPath}
           className={`text-[11px] font-medium flex items-center gap-0.5 ${stateColor} hover:underline`}
         >
           {linkLabel} <ArrowRight size={10} strokeWidth={1.5} />
-        </a>
+        </Link>
       )}
     </div>
   )
@@ -346,6 +345,9 @@ function SyncSection({ channelSlug }: { channelSlug: string }) {
   const nextSync = status?.next_sync
   const syncFreq = status?.sync_frequency ?? status?.settings?.sync_frequency ?? '—'
 
+  const statusFailed = statusQuery.isError
+  const historyFailed = historyQuery.isError
+
   return (
     <div className="bg-white border border-[#E5E5E5] rounded-lg overflow-hidden">
       {/* Header */}
@@ -362,8 +364,9 @@ function SyncSection({ channelSlug }: { channelSlug: string }) {
           )}
           <button
             onClick={() => syncMutation.mutate()}
-            disabled={syncing}
-            className="flex items-center gap-1.5 h-7 px-3 text-[11px] font-medium bg-[#0A0A0A] text-white rounded hover:bg-[#262626] transition-colors disabled:opacity-40"
+            disabled={syncing || statusFailed}
+            className="app-button-primary flex items-center gap-1.5"
+            aria-label="Sync YouTube analytics now"
           >
             <RefreshCw size={11} strokeWidth={1.5} className={syncing ? 'animate-spin' : ''} />
             {syncing ? 'Syncing…' : 'Sync Now'}
@@ -377,6 +380,11 @@ function SyncSection({ channelSlug }: { channelSlug: string }) {
           <Skeleton className="h-3 w-32" />
           <Skeleton className="h-3 w-24" />
           <Skeleton className="h-3 w-28" />
+        </div>
+      ) : statusFailed ? (
+        <div role="alert" className="px-5 py-4 flex items-center justify-between gap-3 border-b border-[#F5F5F5]">
+          <span className="text-[12px] text-[#B91C1C]">Could not load analytics sync status.</span>
+          <button type="button" onClick={() => statusQuery.refetch()} className="app-button text-[11px]">Retry</button>
         </div>
       ) : (
         <div className="px-5 py-4 flex flex-wrap gap-6 border-b border-[#F5F5F5]">
@@ -427,6 +435,11 @@ function SyncSection({ channelSlug }: { channelSlug: string }) {
             </div>
           ))}
         </div>
+      ) : historyFailed ? (
+        <div role="alert" className="px-5 py-5 flex items-center justify-between gap-3 text-[12px] text-[#B91C1C]">
+          <span>Could not load sync history.</span>
+          <button type="button" onClick={() => historyQuery.refetch()} className="app-button">Retry</button>
+        </div>
       ) : history.length === 0 ? (
         <div className="px-5 py-5 text-[12px] text-[#A3A3A3] text-center">
           No sync history yet. Run a sync to start tracking.
@@ -460,14 +473,26 @@ function SyncSection({ channelSlug }: { channelSlug: string }) {
 function MarginSection({
   data,
   isLoading,
+  isError,
+  onRetry,
 }: {
   data?: Awaited<ReturnType<typeof adminApi.margin>>
   isLoading: boolean
+  isError: boolean
+  onRetry: () => void
 }) {
   if (isLoading) {
     return (
       <div className="border border-[#E5E5E5] rounded-lg p-5 mb-6">
         <p className="text-[12px] text-[#A3A3A3]">Loading margin…</p>
+      </div>
+    )
+  }
+  if (isError) {
+    return (
+      <div role="alert" className="app-surface flex items-center justify-between gap-3 px-5 py-4 mb-6 border-[#FECACA] bg-[#FEF2F2]">
+        <p className="text-[12px] text-[#B91C1C]">Could not load customer margin data.</p>
+        <button type="button" onClick={onRetry} className="app-button">Retry margin</button>
       </div>
     )
   }
@@ -546,7 +571,12 @@ function MarginSection({
             No provider spend recorded yet. This fills in once real renders run through the meter.
           </p>
         ) : (
-          <div className="overflow-x-auto">
+          <div
+            className="overflow-x-auto"
+            role="region"
+            aria-label="Customer margin table"
+            tabIndex={0}
+          >
             <table className="w-full text-[12px]">
               <thead>
                 <tr className="text-[10px] uppercase tracking-widest text-[#A3A3A3]">
@@ -594,8 +624,7 @@ function MarginSection({
 
 // ─── Admin Page ───────────────────────────────────────────────────────────────
 
-export default function AdminPage() {
-  const { user } = useAuthStore()
+function AdminDashboard() {
   // The job filter spans every account, so it asks for the deployment-wide channel list explicitly --
   // this is the one place that legitimately wants it.
   const { data: channels = [] } = useChannels(true)
@@ -609,7 +638,7 @@ export default function AdminPage() {
   })
 
   const schedulerQuery = useQuery({
-    queryKey: ['admin-scheduler'],
+    queryKey: ['admin-scheduler', channelSlug],
     queryFn:  () => schedulerApi.status(channelSlug || undefined),
     staleTime: 60_000,
   })
@@ -626,6 +655,7 @@ export default function AdminPage() {
     queryKey: ['admin-margin'],
     queryFn:  () => adminApi.margin(30),
     staleTime: 5 * 60_000,
+    retry: false,
   })
 
   // Derived health values
@@ -651,23 +681,14 @@ export default function AdminPage() {
     costsQuery.refetch()
     marginQuery.refetch()
   }
-
-  // Client-side gate - the nav link is already hidden for non-admins, this
-  // blocks direct URL navigation too. Placed after all hooks (Rules of
-  // Hooks) so the guard doesn't change hook-call order across renders.
-  // The backend endpoints this page calls are shared with the regular per-channel Analytics/Settings
-  // pages, so this is a UI-level guard -- but it is no longer the *only* guard. TEST.md §29.22/§29.23
-  // scoped those endpoints: `resolve_owned_channel()` returns a channel the caller owns or refuses,
-  // and never `None` (which is what used to widen a query to every channel on the deployment). So a
-  // customer who reaches one of them directly gets their own channel's data or a 404, not the
-  // platform's. This redirect is the courtesy on top of that.
-  const isAdmin = user?.role === 'admin' || user?.role === 'super_admin'
-  if (user && !isAdmin) return <Navigate to="/app" replace />
+  const isRefreshing = byokQuery.isFetching || schedulerQuery.isFetching
+    || costsQuery.isFetching || marginQuery.isFetching
+  const systemHealthFailed = byokQuery.isError || schedulerQuery.isError || costsQuery.isError
 
   return (
     <div className="app-page">
       {/* ── Header ──────────────────────────────────────────────────────── */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="app-page-header">
         <div>
           <h1 className="app-page-title">Admin</h1>
           <p className="app-page-description">Platform intelligence, AI insights, and system health.</p>
@@ -675,6 +696,7 @@ export default function AdminPage() {
         <div className="flex items-center gap-2">
           {channels.length > 0 && (
             <select
+              aria-label="Admin channel scope"
               value={channelSlug}
               onChange={(e) => setChannelSlug(e.target.value)}
               className="h-7 pl-2 pr-7 text-[11px] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors appearance-none"
@@ -689,28 +711,36 @@ export default function AdminPage() {
           )}
           <button
             onClick={refetchAll}
-            className="flex items-center gap-1.5 h-7 px-3 text-[11px] font-medium text-[#525252] border border-[#E5E5E5] rounded hover:border-[#D4D4D4] transition-colors"
+            disabled={isRefreshing}
+            className="app-button flex items-center gap-1.5"
           >
-            <RefreshCw size={11} strokeWidth={1.5} />
-            Refresh
+            <RefreshCw size={11} strokeWidth={1.5} className={isRefreshing ? 'animate-spin' : ''} />
+            {isRefreshing ? 'Refreshing' : 'Refresh'}
           </button>
         </div>
       </div>
+
+      {systemHealthFailed && (
+        <div role="alert" className="app-surface mb-4 flex flex-wrap items-center justify-between gap-3 border-[#FECACA] bg-[#FEF2F2] px-4 py-3">
+          <span className="text-[12px] text-[#B91C1C]">Some system health data could not be loaded.</span>
+          <button type="button" onClick={refetchAll} className="app-button">Retry system health</button>
+        </div>
+      )}
 
       {/* ── System Health ─────────────────────────────────────────────── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
         <HealthCard
           label="API Keys"
-          value={byokQuery.isLoading ? '—' : `${connectedCount}/${totalServices}`}
-          sub={connectedCount < totalServices ? `${totalServices - connectedCount} service${totalServices - connectedCount !== 1 ? 's' : ''} missing` : 'All services connected'}
+          value={byokQuery.isLoading || byokQuery.isError ? '—' : `${connectedCount}/${totalServices}`}
+          sub={byokQuery.isError ? 'Could not read service keys' : connectedCount < totalServices ? `${totalServices - connectedCount} service${totalServices - connectedCount !== 1 ? 's' : ''} missing` : 'All services connected'}
           icon={<Key size={14} strokeWidth={1.5} />}
-          state={byokQuery.isLoading ? 'neutral' : byokState}
+          state={byokQuery.isLoading || byokQuery.isError ? 'neutral' : byokState}
           linkLabel="Manage in Settings"
           linkPath="/app/settings"
         />
         <HealthCard
           label="Scheduler"
-          value={schedulerQuery.isLoading ? '—' : schedulerOk ? 'Running' : 'Idle'}
+          value={schedulerQuery.isLoading || schedulerQuery.isError ? '—' : schedulerOk ? 'Running' : 'Idle'}
           sub={
             scheduler?.status?.last_run
               ? `Last run ${fmtRelative(scheduler.status.last_run)}`
@@ -719,11 +749,11 @@ export default function AdminPage() {
                 : 'No recent runs'
           }
           icon={<Activity size={14} strokeWidth={1.5} />}
-          state={schedulerQuery.isLoading ? 'neutral' : schedulerState}
+          state={schedulerQuery.isLoading || schedulerQuery.isError ? 'neutral' : schedulerState}
         />
         <HealthCard
           label="Queue Depth"
-          value={schedulerQuery.isLoading ? '—' : queueDepth !== null ? String(queueDepth) : '—'}
+          value={schedulerQuery.isLoading || schedulerQuery.isError ? '—' : queueDepth !== null ? String(queueDepth) : '—'}
           sub="pending topics"
           icon={<Layers size={14} strokeWidth={1.5} />}
           state={queueDepth === null ? 'neutral' : queueDepth > 0 ? 'ok' : 'warn'}
@@ -732,8 +762,8 @@ export default function AdminPage() {
         />
         <HealthCard
           label="Cost This Month"
-          value={costsQuery.isLoading ? '—' : fmtUSD(totalCost)}
-          sub="across all services"
+          value={costsQuery.isLoading || costsQuery.isError ? '—' : fmtUSD(totalCost)}
+          sub={costsQuery.isError ? 'Could not load provider costs' : 'across all services'}
           icon={<DollarSign size={14} strokeWidth={1.5} />}
           state={totalCost > 50 ? 'warn' : totalCost > 0 ? 'ok' : 'neutral'}
           linkLabel="Full breakdown"
@@ -742,7 +772,12 @@ export default function AdminPage() {
       </div>
 
       {/* ── Gross margin (W9) ─────────────────────────────────────────── */}
-      <MarginSection data={marginQuery.data} isLoading={marginQuery.isLoading} />
+      <MarginSection
+        data={marginQuery.data}
+        isLoading={marginQuery.isLoading}
+        isError={marginQuery.isError}
+        onRetry={() => { void marginQuery.refetch() }}
+      />
 
       {/* ── AI Intelligence ───────────────────────────────────────────── */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
@@ -754,4 +789,13 @@ export default function AdminPage() {
       <SyncSection channelSlug={channelSlug} />
     </div>
   )
+}
+
+export default function AdminPage() {
+  const user = useAuthStore((state) => state.user)
+  const isAdmin = user?.role === 'admin' || user?.role === 'super_admin'
+
+  if (user && !isAdmin) return <Navigate to="/app" replace />
+  if (!user) return <main role="status" className="app-page">Checking admin access…</main>
+  return <AdminDashboard />
 }

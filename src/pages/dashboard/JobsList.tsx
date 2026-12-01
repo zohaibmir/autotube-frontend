@@ -1,10 +1,11 @@
-import React, { useState } from 'react'
+import React, { useDeferredValue, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Plus, Search, CheckCircle, XCircle, Loader, Clock, Eye, RotateCcw, X, ChevronLeft, ChevronRight, Trash2, Lock, AlertCircle } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useJobs, useJobAction } from '@hooks/useJobs'
+import { useChannels, useJobAction, useJobsPage } from '@hooks/useJobs'
 import { jobsApi } from '@api/services'
 import { useToast } from '@components/Toast'
+import { useAuthStore } from '@store/auth'
 
 const PAGE_SIZE = 25
 
@@ -27,17 +28,27 @@ export default function JobsList() {
       ? initialStatus as Status
       : 'all',
   )
-  const [page, setPage] = useState(1)
+  const initialPage = Number.parseInt(searchParams.get('page') ?? '1', 10)
+  const [page, setPage] = useState(Number.isFinite(initialPage) && initialPage > 0 ? initialPage : 1)
+  const [channelSlug, setChannelSlug] = useState(searchParams.get('channel') ?? '')
   const [selected, setSelected] = useState<Set<string>>(new Set())
   // Deleting is the only irreversible action on this page, so it is two-step: the first click arms it and
   // says exactly what will and will not be removed.
   const [confirmDelete, setConfirmDelete] = useState(false)
   const toast = useToast()
+  const deferredSearch = useDeferredValue(search)
+  const isAdmin = useAuthStore((state) => ['admin', 'super_admin'].includes(state.user?.role ?? ''))
+  const { data: channels = [] } = useChannels(isAdmin)
 
-  const { data: allJobs = [], isLoading, isError, refetch } = useJobs({
-    search: search || undefined,
+  const { data, isLoading, isError, refetch } = useJobsPage({
+    search: deferredSearch || undefined,
     status: statusFilter !== 'all' ? statusFilter : undefined,
+    channel_slug: channelSlug || undefined,
+    limit: PAGE_SIZE,
+    offset: (page - 1) * PAGE_SIZE,
   })
+  const allJobs = data?.jobs ?? []
+  const totalJobs = data?.total ?? 0
   const { mutate: runAction } = useJobAction()
   const queryClient = useQueryClient()
 
@@ -75,38 +86,51 @@ export default function JobsList() {
   const runningJob = (lockData?.jobs as any[] | undefined)?.find((j) => j.status === 'running')
   const isLocked = Boolean(lockData?.running) && !!runningJob
 
-  const filtered = allJobs
-    .filter((j: any) => {
-      const q = search.toLowerCase()
-      const matchSearch = !q ||
-        j.topic?.toLowerCase().includes(q) ||
-        j.job_id?.toLowerCase().includes(q) ||
-        j.channel_slug?.toLowerCase().includes(q)
-      const matchStatus = statusFilter === 'all' || j.status === statusFilter
-      return matchSearch && matchStatus
-    })
-    .sort((a: any, b: any) => {
-      const ta = a.start_time ? new Date(a.start_time).getTime() : 0
-      const tb = b.start_time ? new Date(b.start_time).getTime() : 0
-      return tb - ta
-    })
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const totalPages = Math.max(1, Math.ceil(totalJobs / PAGE_SIZE))
   const safePage = Math.min(page, totalPages)
-  const pageJobs = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
+  const pageJobs = allJobs
+
+  useEffect(() => {
+    if (!data || page <= totalPages) return
+    setPage(totalPages)
+    const next = new URLSearchParams(searchParams)
+    totalPages > 1 ? next.set('page', String(totalPages)) : next.delete('page')
+    setSearchParams(next, { replace: true })
+  }, [data, page, searchParams, setSearchParams, totalPages])
 
   const handleSearch = (v: string) => {
     setSearch(v)
     setPage(1)
+    setSelected(new Set())
     const next = new URLSearchParams(searchParams)
     v ? next.set('q', v) : next.delete('q')
+    next.delete('page')
     setSearchParams(next, { replace: true })
   }
   const handleStatus = (s: Status) => {
     setStatusFilter(s)
     setPage(1)
+    setSelected(new Set())
     const next = new URLSearchParams(searchParams)
     s !== 'all' ? next.set('status', s) : next.delete('status')
+    next.delete('page')
+    setSearchParams(next, { replace: true })
+  }
+  const handleChannel = (slug: string) => {
+    setChannelSlug(slug)
+    setPage(1)
+    setSelected(new Set())
+    const next = new URLSearchParams(searchParams)
+    slug ? next.set('channel', slug) : next.delete('channel')
+    next.delete('page')
+    setSearchParams(next, { replace: true })
+  }
+  const goToPage = (nextPage: number) => {
+    const clamped = Math.max(1, Math.min(totalPages, nextPage))
+    setPage(clamped)
+    setSelected(new Set())
+    const next = new URLSearchParams(searchParams)
+    clamped > 1 ? next.set('page', String(clamped)) : next.delete('page')
     setSearchParams(next, { replace: true })
   }
 
@@ -204,6 +228,19 @@ export default function JobsList() {
               </button>
             ))}
           </div>
+          <select
+            aria-label="Filter jobs by channel"
+            value={channelSlug}
+            onChange={(event) => handleChannel(event.target.value)}
+            className="app-control sm:max-w-[220px]"
+          >
+            <option value="">All channels</option>
+            {channels.map((channel: any) => (
+              <option key={channel.slug} value={channel.slug}>
+                {channel.name ?? channel.slug}
+              </option>
+            ))}
+          </select>
         </div>
 
         {/* Bulk action bar */}
@@ -313,11 +350,11 @@ export default function JobsList() {
               <tr>
                 <td colSpan={7} className="px-5 py-16 text-center">
                   <p className="text-[#A3A3A3] text-sm">
-                    {allJobs.length === 0
+                    {totalJobs === 0 && !search && statusFilter === 'all' && !channelSlug
                       ? 'No jobs yet - create your first job!'
                       : 'No jobs match your filter.'}
                   </p>
-                  {allJobs.length === 0 && (
+                  {totalJobs === 0 && !search && statusFilter === 'all' && !channelSlug && (
                     <Link
                       to="/app/jobs/new"
                       className="mt-4 bg-[#0A0A0A] text-white px-4 py-2 rounded-md text-sm font-medium inline-flex items-center gap-2"
@@ -398,14 +435,15 @@ export default function JobsList() {
       </div>
 
       {/* Pagination */}
-      {filtered.length > PAGE_SIZE && (
+      {totalJobs > PAGE_SIZE && (
         <div className="px-4 md:px-8 flex items-center justify-between mt-4 text-sm text-[#A3A3A3]">
           <span>
-            Showing {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filtered.length)} of {filtered.length} jobs
+            Showing {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, totalJobs)} of {totalJobs} jobs
           </span>
           <div className="flex items-center gap-1">
             <button
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              aria-label="Previous jobs page"
+              onClick={() => goToPage(safePage - 1)}
               disabled={safePage === 1}
               className="p-1.5 rounded-md hover:bg-[#F5F5F5] disabled:opacity-30 disabled:cursor-not-allowed transition-colors text-[#525252]"
             >
@@ -424,7 +462,7 @@ export default function JobsList() {
                 ) : (
                   <button
                     key={n}
-                    onClick={() => setPage(n as number)}
+                    onClick={() => goToPage(n as number)}
                     className={`w-8 h-8 rounded-md text-xs font-medium transition-colors ${
                       safePage === n
                         ? 'bg-[#0A0A0A] text-white'
@@ -436,7 +474,8 @@ export default function JobsList() {
                 )
               )}
             <button
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              aria-label="Next jobs page"
+              onClick={() => goToPage(safePage + 1)}
               disabled={safePage === totalPages}
               className="p-1.5 rounded-md hover:bg-[#F5F5F5] disabled:opacity-30 disabled:cursor-not-allowed transition-colors text-[#525252]"
             >

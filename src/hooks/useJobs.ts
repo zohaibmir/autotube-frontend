@@ -12,6 +12,21 @@ export function useJobs(params?: { search?: string; status?: string }) {
   })
 }
 
+export function useJobsPage(params: {
+  search?: string
+  status?: string
+  channel_slug?: string
+  limit: number
+  offset: number
+}) {
+  return useQuery({
+    queryKey: ['jobs', 'page', params],
+    queryFn: () => jobsApi.listPage(params),
+    staleTime: 15_000,
+    placeholderData: (previous) => previous,
+  })
+}
+
 // ── Single job by ID - fetches only that record, overlays live status if running ──
 export function useJob(jobId: string | undefined) {
   const { data: base, isLoading, isError, refetch } = useQuery({
