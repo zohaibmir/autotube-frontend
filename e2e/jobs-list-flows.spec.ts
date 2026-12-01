@@ -2,8 +2,8 @@ import { expect, test, type Route } from '@playwright/test'
 import { gotoAuthed } from './helpers'
 
 const JOBS = [
-  { job_id: 'done-1', topic: 'Octopus facts', status: 'done', progress: 100, channel_slug: 'wild', start_time: '2026-12-01T10:00:00Z' },
   { job_id: 'error-1', topic: 'Bird facts', status: 'error', progress: 40, channel_slug: 'wild', start_time: '2026-11-30T10:00:00Z' },
+  { job_id: 'done-1', topic: 'Octopus facts', status: 'done', progress: 100, channel_slug: 'wild', start_time: '2026-12-01T10:00:00Z' },
 ]
 
 function fulfillFilteredJobs(route: Route) {
@@ -30,6 +30,17 @@ test.describe('Jobs list workflows', () => {
     await expect(page).toHaveURL(/q=Bird/)
     await expect(page.getByText('Bird facts')).toBeVisible()
     await expect(page.getByText('Octopus facts')).toHaveCount(0)
+  })
+
+  test('newest jobs render before older jobs even if the response is unordered', async ({ page }) => {
+    await page.route('**/api/pipeline/jobs**', fulfillFilteredJobs)
+    await page.route('**/api/pipeline/lock-status', (route) =>
+      route.fulfill({ json: { running: false, jobs: [] } }),
+    )
+    await gotoAuthed(page, '/app/jobs')
+    const rows = page.locator('tbody tr')
+    await expect(rows.first()).toContainText('Octopus facts')
+    await expect(rows.nth(1)).toContainText('Bird facts')
   })
 
   test('load failures provide a real retry state', async ({ page }) => {

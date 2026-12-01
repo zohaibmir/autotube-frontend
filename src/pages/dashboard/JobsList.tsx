@@ -88,7 +88,11 @@ export default function JobsList() {
 
   const totalPages = Math.max(1, Math.ceil(totalJobs / PAGE_SIZE))
   const safePage = Math.min(page, totalPages)
-  const pageJobs = allJobs
+  const pageJobs = [...allJobs].sort((a: any, b: any) => {
+    const aTime = Date.parse(a.start_time ?? '') || 0
+    const bTime = Date.parse(b.start_time ?? '') || 0
+    return bTime - aTime || String(b.job_id ?? '').localeCompare(String(a.job_id ?? ''))
+  })
 
   useEffect(() => {
     if (!data || page <= totalPages) return

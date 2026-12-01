@@ -31,6 +31,9 @@ export function useJobsPage(params: {
     queryKey: ['jobs', 'page', params],
     queryFn: () => jobsApi.listPage(params),
     staleTime: 15_000,
+    refetchOnMount: 'always',
+    refetchInterval: 10_000,
+    refetchIntervalInBackground: false,
     placeholderData: (previous) => previous,
   })
 }
