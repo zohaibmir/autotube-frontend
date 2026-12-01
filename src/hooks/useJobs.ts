@@ -12,17 +12,19 @@ export function useJobs(params?: { search?: string; status?: string }) {
   })
 }
 
-// ── Single job by ID - reads from cached list, overlays live status if running ──
+// ── Single job by ID - fetches only that record, overlays live status if running ──
 export function useJob(jobId: string | undefined) {
-  const { data: allJobs = [], isLoading } = useJobs()
+  const { data: base, isLoading } = useQuery({
+    queryKey: ['job', jobId],
+    queryFn: () => jobsApi.get(jobId!),
+    enabled: Boolean(jobId),
+    staleTime: 5_000,
+  })
   const { data: live } = usePipelineStatus()
 
-  const base = (allJobs as any[]).find((j) => j.job_id === jobId)
-
-  // If this exact job is currently in the pipeline, overlay live progress
-const isLive = Boolean(
-  jobId && (live?.run_id === jobId || live?.job_id === jobId)
-)
+  const isLive = Boolean(
+    jobId && (live?.run_id === jobId || live?.job_id === jobId),
+  )
   const job = base
     ? isLive
       ? { ...base, ...live, job_id: jobId }

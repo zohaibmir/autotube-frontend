@@ -97,9 +97,7 @@ function OnboardingChecklist({
         {steps.map((step) => (
           <div
             key={step.id}
-            className={`flex items-center gap-4 px-5 py-3 transition-opacity ${
-              step.done ? 'opacity-40' : ''
-            }`}
+            className="flex items-center gap-4 px-5 py-3"
           >
             {/* Circle check */}
             <div
@@ -632,9 +630,9 @@ export default function DashboardHome() {
           <table className="w-full">
             <thead>
               <tr className="bg-[#FAFAFA] border-b border-[#E5E5E5]">
-                {['Topic', 'Type', 'Status', 'Date', ''].map((h) => (
+                {['Topic', 'Type', 'Status', 'Date', 'Action'].map((h) => (
                   <th key={h} scope="col" className="px-5 py-2.5 text-left text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest">
-                    {h}
+                    {h === 'Action' ? <span className="sr-only">{h}</span> : h}
                   </th>
                 ))}
               </tr>

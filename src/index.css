@@ -176,9 +176,21 @@ html[data-consent-decided] [data-consent-banner] { display: none; }
 
   .app-page-description {
     margin-top: 5px;
-    color: #737373;
+    color: #595959;
     font-size: 13px;
     line-height: 1.5;
+  }
+
+  /* WCAG AA contrast at the small operational text sizes used by the app. */
+  .app-content .text-\[\#A3A3A3\],
+  #dashboard-navigation .text-\[\#A3A3A3\] {
+    color: #6B6B6B !important;
+  }
+  .app-content .text-\[\#D4D4D4\] {
+    color: #6B6B6B !important;
+  }
+  .app-content .text-\[\#16A34A\] {
+    color: #15803D !important;
   }
 
   /* The project's historical Tailwind spacing scale is doubled for the public
@@ -300,7 +312,7 @@ html[data-consent-decided] [data-consent-banner] { display: none; }
   }
 
   .app-section-label {
-    color: #8A8A8A;
+    color: #6B6B6B;
     font-size: 10px;
     font-weight: 650;
     letter-spacing: 0.1em;

@@ -268,7 +268,7 @@ export default function SocialPage() {
           </div>
 
           {/* Table */}
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} aria-label="Social posts table">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-[#E5E5E5] bg-[#FAFAFA]">

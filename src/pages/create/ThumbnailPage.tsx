@@ -55,7 +55,7 @@ function OverlayControls({
   style, onChange, disabled,
 }: { style: OverlayStyle; onChange: (patch: Partial<OverlayStyle>) => void; disabled: boolean }) {
   return (
-    <div className={`space-y-4 ${disabled ? 'opacity-50 pointer-events-none' : ''}`}>
+    <fieldset disabled={disabled} className="space-y-4 border-0 p-0 m-0">
       <div>
         <FieldLabel>Overlay text</FieldLabel>
         <input
@@ -165,7 +165,7 @@ function OverlayControls({
           label="Centred"
         />
       </div>
-    </div>
+    </fieldset>
   )
 }
 

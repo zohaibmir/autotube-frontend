@@ -305,6 +305,7 @@ function QuickAddForm({
       />
       {channels.length > 0 && (
         <select
+          aria-label="Channel for new topic"
           value={channel}
           onChange={e => setChannel(e.target.value)}
           className="w-full mt-1 text-[10px] text-[#525252] bg-transparent border-none outline-none"
@@ -486,6 +487,7 @@ export default function CalendarPage() {
             </div>
             {/* Channel filter */}
             <select
+              aria-label="Filter calendar by channel"
               value={channelFilter}
               onChange={e => { setChannelFilter(e.target.value); setActiveEvent(null) }}
               className="h-7 pl-2 pr-6 text-[11px] text-[#525252] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors"

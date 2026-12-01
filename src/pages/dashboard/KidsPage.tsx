@@ -225,8 +225,9 @@ function SetupForm({
 
         {/* Channel */}
         <div>
-          <label className="block text-[11px] font-medium text-[#525252] mb-1">Channel</label>
+          <label htmlFor="kids-video-channel" className="block text-[11px] font-medium text-[#525252] mb-1">Channel</label>
           <select
+            id="kids-video-channel"
             value={form.channel}
             onChange={set('channel')}
             className="w-full h-9 px-3 text-[13px] text-[#0A0A0A] bg-white border border-[#E5E5E5] rounded-md focus:outline-none focus:border-[#0A0A0A] transition-colors"
@@ -864,8 +865,9 @@ function PublishForm({
           />
         </div>
         <div>
-          <label className="block text-[11px] font-medium text-[#525252] mb-1">Channel</label>
+          <label htmlFor="kids-review-channel" className="block text-[11px] font-medium text-[#525252] mb-1">Channel</label>
           <select
+            id="kids-review-channel"
             value={form.channel}
             onChange={set('channel')}
             className="w-full h-9 px-3 text-[13px] text-[#0A0A0A] bg-white border border-[#E5E5E5] rounded-md focus:outline-none focus:border-[#0A0A0A] transition-colors"
@@ -1582,6 +1584,7 @@ export default function KidsPage() {
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
                 <select
+                  aria-label="Filter characters by channel"
                   value={charChannel}
                   onChange={e => setCharChannel(e.target.value)}
                   className="h-8 pl-2 pr-6 text-[12px] text-[#525252] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A]"

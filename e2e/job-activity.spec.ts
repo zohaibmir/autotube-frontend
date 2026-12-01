@@ -6,8 +6,8 @@
  * outcome ("Thumbnail NOT set — HTTP 403 forbidden …"), were write-only. A component nothing renders cannot
  * be caught by an offline suite; this asserts the rendered card matches the API's own payload, in order.
  *
- * Account-agnostic: it finds a job with events through the page's own list request, and skips — visibly, with
- * a reason — when this account has no such job, rather than passing vacuously.
+ * Account-agnostic: it opens the newest job and reads the owner-scoped detail endpoint, skipping only
+ * when that account has no job with recorded events.
  */
 import { test, expect } from '@playwright/test'
 import { gotoAuthed, captureConsoleErrors, realErrors } from './helpers'
@@ -24,14 +24,20 @@ test.describe('Job detail — Recent Activity', () => {
     const list = (await (await listResponse).json().catch(() => ({}))) as any
 
     const jobs: any[] = list?.jobs ?? []
-    const withEvents = jobs.filter(j => Array.isArray(j.events) && j.events.length > 0)
-    test.skip(
-      withEvents.length === 0,
-      'no job on this account has recorded events, so the card is legitimately absent',
-    )
+    test.skip(jobs.length === 0, 'no job exists for this account')
 
-    const target = withEvents[0]
-    await gotoAuthed(page, `/app/jobs/${target.job_id}`)
+    const detailResponse = page.waitForResponse(
+      r =>
+        r.url().includes(`/api/pipeline/jobs/${encodeURIComponent(jobs[0].job_id)}`)
+        && r.request().method() === 'GET',
+      { timeout: 25_000 },
+    )
+    await page.goto(`/app/jobs/${jobs[0].job_id}`)
+    const target = ((await (await detailResponse).json()) as any)?.job
+    test.skip(
+      !Array.isArray(target?.events) || target.events.length === 0,
+      'the newest job has no recorded events, so the card is legitimately absent',
+    )
 
     const cardHeading = page.getByText('Recent Activity', { exact: true })
     await expect(cardHeading).toBeVisible({ timeout: 20_000 })

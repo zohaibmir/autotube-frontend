@@ -258,8 +258,10 @@ export default function JobsList() {
           <thead className="bg-[#FAFAFA] border-b border-[#E5E5E5]">
             <tr>
               <th scope="col" className="px-4 py-3 w-10">
+                <span className="sr-only">Selection</span>
                 <input
                   type="checkbox"
+                  aria-label={allPageSelected ? 'Deselect all jobs on this page' : 'Select all jobs on this page'}
                   checked={allPageSelected}
                   onChange={toggleAll}
                   className="rounded border-[#D4D4D4] accent-[#0A0A0A] cursor-pointer"
@@ -311,6 +313,7 @@ export default function JobsList() {
                     <td className="px-4 py-3 w-10">
                       <input
                         type="checkbox"
+                        aria-label={`${isSelected ? 'Deselect' : 'Select'} ${label}`}
                         checked={isSelected}
                         onChange={() => toggleRow(job.job_id)}
                         className="rounded border-[#D4D4D4] accent-[#0A0A0A] cursor-pointer"

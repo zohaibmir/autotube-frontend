@@ -393,8 +393,9 @@ function ScriptMode({ channels }: { channels: Array<{ slug: string; name?: strin
       {/* Channel / Voice / Language */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div>
-          <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Channel</label>
+          <label htmlFor="shorts-channel" className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Channel</label>
           <select
+            id="shorts-channel"
             value={channel}
             onChange={e => { setChannel(e.target.value); setDuration(null) }}
             className="w-full h-8 px-2 text-[12px] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors"
@@ -697,8 +698,9 @@ function AnimatedMode() {
           />
         </div>
         <div>
-          <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Aspect Ratio</label>
+          <label htmlFor="shorts-aspect" className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Aspect Ratio</label>
           <select
+            id="shorts-aspect"
             value={aspect}
             onChange={e => setAspect(e.target.value)}
             className="w-full h-8 px-2 text-[12px] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors"

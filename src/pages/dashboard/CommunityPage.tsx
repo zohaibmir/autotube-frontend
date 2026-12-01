@@ -250,10 +250,11 @@ export default function CommunityPage() {
           {/* Channel + Title row */}
           <div className="grid grid-cols-1 sm:grid-cols-[160px_1fr] gap-3">
             <div>
-              <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">
+              <label htmlFor="community-channel" className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">
                 Channel
               </label>
               <select
+                id="community-channel"
                 value={genChannel}
                 onChange={e => setGenChannel(e.target.value)}
                 className="w-full h-8 px-2 text-[12px] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors"

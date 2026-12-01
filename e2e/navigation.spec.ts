@@ -9,6 +9,7 @@
  * This is the fastest signal that the app hasn't broken.
  */
 import { test, expect } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
 import { gotoAuthed } from './helpers'
 
 const ROUTES: Array<{ path: string; expectText: RegExp | string }> = [
@@ -112,6 +113,30 @@ test.describe('Mobile authenticated navigation', () => {
       ).toBeLessThanOrEqual(dimensions.clientWidth + 1)
     }
   })
+})
+
+test.describe('Authenticated app accessibility', () => {
+  for (const width of [390, 1440]) {
+    test(`key pages pass WCAG 2.2 AA at ${width}px`, async ({ page }) => {
+      test.setTimeout(120_000)
+      await page.setViewportSize({ width, height: 900 })
+      await gotoAuthed(page, '/app')
+      for (const route of MOBILE_APP_ROUTES) {
+        await page.goto(route, { waitUntil: 'domcontentloaded' })
+        await page.waitForTimeout(700)
+        const audit = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa', 'best-practice'])
+          .analyze()
+        expect(
+          audit.violations.map(({ id, nodes }) => ({
+            id,
+            targets: nodes.map(({ target }) => target),
+          })),
+          `${route} has accessibility violations at ${width}px`,
+        ).toEqual([])
+      }
+    })
+  }
 })
 
 test.describe('Public routes', () => {

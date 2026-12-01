@@ -77,7 +77,7 @@ export default function CreateLayout() {
           {step <= 1 ? 'Dashboard' : STEPS.find((s) => s.id === step - 1)?.label}
         </button>
 
-        <div className="min-w-0 overflow-x-auto">
+        <div className="min-w-0 overflow-x-auto" tabIndex={0} aria-label="Create workflow steps">
           <Stepper />
         </div>
 

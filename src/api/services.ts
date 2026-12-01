@@ -144,6 +144,13 @@ export const jobsApi = {
     return response.data.jobs ?? []
   },
 
+  get: async (jobId: string): Promise<Job | undefined> => {
+    const response = await apiClient.get<{ ok: boolean; job?: Job }>(
+      `/api/pipeline/jobs/${encodeURIComponent(jobId)}`,
+    )
+    return response.data.job
+  },
+
   // GET /api/pipeline/status (single active job state)
   getStatus: async () => {
     const response = await apiClient.get('/api/pipeline/status')

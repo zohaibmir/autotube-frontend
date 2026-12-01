@@ -305,6 +305,7 @@ function AddTopicForm({
         />
         {channels.length > 1 && (
           <select
+            aria-label="Channel for new topic"
             value={channelSlug}
             onChange={(e) => setChannelSlug(e.target.value)}
             className="h-8 px-2 text-[12px] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors text-[#525252]"
@@ -457,6 +458,7 @@ function BulkAddModal({
           <div className="mb-5">
             <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Channel</label>
             <select
+              aria-label="Channel for bulk topics"
               value={channelSlug}
               onChange={(e) => setChannelSlug(e.target.value)}
               className="w-full h-8 px-3 text-[12px] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors text-[#525252]"
@@ -772,6 +774,7 @@ export default function QueuePage() {
           <div className="app-actions">
             {channels.length > 1 && (
               <select
+                aria-label="Filter queue by channel"
                 value={filterSlug}
                 onChange={(e) => setFilterSlug(e.target.value)}
                 className="h-8 pl-3 pr-7 text-[12px] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors text-[#525252] appearance-none"
@@ -889,6 +892,7 @@ export default function QueuePage() {
           <div className="app-actions">
             {channels.length > 1 && (
               <select
+                aria-label="Filter queue by channel"
                 value={filterSlug}
                 onChange={(e) => setFilterSlug(e.target.value)}
                 className="h-8 pl-3 pr-7 text-[12px] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors text-[#525252] appearance-none"

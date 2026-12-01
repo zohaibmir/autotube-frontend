@@ -166,8 +166,9 @@ export default function SeoGeneratorPage() {
       {/* Config row */}
       <div className="flex flex-wrap items-center gap-3 mb-5 p-4 bg-white border border-[#E5E5E5] rounded-lg">
         <div className="flex items-center gap-2">
-          <label className="text-[11px] font-medium text-[#A3A3A3] uppercase tracking-widest">Region</label>
+          <label htmlFor="seo-region" className="text-[11px] font-medium text-[#A3A3A3] uppercase tracking-widest">Region</label>
           <select
+            id="seo-region"
             value={region}
             onChange={(e) => setRegion(e.target.value)}
             className="h-7 pl-2 pr-6 text-[12px] bg-[#FAFAFA] border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors appearance-none"
@@ -177,8 +178,9 @@ export default function SeoGeneratorPage() {
         </div>
         <div className="w-px h-5 bg-[#E5E5E5]" />
         <div className="flex items-center gap-2">
-          <label className="text-[11px] font-medium text-[#A3A3A3] uppercase tracking-widest">Category</label>
+          <label htmlFor="seo-category" className="text-[11px] font-medium text-[#A3A3A3] uppercase tracking-widest">Category</label>
           <select
+            id="seo-category"
             value={categoryId}
             onChange={(e) => setCategoryId(e.target.value)}
             className="h-7 pl-2 pr-6 text-[12px] bg-[#FAFAFA] border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors appearance-none"
