@@ -143,6 +143,7 @@ export default function DashboardHome() {
   const user     = useAuthStore((s) => s.user)
   const userId   = user?.id ?? 'anon'
   const queryClient = useQueryClient()
+  const [channelHealthScope, setChannelHealthScope] = useState<'mine' | 'all'>('mine')
 
   const { data: jobSummary, isLoading } = useDashboardJobs()
   const { data: pipeline }                = usePipelineStatus()
@@ -157,8 +158,8 @@ export default function DashboardHome() {
   // Per-channel sync health. The fleet sync runs server-side; this panel is how a creator finds out it
   // worked, and how an admin notices the one channel whose token expired.
   const { data: fleet, isLoading: fleetLoading } = useQuery({
-    queryKey: ['fleet-health'],
-    queryFn: () => analyticsApi.fleet(),
+    queryKey: ['fleet-health', channelHealthScope],
+    queryFn: () => analyticsApi.fleet(channelHealthScope),
     staleTime: 60_000,
   })
   const fleetSync = useMutation({
@@ -169,6 +170,7 @@ export default function DashboardHome() {
     },
   })
   const isAdmin = user?.role === 'admin' || user?.role === 'super_admin'
+  const effectiveHealthScope = isAdmin ? channelHealthScope : 'mine'
   const fleetChannels = fleet?.channels ?? []
 
   const jobs       = jobSummary?.recent ?? []
@@ -361,7 +363,7 @@ export default function DashboardHome() {
             <Search size={14} strokeWidth={1.5} /> Improve a video
           </Link>
           <Link
-            to="/app/jobs/new"
+            to="/app/create/ideas"
             className="app-button app-button-primary"
           >
             <Plus size={14} strokeWidth={1.5} /> New Job
@@ -514,19 +516,32 @@ export default function DashboardHome() {
 
       {/* Channel health — the fleet sync's answer, per channel */}
       <div className="app-surface overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-[#E5E5E5] flex items-start justify-between gap-4">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-[#E5E5E5] flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 sm:gap-4">
           <div>
             <h2 className="text-sm font-semibold text-[#0A0A0A]">Channel health</h2>
             <p className="text-[11px] text-[#A3A3A3] mt-0.5">
-              Whether each channel&apos;s dashboard is showing current numbers.
+              {effectiveHealthScope === 'all'
+                ? 'Deployment-wide channel freshness across all customers.'
+                : 'Freshness and queue status for channels you own.'}
             </p>
           </div>
-          <div className="flex items-center gap-3 flex-shrink-0">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 sm:flex-shrink-0">
             {fleetSync.isSuccess && !fleetSync.isPending && (
               <span className="text-[11px] text-[#16A34A]">
                 Synced {fleetSync.data.channels} channel{fleetSync.data.channels === 1 ? '' : 's'}
                 {fleetSync.data.failed?.length ? `, ${fleetSync.data.failed.length} failed` : ''}
               </span>
+            )}
+            {isAdmin && (
+              <select
+                aria-label="Channel health scope"
+                value={channelHealthScope}
+                onChange={(event) => setChannelHealthScope(event.target.value as 'mine' | 'all')}
+                className="app-control !w-auto !h-8 text-[11px]"
+              >
+                <option value="mine">My channels</option>
+                <option value="all">All users</option>
+              </select>
             )}
             {isAdmin && (
               <button
@@ -537,7 +552,7 @@ export default function DashboardHome() {
                 {fleetSync.isPending
                   ? <Loader size={12} strokeWidth={1.5} className="animate-spin" />
                   : <RefreshCw size={12} strokeWidth={1.5} />}
-                Sync all
+                Sync fleet
               </button>
             )}
           </div>
@@ -563,45 +578,48 @@ export default function DashboardHome() {
                 <Link
                   key={c.channel_slug}
                   to={`/app/channels/${c.channel_slug}`}
-                  className="px-5 py-3 flex items-center gap-4 hover:bg-[#FAFAFA] transition-colors"
+                  className="px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 hover:bg-[#FAFAFA] transition-colors"
                 >
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 sm:flex-1">
                     <p className="text-[13px] font-medium text-[#0A0A0A] truncate">
                       {c.channel_name || c.channel_slug}
                     </p>
                     <p className="text-[11px] text-[#A3A3A3] truncate">
                       {c.channel_slug}
+                      {effectiveHealthScope === 'all' && c.owner_email ? ` · ${c.owner_email}` : ''}
                       {c.category_id ? ` · category ${c.category_id}` : ''}
                     </p>
                   </div>
 
-                  <div className="w-28 text-right">
-                    <p className="text-[12px] text-[#0A0A0A] tabular-nums">{coverage}%</p>
-                    <p className="text-[10px] text-[#A3A3A3] tabular-nums">
-                      {c.measured}/{c.videos} measured
-                    </p>
-                  </div>
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:flex sm:items-center sm:gap-4">
+                    <div className="sm:w-28 sm:text-right">
+                      <p className="text-[12px] text-[#0A0A0A] tabular-nums">{coverage}%</p>
+                      <p className="text-[10px] text-[#A3A3A3] tabular-nums">
+                        {c.measured}/{c.videos} measured
+                      </p>
+                    </div>
 
-                  <div className="w-24 text-right">
-                    <p className="text-[12px] text-[#0A0A0A] tabular-nums">{c.views.toLocaleString()}</p>
-                    <p className="text-[10px] text-[#A3A3A3]">views</p>
-                  </div>
+                    <div className="sm:w-24 sm:text-right">
+                      <p className="text-[12px] text-[#0A0A0A] tabular-nums">{c.views.toLocaleString()}</p>
+                      <p className="text-[10px] text-[#A3A3A3]">views</p>
+                    </div>
 
-                  <div className="w-20 text-right">
-                    <p className="text-[12px] text-[#0A0A0A] tabular-nums">{c.pending_topics}</p>
-                    <p className="text-[10px] text-[#A3A3A3]">queued</p>
-                  </div>
+                    <div className="sm:w-20 sm:text-right">
+                      <p className="text-[12px] text-[#0A0A0A] tabular-nums">{c.pending_topics}</p>
+                      <p className="text-[10px] text-[#A3A3A3]">queued</p>
+                    </div>
 
-                  <div className="w-24 text-right">
-                    <span className={[
-                      'inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border',
-                      age.stale
-                        ? 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]'
-                        : 'bg-[#F0FDF4] text-[#16A34A] border-[#BBF7D0]',
-                    ].join(' ')}>
-                      {age.stale ? <AlertCircle size={10} strokeWidth={1.5} /> : <CheckCircle size={10} strokeWidth={1.5} />}
-                      {age.label}
-                    </span>
+                    <div className="sm:w-24 sm:text-right">
+                      <span className={[
+                        'inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border',
+                        age.stale
+                          ? 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]'
+                          : 'bg-[#F0FDF4] text-[#16A34A] border-[#BBF7D0]',
+                      ].join(' ')}>
+                        {age.stale ? <AlertCircle size={10} strokeWidth={1.5} /> : <CheckCircle size={10} strokeWidth={1.5} />}
+                        {age.label}
+                      </span>
+                    </div>
                   </div>
                 </Link>
               )
@@ -645,7 +663,7 @@ export default function DashboardHome() {
             <p className="text-sm font-medium text-[#0A0A0A] mb-1">No jobs yet</p>
             <p className="text-xs text-[#A3A3A3] mb-5">Create your first video to get started.</p>
             <Link
-              to="/app/jobs/new"
+              to="/app/create/ideas"
               className="bg-[#0A0A0A] hover:bg-[#262626] text-white px-4 py-2 rounded-md text-sm font-medium inline-flex items-center gap-2 transition-colors"
             >
               <Plus size={13} strokeWidth={1.5} /> Create First Job

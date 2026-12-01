@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Activity, Brain, RefreshCw, Key, Layers,
   DollarSign, CheckCircle2, XCircle, AlertCircle, Zap,
-  BarChart2, ArrowRight, ChevronDown, ChevronUp,
+  BarChart2, ArrowRight, ChevronDown, ChevronUp, Users, AlertTriangle, Video,
 } from 'lucide-react'
 import { analyticsApi, schedulerApi, byokApi, adminApi } from '@api/services'
 import type { InsightCard } from '@api/services'
@@ -657,6 +657,12 @@ function AdminDashboard() {
     staleTime: 5 * 60_000,
     retry: false,
   })
+  const overviewQuery = useQuery({
+    queryKey: ['admin-overview'],
+    queryFn: adminApi.overview,
+    staleTime: 30_000,
+    retry: 1,
+  })
 
   // Derived health values
   const byokStatus = byokQuery.data ?? {}
@@ -680,9 +686,10 @@ function AdminDashboard() {
     schedulerQuery.refetch()
     costsQuery.refetch()
     marginQuery.refetch()
+    overviewQuery.refetch()
   }
   const isRefreshing = byokQuery.isFetching || schedulerQuery.isFetching
-    || costsQuery.isFetching || marginQuery.isFetching
+    || costsQuery.isFetching || marginQuery.isFetching || overviewQuery.isFetching
   const systemHealthFailed = byokQuery.isError || schedulerQuery.isError || costsQuery.isError
 
   return (
@@ -728,6 +735,53 @@ function AdminDashboard() {
       )}
 
       {/* ── System Health ─────────────────────────────────────────────── */}
+      <div className="mb-2 flex items-center justify-between">
+        <div>
+          <h2 className="text-sm font-semibold text-[#0A0A0A]">Platform overview</h2>
+          <p className="text-[11px] text-[#A3A3A3] mt-0.5">Deployment-wide activity and operational risk.</p>
+        </div>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+        <HealthCard
+          label="Customers"
+          value={overviewQuery.isLoading || overviewQuery.isError ? '—' : String(overviewQuery.data?.users ?? 0)}
+          sub={`${overviewQuery.data?.active_users_7d ?? 0} active in 7 days`}
+          icon={<Users size={14} strokeWidth={1.5} />}
+          state={overviewQuery.isError ? 'neutral' : 'ok'}
+        />
+        <HealthCard
+          label="Connected channels"
+          value={overviewQuery.isLoading || overviewQuery.isError ? '—' : String(overviewQuery.data?.channels ?? 0)}
+          sub={`${overviewQuery.data?.stale_channels ?? 0} stale or never synced`}
+          icon={<Video size={14} strokeWidth={1.5} />}
+          state={(overviewQuery.data?.stale_channels ?? 0) > 0 ? 'warn' : 'ok'}
+          linkLabel="Open channels"
+          linkPath="/app/channels"
+        />
+        <HealthCard
+          label="Jobs requiring attention"
+          value={overviewQuery.isLoading || overviewQuery.isError ? '—' : String(overviewQuery.data?.failed_jobs_24h ?? 0)}
+          sub={`${overviewQuery.data?.running_jobs ?? 0} running now`}
+          icon={<AlertTriangle size={14} strokeWidth={1.5} />}
+          state={(overviewQuery.data?.failed_jobs_24h ?? 0) > 0 ? 'error' : 'ok'}
+          linkLabel="Review jobs"
+          linkPath="/app/jobs?status=error"
+        />
+        <HealthCard
+          label="Queue"
+          value={overviewQuery.isLoading || overviewQuery.isError ? '—' : String(overviewQuery.data?.pending_topics ?? 0)}
+          sub="pending topics across all users"
+          icon={<Layers size={14} strokeWidth={1.5} />}
+          state={(overviewQuery.data?.pending_topics ?? 0) > 0 ? 'ok' : 'warn'}
+          linkLabel="Open your queue"
+          linkPath="/app/queue"
+        />
+      </div>
+
+      <div className="mb-2">
+        <h2 className="text-sm font-semibold text-[#0A0A0A]">Service health</h2>
+        <p className="text-[11px] text-[#A3A3A3] mt-0.5">Configuration and automation needed to operate the platform.</p>
+      </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
         <HealthCard
           label="API Keys"
@@ -761,9 +815,9 @@ function AdminDashboard() {
           linkPath="/app/queue"
         />
         <HealthCard
-          label="Cost This Month"
+          label="Your Tool Cost"
           value={costsQuery.isLoading || costsQuery.isError ? '—' : fmtUSD(totalCost)}
-          sub={costsQuery.isError ? 'Could not load provider costs' : 'across all services'}
+          sub={costsQuery.isError ? 'Could not load provider costs' : 'for this admin account'}
           icon={<DollarSign size={14} strokeWidth={1.5} />}
           state={totalCost > 50 ? 'warn' : totalCost > 0 ? 'ok' : 'neutral'}
           linkLabel="Full breakdown"
@@ -778,6 +832,36 @@ function AdminDashboard() {
         isError={marginQuery.isError}
         onRetry={() => { void marginQuery.refetch() }}
       />
+
+      {overviewQuery.isError ? (
+        <div role="alert" className="app-surface mb-6 flex items-center justify-between gap-3 border-[#FECACA] bg-[#FEF2F2] px-4 py-3">
+          <span className="text-[12px] text-[#B91C1C]">Could not load recent operational failures.</span>
+          <button type="button" className="app-button" onClick={() => { void overviewQuery.refetch() }}>Retry</button>
+        </div>
+      ) : (overviewQuery.data?.recent_failures.length ?? 0) > 0 && (
+        <div className="app-surface mb-6 overflow-hidden">
+          <div className="px-4 py-3 border-b border-[#E5E5E5]">
+            <h2 className="text-[13px] font-semibold text-[#0A0A0A]">Recent failures</h2>
+            <p className="text-[11px] text-[#A3A3A3] mt-0.5">Latest jobs that need operator review.</p>
+          </div>
+          <div className="divide-y divide-[#F5F5F5]">
+            {overviewQuery.data?.recent_failures.map((failure) => (
+              <Link
+                key={failure.job_id}
+                to={`/app/jobs/${failure.job_id}`}
+                className="px-4 py-3 flex flex-wrap items-center gap-3 hover:bg-[#FAFAFA]"
+              >
+                <AlertTriangle size={13} className="text-[#DC2626]" />
+                <span className="text-[12px] font-medium text-[#0A0A0A] min-w-0 flex-1 truncate">
+                  {failure.topic || failure.job_id}
+                </span>
+                <span className="text-[11px] text-[#A3A3A3]">{failure.owner_email || failure.channel_slug || 'Unknown owner'}</span>
+                <span className="text-[10px] uppercase tracking-widest text-[#B91C1C]">{failure.status}</span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* ── AI Intelligence ───────────────────────────────────────────── */}
       {channelSlug ? (

@@ -46,7 +46,7 @@ const MAX_BYTES = 2 * 1024 * 1024 * 1024
 // Phase 2 (Create hub): every AI mode behind one button. Each item navigates to an existing flow —
 // the wizards themselves are unchanged, only where the creator starts them from.
 const CREATE_ITEMS = [
-  { label: 'AI long-form video', desc: 'Topic → script → video', icon: Wand2, to: '/app/jobs/new' },
+  { label: 'AI long-form video', desc: 'Topic → script → video', icon: Wand2, to: '/app/create/ideas' },
   { label: 'AI Short — animated', desc: 'Kling / MiniMax', icon: Sparkles, to: '/app/shorts' },
   { label: 'AI Short — from a script', desc: 'Stock / Pexels', icon: FileText, to: '/app/create/script' },
   { label: 'Assemble from my clips', desc: 'Custom Studio', icon: Puzzle, to: '/app/studio/custom' },

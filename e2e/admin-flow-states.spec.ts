@@ -99,6 +99,26 @@ async function mockAdminApis(page: Page, options: { marginFailsOnce?: boolean } 
     }
     return route.fulfill({ json: margin })
   })
+  await page.route('**/api/admin/overview', (route) => route.fulfill({
+    json: {
+      ok: true,
+      users: 3,
+      active_users_7d: 2,
+      channels: 4,
+      stale_channels: 1,
+      running_jobs: 0,
+      failed_jobs_24h: 1,
+      pending_topics: 8,
+      recent_failures: [{
+        job_id: 'job-failed',
+        topic: 'A failed render',
+        status: 'error',
+        channel_slug: 'alpha',
+        start_time: '2026-12-01T00:00:00Z',
+        owner_email: 'creator@example.com',
+      }],
+    },
+  }))
   await page.route('**/api/analytics/digest*', (route) => {
     analyticsRequests.push(route.request().url())
     return route.fulfill({ json: { status: 'insufficient_data', message: 'Sync at least three videos.' } })
@@ -141,6 +161,8 @@ test.describe('Admin operational workflow', () => {
     await page.goto(`${BASE_URL}/app/admin`)
 
     await expect(page.getByRole('heading', { name: 'Admin', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Platform overview' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Recent failures' })).toBeVisible()
     await expect(page.getByText('Gross margin by customer')).toBeVisible()
     await expect(page.getByText('89.7%').first()).toBeVisible()
     expect(state.analyticsRequests).toEqual([])

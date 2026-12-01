@@ -64,6 +64,42 @@ test.describe('Dashboard', () => {
     await expect(newVideoLink.first()).toBeVisible()
   })
 
+  test('admin channel health defaults to owned channels and can show all users', async ({ page }) => {
+    const scopes: string[] = []
+    await page.route('**/api/analytics/fleet*', (route) => {
+      scopes.push(new URL(route.request().url()).searchParams.get('scope') ?? '')
+      return route.fulfill({
+        json: {
+          ok: true,
+          channels: [{
+            channel_slug: 'other-channel',
+            channel_name: 'Other Channel',
+            category_id: null,
+            videos: 1,
+            measured: 1,
+            views: 12,
+            last_sync: new Date().toISOString(),
+            pending_topics: 0,
+            user_id: 'other-user',
+            owner_email: 'owner@example.com',
+          }],
+        },
+      })
+    })
+    await page.reload({ waitUntil: 'domcontentloaded' })
+
+    await expect(page.getByRole('combobox', { name: 'Channel health scope' })).toHaveValue('mine')
+    await page.getByRole('combobox', { name: 'Channel health scope' }).selectOption('all')
+    await expect(page.getByText('owner@example.com', { exact: false })).toBeVisible()
+    expect(scopes).toContain('mine')
+    expect(scopes).toContain('all')
+  })
+
+  test('legacy new-job URL uses the canonical create flow', async ({ page }) => {
+    await page.goto('http://localhost:5173/app/jobs/new')
+    await expect(page).toHaveURL(/\/app\/create\/ideas$/)
+  })
+
   test('clicking Queue nav item navigates to /app/queue', async ({ page }) => {
     const queueLink = page.getByRole('link', { name: /queue/i }).first()
     await queueLink.click()

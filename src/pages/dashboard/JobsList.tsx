@@ -193,7 +193,7 @@ export default function JobsList() {
           <p className="app-page-description">Monitor renders, retries, and publication status across every channel.</p>
         </div>
         <Link
-          to="/app/jobs/new"
+          to="/app/create/ideas"
           className="app-button app-button-primary"
         >
           <Plus size={14} strokeWidth={1.5} /> New Job
@@ -356,7 +356,7 @@ export default function JobsList() {
                   </p>
                   {totalJobs === 0 && !search && statusFilter === 'all' && !channelSlug && (
                     <Link
-                      to="/app/jobs/new"
+                      to="/app/create/ideas"
                       className="mt-4 bg-[#0A0A0A] text-white px-4 py-2 rounded-md text-sm font-medium inline-flex items-center gap-2"
                     >
                       <Plus size={13} strokeWidth={1.5} /> Create Job

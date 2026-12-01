@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { Routes, Route } from 'react-router-dom'
+import { Navigate, Routes, Route } from 'react-router-dom'
 import DashboardLayout from '@components/DashboardLayout'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ToastProvider } from '@components/Toast'
@@ -12,7 +12,6 @@ const queryClient = new QueryClient({
 const DashboardHome     = lazy(() => import('./dashboard/DashboardHome'))
 const JobsList          = lazy(() => import('./dashboard/JobsList'))
 const JobDetail         = lazy(() => import('./dashboard/JobDetail'))
-const NewJob            = lazy(() => import('./dashboard/NewJob'))
 const ChannelsPage      = lazy(() => import('./dashboard/ChannelsPage'))
 const ChannelDetailPage = lazy(() => import('./dashboard/ChannelDetailPage'))
 const Settings          = lazy(() => import('./dashboard/Settings'))
@@ -61,7 +60,7 @@ export default function DashboardPage() {
         <Routes>
           <Route path="/" element={<DashboardHome />} />
           <Route path="/jobs" element={<JobsList />} />
-          <Route path="/jobs/new" element={<NewJob />} />
+          <Route path="/jobs/new" element={<Navigate to="/app/create/ideas" replace />} />
           <Route path="/jobs/:jobId" element={<JobDetail />} />
           <Route path="/channels" element={<ChannelsPage />} />
           <Route path="/channels/:slug" element={<ChannelDetailPage />} />
