@@ -7,7 +7,7 @@ import {
   Search,
 } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useJobs, usePipelineStatus, useChannels } from '@hooks/useJobs'
+import { useDashboardJobs, usePipelineStatus, useChannels } from '@hooks/useJobs'
 import { byokApi, analyticsApi } from '@api/services'
 import { useAuthStore } from '@store/auth'
 
@@ -144,13 +144,13 @@ export default function DashboardHome() {
   const userId   = user?.id ?? 'anon'
   const queryClient = useQueryClient()
 
-  const { data: allJobs = [], isLoading } = useJobs()
+  const { data: jobSummary, isLoading } = useDashboardJobs()
   const { data: pipeline }                = usePipelineStatus()
-  const { data: channels = [] }           = useChannels()
+  const { data: channels = [], isLoading: channelsLoading } = useChannels()
   // `keys` = what the account has stored; `readiness` = what will actually work (R4/F1).
-  const { data: providerReadiness = {} }  = useQuery({
+  const { data: providerReadiness = {}, isLoading: readinessLoading }  = useQuery({
     queryKey: ['byok-readiness'],
-    queryFn: () => byokApi.readiness(),
+    queryFn: () => byokApi.readiness('anthropic'),
     staleTime: 120_000,
   })
 
@@ -171,40 +171,64 @@ export default function DashboardHome() {
   const isAdmin = user?.role === 'admin' || user?.role === 'super_admin'
   const fleetChannels = fleet?.channels ?? []
 
-  const jobs       = allJobs as any[]
+  const jobs       = jobSummary?.recent ?? []
   const isActive   = pipeline?.status === 'running'
-  const totalJobs  = jobs.length
-  const doneJobs   = jobs.filter((j) => j.status === 'done').length
-  const errorJobs  = jobs.filter((j) => j.status === 'error' || j.status === 'interrupted').length
-  const runningNow = jobs.filter((j) => j.status === 'running').length
+  const totalJobs  = jobSummary?.total ?? 0
+  const doneJobs   = jobSummary?.done ?? 0
+  const errorJobs  = jobSummary?.failed ?? 0
+  const runningNow = jobSummary?.running ?? 0
 
   // ── Onboarding state (localStorage, per user) ──────────────────────────────
   const _ckKey   = `vidora_checklist_dismissed_${userId}`
   const _fvKey   = `vidora_first_video_celebrated_${userId}`
 
-  const [checklistDismissed, setChecklistDismissed] = useState<boolean>(() => {
-    try { return localStorage.getItem(_ckKey) === '1' } catch { return false }
+  const [checklistState, setChecklistState] = useState<{ owner: string; dismissed: boolean }>(() => {
+    try { return { owner: userId, dismissed: localStorage.getItem(_ckKey) === '1' } } catch {
+      return { owner: userId, dismissed: false }
+    }
   })
-  const [firstVideoCelebrated, setFirstVideoCelebrated] = useState<boolean>(() => {
-    try { return localStorage.getItem(_fvKey) === '1' } catch { return false }
+  const [firstVideoState, setFirstVideoState] = useState<{ owner: string; celebrated: boolean }>(() => {
+    try { return { owner: userId, celebrated: localStorage.getItem(_fvKey) === '1' } } catch {
+      return { owner: userId, celebrated: false }
+    }
   })
+
+  useEffect(() => {
+    if (!user?.id) return
+    try {
+      setChecklistState({ owner: userId, dismissed: localStorage.getItem(_ckKey) === '1' })
+      setFirstVideoState({ owner: userId, celebrated: localStorage.getItem(_fvKey) === '1' })
+    } catch {
+      setChecklistState({ owner: userId, dismissed: false })
+      setFirstVideoState({ owner: userId, celebrated: false })
+    }
+  }, [_ckKey, _fvKey, user?.id, userId])
+
+  // The auth store rehydrates after the first render. Do not briefly show a user-visible panel from
+  // the anonymous state and then switch keys underneath it.
+  const checklistDismissed = checklistState.owner === userId
+    ? checklistState.dismissed
+    : true
+  const firstVideoCelebrated = firstVideoState.owner === userId
+    ? firstVideoState.celebrated
+    : true
 
   // Detect first completed video (transition from 0 → ≥1)
   const prevDoneRef = useRef(doneJobs)
   useEffect(() => {
     if (prevDoneRef.current === 0 && doneJobs > 0 && !firstVideoCelebrated) {
-      setFirstVideoCelebrated(false) // show banner
+      setFirstVideoState({ owner: userId, celebrated: false })
     }
     prevDoneRef.current = doneJobs
-  }, [doneJobs, firstVideoCelebrated])
+  }, [doneJobs, firstVideoCelebrated, userId])
 
   const dismissChecklist = () => {
-    setChecklistDismissed(true)
+    setChecklistState({ owner: userId, dismissed: true })
     try { localStorage.setItem(_ckKey, '1') } catch {}
   }
 
   const dismissFirstVideo = () => {
-    setFirstVideoCelebrated(true)
+    setFirstVideoState({ owner: userId, celebrated: true })
     try { localStorage.setItem(_fvKey, '1') } catch {}
   }
 
@@ -229,7 +253,7 @@ export default function DashboardHome() {
   // A render finished. Not the same as a video being on YouTube.
   const hasCreated  = doneJobs > 0
   // The render reached YouTube. `youtube_id` is written when the upload succeeds.
-  const hasUploaded = jobs.some((j: any) => !!j.youtube_id)
+  const hasUploaded = (jobSummary?.uploaded ?? 0) > 0
 
   const providerNote = !anthropicReadiness
     ? 'Powers script generation and idea scoring'
@@ -298,7 +322,8 @@ export default function DashboardHome() {
   ]
 
   const allStepsDone      = checklistSteps.every((s) => s.done)
-  const showChecklist     = !checklistDismissed && !allStepsDone
+  const onboardingReady   = !isLoading && !channelsLoading && !readinessLoading
+  const showChecklist     = onboardingReady && !checklistDismissed && !allStepsDone
   const showFirstVidBanner = hasCreated && !firstVideoCelebrated
 
   const stats = [

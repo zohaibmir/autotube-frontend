@@ -13,7 +13,7 @@ import { gotoAuthed } from './helpers'
 
 test.describe('Settings page', () => {
   test.beforeEach(async ({ page }) => {
-    await page.route('**/api/user/api-keys', (route) =>
+    await page.route('**/api/user/api-keys*', (route) =>
       route.fulfill({
         json: {
           keys: {

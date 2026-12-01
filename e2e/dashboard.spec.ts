@@ -47,6 +47,16 @@ test.describe('Dashboard', () => {
     await expect(cards.first()).toBeVisible()
   })
 
+  test('dismissed onboarding stays hidden after a hard refresh', async ({ page }) => {
+    const checklist = page.getByRole('heading', { name: 'Get started' })
+    if (await checklist.count()) {
+      await page.getByRole('button', { name: 'Dismiss onboarding checklist' }).click()
+    }
+
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await expect(checklist).toHaveCount(0)
+  })
+
   test('New Video button/link exists', async ({ page }) => {
     const newVideoLink = page.getByRole('link', { name: /new video/i })
       .or(page.getByRole('button', { name: /new video/i }))

@@ -780,13 +780,23 @@ function AdminDashboard() {
       />
 
       {/* ── AI Intelligence ───────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-        <DigestSection channelSlug={channelSlug} />
-        <InsightsSection channelSlug={channelSlug} />
-      </div>
-
-      {/* ── Analytics Sync ────────────────────────────────────────────── */}
-      <SyncSection channelSlug={channelSlug} />
+      {channelSlug ? (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+            <DigestSection channelSlug={channelSlug} />
+            <InsightsSection channelSlug={channelSlug} />
+          </div>
+          <SyncSection channelSlug={channelSlug} />
+        </>
+      ) : (
+        <div className="app-surface px-5 py-6 text-center">
+          <p className="text-[13px] font-medium text-[#0A0A0A]">Choose a channel for AI and sync details</p>
+          <p className="text-[12px] text-[#525252] mt-1">
+            The operational overview above loads immediately. Channel-specific analysis runs only when selected,
+            avoiding unnecessary provider spend and wait time.
+          </p>
+        </div>
+      )}
     </div>
   )
 }

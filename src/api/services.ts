@@ -166,6 +166,19 @@ export const jobsApi = {
       offset: response.data.offset ?? params?.offset ?? 0,
     }
   },
+  dashboard: async (): Promise<{
+    total: number
+    done: number
+    failed: number
+    running: number
+    uploaded: number
+    recent: Job[]
+  }> => {
+    const response = await apiClient.get('/api/pipeline/dashboard', {
+      params: { recent_limit: 5 },
+    })
+    return response.data
+  },
 
   get: async (jobId: string): Promise<Job | undefined> => {
     const response = await apiClient.get<{ ok: boolean; job?: Job }>(
@@ -547,6 +560,27 @@ export const voiceApi = {
 // ── Admin API (W9 margin) ─────────────────────────────────────────────────────
 // Cross-user platform intelligence, gated server-side by require_admin.
 export const adminApi = {
+  overview: async (): Promise<{
+    ok: boolean
+    users: number
+    active_users_7d: number
+    channels: number
+    stale_channels: number
+    running_jobs: number
+    failed_jobs_24h: number
+    pending_topics: number
+    recent_failures: Array<{
+      job_id: string
+      topic: string | null
+      status: string
+      channel_slug: string | null
+      start_time: string | null
+      owner_email: string | null
+    }>
+  }> => {
+    const r = await apiClient.get('/api/admin/overview')
+    return r.data
+  },
   // GET /api/admin/margin?days=30
   margin: async (days = 30): Promise<{
     ok: boolean
@@ -604,7 +638,10 @@ export const byokApi = {
   // so the Settings API Keys tab showed every provider as "Not set" regardless of
   // actual state, and the onboarding checklist / admin health widget were similarly wrong.
   status: async (): Promise<Record<string, boolean>> => {
-    const response = await apiClient.get<{ keys?: Record<string, boolean> } | Record<string, boolean>>('/api/user/api-keys')
+    const response = await apiClient.get<{ keys?: Record<string, boolean> } | Record<string, boolean>>(
+      '/api/user/api-keys',
+      { params: { include_readiness: false } },
+    )
     const data = response.data as any
     return data && typeof data === 'object' && data.keys && typeof data.keys === 'object'
       ? data.keys
@@ -615,9 +652,10 @@ export const byokApi = {
   // `status` above answers "what have I stored", which cannot tell a bundled-credit customer (funded by
   // the platform, nothing stored) apart from an account with nothing configured at all. The onboarding
   // checklist needs this one.
-  readiness: async (): Promise<Record<string, ProviderReadiness>> => {
+  readiness: async (service?: string): Promise<Record<string, ProviderReadiness>> => {
     const response = await apiClient.get<{ readiness?: Record<string, ProviderReadiness> }>(
       '/api/user/api-keys',
+      { params: service ? { readiness_service: service } : undefined },
     )
     return response.data?.readiness ?? {}
   },
@@ -963,8 +1001,8 @@ export const analyticsApi = {
     }
   },
   // GET /api/analytics/fleet — per-channel sync health (admins see all, users see their own).
-  fleet: async () => {
-    const response = await apiClient.get('/api/analytics/fleet')
+  fleet: async (scope: 'mine' | 'all' = 'mine') => {
+    const response = await apiClient.get('/api/analytics/fleet', { params: { scope } })
     return response.data as {
       ok: boolean
       channels: Array<{
@@ -976,6 +1014,8 @@ export const analyticsApi = {
         views: number
         last_sync: string | null
         pending_topics: number
+        user_id: string | null
+        owner_email: string | null
       }>
     }
   },

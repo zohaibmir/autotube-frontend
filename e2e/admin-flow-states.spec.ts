@@ -66,6 +66,7 @@ async function primeRole(page: Page, role: 'user' | 'super_admin') {
 async function mockAdminApis(page: Page, options: { marginFailsOnce?: boolean } = {}) {
   let marginAttempts = 0
   const schedulerScopes: string[] = []
+  const analyticsRequests: string[] = []
   await page.route('**/api/channels?*', (route) => route.fulfill({
     json: { ok: true, scope: 'all', channels: [{ slug: 'alpha', name: 'Alpha', is_mine: true }] },
   }))
@@ -78,7 +79,7 @@ async function mockAdminApis(page: Page, options: { marginFailsOnce?: boolean } 
   await page.route('**/api/auth/refresh', (route) => route.fulfill({
     json: { access_token: 'e2e-refreshed', refresh_token: 'e2e-refresh' },
   }))
-  await page.route('**/api/user/api-keys', (route) => route.fulfill({
+  await page.route('**/api/user/api-keys*', (route) => route.fulfill({
     json: { keys: { anthropic: true, elevenlabs: true, pexels: true, suno: true } },
   }))
   await page.route('**/api/scheduler/status*', (route) => {
@@ -98,17 +99,27 @@ async function mockAdminApis(page: Page, options: { marginFailsOnce?: boolean } 
     }
     return route.fulfill({ json: margin })
   })
-  await page.route('**/api/analytics/digest*', (route) => route.fulfill({
-    json: { status: 'insufficient_data', message: 'Sync at least three videos.' },
-  }))
-  await page.route('**/api/analytics/insights*', (route) => route.fulfill({
-    json: { status: 'ok', insights: [] },
-  }))
-  await page.route('**/api/analytics/status*', (route) => route.fulfill({
-    json: { ok: true, status: 'ok', last_sync: '2026-12-01T00:00:00Z' },
-  }))
-  await page.route('**/api/analytics/history*', (route) => route.fulfill({ json: { history: [] } }))
-  return { schedulerScopes, getMarginAttempts: () => marginAttempts }
+  await page.route('**/api/analytics/digest*', (route) => {
+    analyticsRequests.push(route.request().url())
+    return route.fulfill({ json: { status: 'insufficient_data', message: 'Sync at least three videos.' } })
+  })
+  await page.route('**/api/analytics/insights*', (route) => {
+    analyticsRequests.push(route.request().url())
+    return route.fulfill({ json: { status: 'ok', insights: [] } })
+  })
+  await page.route('**/api/analytics/status*', (route) => {
+    analyticsRequests.push(route.request().url())
+    return route.fulfill({ json: { ok: true, status: 'ok', last_sync: '2026-12-01T00:00:00Z' } })
+  })
+  await page.route('**/api/analytics/history*', (route) => {
+    analyticsRequests.push(route.request().url())
+    return route.fulfill({ json: { history: [] } })
+  })
+  return {
+    schedulerScopes,
+    analyticsRequests,
+    getMarginAttempts: () => marginAttempts,
+  }
 }
 
 async function mockShellApis(page: Page) {
@@ -132,8 +143,11 @@ test.describe('Admin operational workflow', () => {
     await expect(page.getByRole('heading', { name: 'Admin', exact: true })).toBeVisible()
     await expect(page.getByText('Gross margin by customer')).toBeVisible()
     await expect(page.getByText('89.7%').first()).toBeVisible()
+    expect(state.analyticsRequests).toEqual([])
+    await expect(page.getByText('Choose a channel for AI and sync details')).toBeVisible()
     await page.getByRole('combobox', { name: 'Admin channel scope' }).selectOption('alpha')
     await expect.poll(() => state.schedulerScopes).toContain('alpha')
+    await expect.poll(() => state.analyticsRequests.length).toBeGreaterThan(0)
     await page.getByRole('link', { name: /Manage in Settings/ }).click()
     await expect(page).toHaveURL(/\/app\/settings$/)
   })
@@ -144,7 +158,7 @@ test.describe('Admin operational workflow', () => {
     await page.goto(`${BASE_URL}/app/admin`)
 
     await expect(page.getByRole('alert').filter({ hasText: 'Could not load customer margin data.' })).toBeVisible()
-    await expect(page.getByText('Weekly AI Digest')).toBeVisible()
+    await expect(page.getByText('Choose a channel for AI and sync details')).toBeVisible()
     await page.getByRole('button', { name: 'Retry margin' }).click()
     await expect(page.getByText('Gross margin by customer')).toBeVisible()
     expect(state.getMarginAttempts()).toBe(2)

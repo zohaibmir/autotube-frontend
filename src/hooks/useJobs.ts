@@ -12,6 +12,14 @@ export function useJobs(params?: { search?: string; status?: string }) {
   })
 }
 
+export function useDashboardJobs() {
+  return useQuery({
+    queryKey: ['jobs', 'dashboard'],
+    queryFn: () => jobsApi.dashboard(),
+    staleTime: 15_000,
+  })
+}
+
 export function useJobsPage(params: {
   search?: string
   status?: string
