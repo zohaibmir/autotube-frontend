@@ -364,9 +364,9 @@ export default function CommunityPage() {
 
       {/* ── History section ───────────────────────────────────────────────── */}
       <section aria-label="Post history">
-        <div className="flex items-center justify-between mb-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
           <h2 className="text-[15px] font-semibold text-[#0A0A0A]">Library</h2>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {/* Status filter */}
             <div className="flex border border-[#E5E5E5] rounded overflow-hidden">
               {(['all', 'draft', 'posted'] as const).map(s => (

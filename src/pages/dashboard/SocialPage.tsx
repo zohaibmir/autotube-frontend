@@ -181,7 +181,7 @@ export default function SocialPage() {
   return (
     <div className="min-h-screen bg-[#FAFAFA]">
       {/* Header */}
-      <div className="px-8 pt-8 pb-4 flex items-center justify-between">
+      <div className="px-4 md:px-8 pt-6 md:pt-8 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-[#0A0A0A]">Social</h1>
           <p className="text-sm text-[#A3A3A3] mt-0.5">Posts distributed across social platforms</p>

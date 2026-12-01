@@ -661,7 +661,7 @@ function ReviewCard({
           measured Kling cost; a hard-coded number drifts from it. */}
       {segments.length > 1 && (
         <div className="border border-[#E5E5E5] rounded-md p-3 space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <p className="text-[11px] font-medium text-[#525252] uppercase tracking-wide">
               Animation coverage
             </p>
@@ -1485,7 +1485,7 @@ export default function KidsPage() {
           </div>
 
           {/* Tabs */}
-          <div className="flex gap-1 p-1 bg-[#F5F5F5] rounded-md">
+          <div className="flex self-start gap-1 p-1 bg-[#F5F5F5] rounded-md">
             {(['video', 'characters'] as PageTab[]).map(t => (
               <button
                 key={t}

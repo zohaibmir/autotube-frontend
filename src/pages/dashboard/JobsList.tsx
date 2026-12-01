@@ -144,7 +144,7 @@ export default function JobsList() {
       )}
 
       {/* Header */}
-      <div className="px-4 md:px-8 pt-6 pb-4 flex items-center justify-between">
+      <div className="px-4 md:px-8 pt-6 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-[#0A0A0A]">Jobs</h1>
           <p className="text-sm text-[#A3A3A3] mt-0.5">All video generation jobs across your channels.</p>
@@ -170,7 +170,7 @@ export default function JobsList() {
               className="w-full pl-9 pr-4 py-2 border border-[#E5E5E5] rounded-md text-sm bg-white focus:outline-none focus:border-[#A3A3A3] text-[#0A0A0A] placeholder:text-[#A3A3A3]"
             />
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
             {(['all', 'running', 'done', 'error', 'interrupted'] as Status[]).map((s) => (
               <button
                 key={s}

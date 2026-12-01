@@ -32,13 +32,13 @@ const STEPS = ['Channel', 'Content Type', 'Configure', 'Review']
 // ── Step indicator ─────────────────────────────────────────────────────────────
 function StepIndicator({ current }: { current: number }) {
   return (
-    <ol className="flex items-center mb-10">
+    <ol className="flex items-center mb-10 overflow-x-auto pb-2">
       {STEPS.map((label, idx) => {
         const done   = idx < current
         const active = idx === current
         return (
           <React.Fragment key={label}>
-            <li className="flex flex-col items-center">
+            <li className="flex flex-shrink-0 flex-col items-center">
               <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold transition-colors ${
                 done   ? 'bg-[#0A0A0A] text-white'
                 : active ? 'bg-[#0A0A0A] text-white ring-4 ring-[#E5E5E5]'
@@ -51,7 +51,7 @@ function StepIndicator({ current }: { current: number }) {
               }`}>{label}</span>
             </li>
             {idx < STEPS.length - 1 && (
-              <div className={`flex-1 h-px mx-3 mb-4 transition-colors ${done ? 'bg-[#0A0A0A]' : 'bg-[#E5E5E5]'}`} />
+              <div className={`min-w-6 flex-1 h-px mx-3 mb-4 transition-colors ${done ? 'bg-[#0A0A0A]' : 'bg-[#E5E5E5]'}`} />
             )}
           </React.Fragment>
         )

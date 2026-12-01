@@ -322,12 +322,12 @@ export default function DashboardHome() {
     <div className="px-4 md:px-6 py-4 space-y-6">
 
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold text-[#0A0A0A]">Dashboard</h1>
           <p className="text-sm text-[#A3A3A3] mt-0.5">Overview of your automation workspace.</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* R4: the two intents, side by side. "Create" needs a channel and a provider; "Improve" must not
               — a public-video score should be reachable without either, which is why it links to the public
               analyzer rather than to the create wizard. */}

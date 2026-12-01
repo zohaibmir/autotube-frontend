@@ -692,11 +692,9 @@ export default function QueuePage() {
       setItems((prev) => prev.filter((i) => i.id !== item.id))
       queryClient.invalidateQueries({ queryKey: ['queue'], exact: false })
       if (started?.job_id) {
-        navigate(isShort
-          ? `/app/shorts?job=${encodeURIComponent(started.job_id)}`
-          : `/app/jobs/${started.job_id}`)
+        navigate(`/app/jobs/${started.job_id}`)
       } else {
-        navigate(isShort ? '/app/shorts' : '/app/jobs')
+        navigate('/app/jobs')
       }
     } catch (err: any) {
       // Report every failure, not just 402 — a 404 ("no longer pending") or 503 is real.

@@ -2727,7 +2727,7 @@ export default function Settings() {
       </div>
 
       {/* Underline tab bar */}
-      <div role="tablist" aria-label="Settings sections" className="flex border-b border-[#E5E5E5] mb-4 md:mb-6">
+      <div role="tablist" aria-label="Settings sections" className="flex overflow-x-auto border-b border-[#E5E5E5] mb-4 md:mb-6">
         {visibleTabs.map((tab) => (
           <button
             key={tab.id}
@@ -2736,7 +2736,7 @@ export default function Settings() {
             data-settings-tab={tab.id}
             onClick={() => setActiveTab(tab.id)}
             className={[
-              'mr-6 pb-3 text-[13px] transition-colors border-b-2',
+              'mr-6 pb-3 text-[13px] whitespace-nowrap flex-shrink-0 transition-colors border-b-2',
               activeTab === tab.id
                 ? 'border-[#0A0A0A] text-[#0A0A0A] font-semibold'
                 : 'border-transparent text-[#525252] hover:text-[#0A0A0A]',

@@ -437,9 +437,9 @@ export default function CalendarPage() {
 
       {/* ── Header ──────────────────────────────────────────────────────── */}
       <div className="flex-shrink-0 bg-white border-b border-[#E5E5E5] px-4 md:px-5 py-3">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           {/* Month nav */}
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <div className="flex items-center gap-1">
               <button
                 onClick={prevMonth}

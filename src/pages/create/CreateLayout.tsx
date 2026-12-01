@@ -20,7 +20,7 @@ function Stepper() {
   const step = useCreateStore((s) => s.step)
 
   return (
-    <nav className="flex items-center gap-0" aria-label="Create steps">
+    <nav className="flex items-center gap-0 min-w-max" aria-label="Create steps">
       {STEPS.map((s, i) => {
         const done   = s.id < step
         const active = s.id === step
@@ -68,20 +68,22 @@ export default function CreateLayout() {
   return (
     <div className="flex flex-col h-full min-h-0">
       {/* Top bar */}
-      <div className="h-12 flex-shrink-0 flex items-center justify-between px-6 border-b border-[#E5E5E5] bg-white">
+      <div className="h-12 flex-shrink-0 flex items-center justify-between gap-2 px-3 sm:px-6 border-b border-[#E5E5E5] bg-white">
         <button
           onClick={handleBack}
-          className="flex items-center gap-1.5 text-[12px] text-[#A3A3A3] hover:text-[#0A0A0A] transition-colors"
+          className="flex flex-shrink-0 items-center gap-1.5 text-[12px] text-[#A3A3A3] hover:text-[#0A0A0A] transition-colors"
         >
           <ArrowLeft size={13} strokeWidth={1.5} />
           {step <= 1 ? 'Dashboard' : STEPS.find((s) => s.id === step - 1)?.label}
         </button>
 
-        <Stepper />
+        <div className="min-w-0 overflow-x-auto">
+          <Stepper />
+        </div>
 
         <button
           onClick={() => { reset(); navigate('/app/create/ideas') }}
-          className="text-[11px] text-[#A3A3A3] hover:text-[#DC2626] transition-colors"
+          className="flex-shrink-0 text-[11px] text-[#A3A3A3] hover:text-[#DC2626] transition-colors"
         >
           Reset
         </button>
