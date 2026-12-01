@@ -145,12 +145,13 @@ export default function ChannelsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FAFAFA]">
+    <div className="min-h-screen bg-[#F7F7F6]">
       {/* Header */}
-      <div className="px-4 md:px-8 pt-6 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="app-page !pb-0">
+      <div className="app-page-header mb-5">
         <div>
-          <h1 className="text-xl font-semibold text-[#0A0A0A]">Channels</h1>
-          <p className="text-sm text-[#A3A3A3] mt-0.5">
+          <h1 className="app-page-title">Channels</h1>
+          <p className="app-page-description">
             {showAll && isAdmin
               ? 'Every channel on the deployment. Channels owned by other accounts are labelled.'
               : 'Manage your connected YouTube channels.'}
@@ -181,7 +182,7 @@ export default function ChannelsPage() {
           <button
             onClick={() => refreshMutation.mutate()}
             disabled={isFetching || refreshMutation.isPending}
-            className="flex items-center gap-2 px-3 py-2 rounded-md border border-[#E5E5E5] bg-white text-[#525252] hover:bg-[#F5F5F5] text-sm font-medium transition-colors disabled:opacity-50"
+            className="app-button app-button-secondary"
           >
             <RefreshCw size={13} strokeWidth={1.5} className={isFetching || refreshMutation.isPending ? 'animate-spin' : ''} />
             Refresh
@@ -189,14 +190,14 @@ export default function ChannelsPage() {
           <button
             onClick={handleConnect}
             disabled={connectMutation.isPending}
-            className="bg-[#0A0A0A] hover:bg-[#262626] text-white px-4 py-2 rounded-md font-medium text-sm flex items-center gap-2 transition-colors disabled:opacity-50"
+            className="app-button app-button-primary"
           >
             <Plus size={13} strokeWidth={1.5} /> {connectMutation.isPending ? 'Connecting…' : 'Connect Channel'}
           </button>
         </div>
       </div>
 
-      <div className="px-4 md:px-8 pb-12">
+      <div className="pt-1 pb-8">
         {isLoading ? (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {[1, 2, 3].map((i) => <SkeletonCard key={i} />)}
@@ -228,7 +229,7 @@ export default function ChannelsPage() {
               return (
                 <div
                   key={channel.slug}
-                  className={`bg-white rounded-md border p-5 flex flex-col gap-4 transition-colors ${
+                  className={`app-surface app-surface-interactive p-5 flex flex-col gap-4 ${
                     isAuthBad ? 'border-[#FECDD3]' : 'border-[#E5E5E5] hover:border-[#A3A3A3]'
                   }`}
                 >
@@ -324,6 +325,7 @@ export default function ChannelsPage() {
             })}
           </div>
         )}
+      </div>
       </div>
     </div>
   )

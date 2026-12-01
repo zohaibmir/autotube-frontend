@@ -688,6 +688,8 @@ export type ShortsAnimatedJob = {
 export type ShortsScriptJob = {
   duration_seconds?: number
   measured_duration_seconds?: number
+  requested_duration_seconds?: number
+  duration_adjusted?: boolean
   status: 'idle' | 'running' | 'done' | 'failed'
   topic?: string
   message?: string

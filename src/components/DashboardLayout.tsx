@@ -143,7 +143,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
   const userInitial = userEmail ? userEmail[0].toUpperCase() : 'U'
 
   return (
-    <div className="flex h-screen bg-[#FAFAFA]">
+    <div className="flex h-screen bg-[#F7F7F6]">
       {/* Skip to main content - visible only on keyboard focus */}
       <a href="#main-content" className="skip-link">Skip to main content</a>
 
@@ -152,10 +152,10 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
         className="fixed inset-0 z-40 bg-black/30 md:hidden" />}
       <aside
         id="dashboard-navigation"
-        className={`${mobileMenuOpen ? 'flex' : 'hidden'} fixed inset-y-0 left-0 z-50 w-[220px] md:static md:z-auto md:flex ${sidebarOpen ? 'md:w-[220px]' : 'md:w-[52px]'} flex-shrink-0 bg-white border-r border-[#E5E5E5] flex-col transition-all duration-200 overflow-hidden`}
+        className={`${mobileMenuOpen ? 'flex' : 'hidden'} fixed inset-y-0 left-0 z-50 w-[232px] md:static md:z-auto md:flex ${sidebarOpen ? 'md:w-[232px]' : 'md:w-[58px]'} flex-shrink-0 bg-white border-r border-[#E7E7E4] flex-col transition-all duration-200 overflow-hidden`}
       >
         {/* Logo row */}
-        <div className="h-14 flex items-center justify-between px-3 flex-shrink-0">
+        <div className="h-[64px] flex items-center justify-between px-3 flex-shrink-0">
           {sidebarOpen && (
             <span className="pl-1 flex items-center">
               <Logo size={22} wordmarkSize={13} />
@@ -166,7 +166,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
               if (window.matchMedia('(max-width: 767px)').matches) setMobileMenuOpen(false)
               else setSidebarOpen(!sidebarOpen)
             }}
-            className="w-8 h-8 flex items-center justify-center text-[#A3A3A3] hover:text-[#0A0A0A] hover:bg-[#F5F5F5] rounded transition-colors flex-shrink-0"
+            className="w-[34px] h-[34px] flex items-center justify-center text-[#A3A3A3] hover:text-[#0A0A0A] hover:bg-[#F5F5F5] rounded-md transition-colors flex-shrink-0"
             aria-label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
             aria-expanded={sidebarOpen}
           >
@@ -179,7 +179,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
           {NAV_SECTIONS.map((section) => (
             <div key={section.label} className="mb-1">
               {sidebarOpen && (
-                <p className="px-2 pt-3 pb-1.5 text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest select-none">
+                <p className="px-2 pt-3 pb-1.5 text-[9px] font-semibold text-[#A3A3A3] uppercase tracking-[0.12em] select-none">
                   {section.label}
                 </p>
               )}
@@ -198,8 +198,8 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
                       key={item.path}
                       to={item.path}
                       title={!sidebarOpen ? item.label : undefined}
-                      className={`flex items-center gap-2.5 px-2 h-8 rounded mb-0.5 transition-colors
-                        bg-[#0A0A0A] text-white hover:bg-[#262626]
+                      className={`flex items-center gap-2.5 px-2.5 h-[38px] rounded-lg mb-1 transition-all
+                        bg-[#171717] text-white hover:bg-[#2B2B2B] shadow-sm
                         ${!sidebarOpen ? 'justify-center' : ''}`}
                     >
                       <Icon size={14} strokeWidth={1.5} className="flex-shrink-0" />
@@ -214,11 +214,11 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
                     to={item.path}
                     title={!sidebarOpen ? item.label : undefined}
                     className={[
-                      'relative flex items-center gap-2.5 px-2 h-8 rounded mb-0.5 transition-colors',
+                      'relative flex items-center gap-2.5 px-2.5 h-[38px] rounded-lg mb-0.5 transition-all',
                       !sidebarOpen ? 'justify-center' : '',
                       active
-                        ? 'border-l-2 border-[#0A0A0A] bg-[#F5F5F5] text-[#0A0A0A] font-semibold rounded-l-none'
-                        : 'text-[#525252] hover:bg-[#F5F5F5] hover:text-[#0A0A0A]',
+                        ? 'bg-[#F0F0EE] text-[#171717] font-semibold'
+                        : 'text-[#5A5A57] hover:bg-[#F7F7F5] hover:text-[#171717]',
                     ].join(' ')}
                   >
                     <Icon
@@ -254,7 +254,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
                 to={item.path}
                 title={!sidebarOpen ? item.label : undefined}
                 className={[
-                  'flex items-center gap-2.5 px-2 h-8 rounded mb-0.5 transition-colors',
+                  'flex items-center gap-2.5 px-2.5 h-[38px] rounded-lg mb-0.5 transition-colors',
                   !sidebarOpen ? 'justify-center' : '',
                   active
                     ? 'border-l-2 border-[#0A0A0A] bg-[#F5F5F5] text-[#0A0A0A] font-semibold rounded-l-none'
@@ -337,7 +337,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
             </div>
           )}
 
-          <div className={`flex items-center gap-2 px-2 mb-0.5 h-8 ${!sidebarOpen ? 'justify-center' : ''}`}>
+          <div className={`flex items-center gap-2 px-2 mb-0.5 h-[36px] ${!sidebarOpen ? 'justify-center' : ''}`}>
             <div className="w-6 h-6 rounded-full bg-[#0A0A0A] text-white flex items-center justify-center text-[10px] font-bold flex-shrink-0">
               {userInitial}
             </div>
@@ -350,7 +350,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
           <button
             onClick={handleSignOut}
             aria-label="Sign out"
-            className={`w-full flex items-center gap-2.5 px-2 h-8 rounded transition-colors text-[#A3A3A3] hover:text-[#DC2626] hover:bg-[#FEF2F2] ${!sidebarOpen ? 'justify-center' : ''}`}
+            className={`w-full flex items-center gap-2.5 px-2.5 h-[38px] rounded-lg transition-colors text-[#A3A3A3] hover:text-[#DC2626] hover:bg-[#FEF2F2] ${!sidebarOpen ? 'justify-center' : ''}`}
           >
             <LogOut size={14} strokeWidth={1.5} className="flex-shrink-0" />
             {sidebarOpen && <span className="text-[13px]">Sign out</span>}
@@ -360,9 +360,9 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
 
       {/* ── Main content ─────────────────────────────────────────────────── */}
       <main id="main-content" className="flex-1 overflow-auto min-w-0" tabIndex={-1}>
-        <div className="md:hidden flex items-center gap-3 border-b bg-white px-4 py-2">
+        <div className="md:hidden h-[54px] flex items-center gap-3 border-b border-[#E7E7E4] bg-white px-4">
           <button type="button" aria-label="Open navigation" aria-controls="dashboard-navigation" aria-expanded={mobileMenuOpen}
-            className="rounded border p-2" onClick={() => { setSidebarOpen(true); setMobileMenuOpen(true) }}>
+            className="w-[36px] h-[36px] flex items-center justify-center rounded-md border border-[#E5E5E5]" onClick={() => { setSidebarOpen(true); setMobileMenuOpen(true) }}>
             <Menu size={18} />
           </button>
           <Logo size={22} wordmarkSize={13} />
@@ -413,7 +413,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
             </button>
           </div>
         )}
-        {children}
+        <div className="app-content min-h-full">{children}</div>
       </main>
     </div>
   )

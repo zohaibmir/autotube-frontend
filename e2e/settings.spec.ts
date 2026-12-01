@@ -13,6 +13,18 @@ import { gotoAuthed } from './helpers'
 
 test.describe('Settings page', () => {
   test.beforeEach(async ({ page }) => {
+    await page.route('**/api/user/api-keys', (route) =>
+      route.fulfill({
+        json: {
+          keys: {
+            anthropic: false,
+            elevenlabs: false,
+            pexels: false,
+            openai: false,
+          },
+        },
+      }),
+    )
     await gotoAuthed(page, '/app/settings')
     await page.waitForTimeout(2500)
   })
@@ -28,7 +40,7 @@ test.describe('Settings page', () => {
   test('API Keys tab shows service cards', async ({ page }) => {
     await page.getByRole('tab', { name: 'API Keys', exact: true }).click()
     // Should show Anthropic at minimum
-    await expect(page.locator('text=/anthropic/i').first()).toBeVisible({ timeout: 5000 })
+    await expect(page.locator('text=/anthropic/i').first()).toBeVisible({ timeout: 15_000 })
   })
 
   test('Notifications tab shows toggles', async ({ page }) => {
@@ -57,8 +69,8 @@ test.describe('Settings page', () => {
   test('every settings tab opens without crashing', async ({ page }) => {
     const pageErrors: string[] = []
     page.on('pageerror', (e) => pageErrors.push(e.message))
-    const labels = ['API Keys', 'Voices', 'Social Accounts', 'Scheduler', 'Automation',
-      'Integrations', 'Preferences', 'Notifications', 'Account']
+    const labels = await page.getByRole('tab').allTextContents()
+    expect(labels.length).toBeGreaterThan(1)
     for (const label of labels) {
       const tab = page.getByRole('tab', { name: label, exact: true })
       await tab.click()

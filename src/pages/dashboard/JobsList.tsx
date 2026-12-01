@@ -119,7 +119,7 @@ export default function JobsList() {
   })
 
   return (
-    <div className="min-h-screen bg-[#FAFAFA]">
+    <div className="min-h-screen bg-[#F7F7F6]">
       {/* Lock-status banner */}
       {isLocked && (
         <div className="mx-4 md:mx-8 mb-2 flex items-center gap-3 bg-[#EFF6FF] border border-[#BFDBFE] rounded-md px-4 py-2.5">
@@ -144,21 +144,22 @@ export default function JobsList() {
       )}
 
       {/* Header */}
-      <div className="px-4 md:px-8 pt-6 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="app-page !pb-0">
+      <div className="app-page-header mb-5">
         <div>
-          <h1 className="text-xl font-semibold text-[#0A0A0A]">Jobs</h1>
-          <p className="text-sm text-[#A3A3A3] mt-0.5">All video generation jobs across your channels.</p>
+          <h1 className="app-page-title">Jobs</h1>
+          <p className="app-page-description">Monitor renders, retries, and publication status across every channel.</p>
         </div>
         <Link
           to="/app/jobs/new"
-          className="bg-[#0A0A0A] hover:bg-[#262626] text-white px-4 py-2 rounded-md font-medium text-sm flex items-center gap-2 transition-colors"
+          className="app-button app-button-primary"
         >
           <Plus size={14} strokeWidth={1.5} /> New Job
         </Link>
       </div>
 
       {/* Filters + Bulk actions */}
-      <div className="px-4 md:px-8 pb-4 space-y-3">
+      <div className="space-y-3">
         <div className="flex flex-col sm:flex-row gap-3">
           <div className="relative flex-grow max-w-xs">
             <Search size={14} strokeWidth={1.5} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#A3A3A3]" />
@@ -251,8 +252,8 @@ export default function JobsList() {
       </div>
 
       {/* Table */}
-      <div className="px-4 md:px-8 pb-12">
-      <div className="overflow-x-auto bg-white border border-[#E5E5E5] rounded-md">
+      <div className="pt-4 pb-0">
+      <div className="overflow-x-auto app-surface">
         <table className="w-full">
           <thead className="bg-[#FAFAFA] border-b border-[#E5E5E5]">
             <tr>
@@ -361,6 +362,7 @@ export default function JobsList() {
             )}
           </tbody>
         </table>
+      </div>
       </div>
       </div>
 

@@ -145,6 +145,183 @@ html[data-consent-decided] [data-consent-banner] { display: none; }
 
 /* ── Utility classes ─────────────────────────────────────────────────────── */
 @layer components {
+  /* ── Authenticated app primitives ────────────────────────────────────────
+     Kept explicitly separate from the public marketing classes below. The app
+     uses a denser, more operational rhythm while the public site keeps its
+     editorial scale. */
+  .app-page {
+    min-height: 100%;
+    width: 100%;
+    max-width: 1440px;
+    margin-inline: auto;
+    padding: 28px clamp(16px, 2.5vw, 32px) 48px;
+  }
+
+  .app-page-header {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+
+  .app-page-title {
+    margin: 0;
+    color: #171717;
+    font-size: 22px;
+    font-weight: 650;
+    line-height: 1.2;
+    letter-spacing: -0.03em;
+  }
+
+  .app-page-description {
+    margin-top: 5px;
+    color: #737373;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  /* The project's historical Tailwind spacing scale is doubled for the public
+     site. Authenticated controls need a denser app rhythm, so normalize the
+     handful of control heights only inside the app-page scope. */
+  .app-content .h-7 { height: 28px; }
+  .app-content .h-8 { height: 36px; }
+  .app-content .h-9 { height: 40px; }
+  .app-content .h-10 { height: 44px; }
+  .app-content .h-11 { height: 48px; }
+  .app-content .h-12 { height: 48px; }
+  .app-content .h-14 { height: 56px; }
+  .app-content .h-16 { height: 64px; }
+  .app-content .w-7 { width: 28px; }
+  .app-content .w-8 { width: 36px; }
+  .app-content .w-12 { width: 48px; }
+  .app-content .w-16 { width: 64px; }
+  .app-content .p-2 { padding: 8px; }
+  .app-content .p-3 { padding: 12px; }
+  .app-content .p-4 { padding: 16px; }
+  .app-content .p-5 { padding: 20px; }
+  .app-content .p-6 { padding: 24px; }
+  .app-content .px-2 { padding-left: 8px; padding-right: 8px; }
+  .app-content .px-3 { padding-left: 12px; padding-right: 12px; }
+  .app-content .px-4 { padding-left: 16px; padding-right: 16px; }
+  .app-content .px-5 { padding-left: 20px; padding-right: 20px; }
+  .app-content .px-6 { padding-left: 24px; padding-right: 24px; }
+  .app-content .px-8 { padding-left: 32px; padding-right: 32px; }
+  .app-content .py-2 { padding-top: 8px; padding-bottom: 8px; }
+  .app-content .py-3 { padding-top: 12px; padding-bottom: 12px; }
+  .app-content .py-4 { padding-top: 16px; padding-bottom: 16px; }
+  .app-content .py-5 { padding-top: 20px; padding-bottom: 20px; }
+  .app-content .py-6 { padding-top: 24px; padding-bottom: 24px; }
+  .app-content .py-8 { padding-top: 32px; padding-bottom: 32px; }
+  .app-content .pt-6 { padding-top: 24px; }
+  .app-content .pt-8 { padding-top: 32px; }
+  .app-content .pb-4 { padding-bottom: 16px; }
+  .app-content .pb-6 { padding-bottom: 24px; }
+  .app-content .pb-8 { padding-bottom: 32px; }
+  .app-content .mb-3 { margin-bottom: 12px; }
+  .app-content .mb-4 { margin-bottom: 16px; }
+  .app-content .mb-5 { margin-bottom: 20px; }
+  .app-content .mb-6 { margin-bottom: 24px; }
+  .app-content .mt-3 { margin-top: 12px; }
+  .app-content .mt-4 { margin-top: 16px; }
+  .app-content .mt-6 { margin-top: 24px; }
+  .app-content .gap-1 { gap: 4px; }
+  .app-content .gap-2 { gap: 8px; }
+  .app-content .gap-3 { gap: 12px; }
+  .app-content .gap-4 { gap: 16px; }
+  .app-content .gap-5 { gap: 20px; }
+  .app-content .gap-6 { gap: 24px; }
+  .app-content .space-y-3 > :not([hidden]) ~ :not([hidden]) { margin-top: 12px; }
+  .app-content .space-y-4 > :not([hidden]) ~ :not([hidden]) { margin-top: 16px; }
+  .app-content .space-y-5 > :not([hidden]) ~ :not([hidden]) { margin-top: 20px; }
+  .app-content .space-y-6 > :not([hidden]) ~ :not([hidden]) { margin-top: 24px; }
+
+  .app-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .app-surface {
+    background: #FFFFFF;
+    border: 1px solid #E5E5E5;
+    border-radius: 10px;
+    box-shadow: 0 1px 2px rgba(10, 10, 10, 0.035);
+  }
+
+  .app-surface-interactive {
+    transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+  }
+  .app-surface-interactive:hover {
+    border-color: #D4D4D4;
+    box-shadow: 0 4px 14px rgba(10, 10, 10, 0.055);
+    transform: translateY(-1px);
+  }
+
+  .app-button {
+    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 8px 13px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease,
+      box-shadow 150ms ease, transform 150ms ease;
+  }
+  .app-button:active:not(:disabled) { transform: translateY(1px); }
+  .app-button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .app-button-primary { background: #171717; color: #FFFFFF; border-color: #171717; }
+  .app-button-primary:hover:not(:disabled) { background: #2B2B2B; border-color: #2B2B2B; }
+  .app-button-secondary { background: #FFFFFF; color: #404040; border-color: #D4D4D4; }
+  .app-button-secondary:hover:not(:disabled) { background: #FAFAFA; border-color: #A3A3A3; }
+  .app-button-ghost { background: transparent; color: #525252; }
+  .app-button-ghost:hover:not(:disabled) { background: #F5F5F5; color: #171717; }
+
+  .app-control {
+    min-height: 36px;
+    border: 1px solid #D4D4D4;
+    border-radius: 7px;
+    background: #FFFFFF;
+    color: #262626;
+    font-size: 12px;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+  .app-control:focus {
+    border-color: #737373;
+    box-shadow: 0 0 0 3px rgba(10, 10, 10, 0.06);
+    outline: none;
+  }
+
+  .app-section-label {
+    color: #8A8A8A;
+    font-size: 10px;
+    font-weight: 650;
+    letter-spacing: 0.1em;
+    line-height: 1.2;
+    text-transform: uppercase;
+  }
+
+  @media (min-width: 640px) {
+    .app-page-header { flex-direction: row; align-items: flex-start; }
+  }
+
+  @media (max-width: 767px) {
+    #dashboard-navigation a,
+    #dashboard-navigation button,
+    .app-content button,
+    .app-content select,
+    .app-content input:not([type='checkbox']):not([type='radio']) {
+      min-height: 44px;
+    }
+  }
+
   /* Section wrapper */
   .section { @apply py-20 px-6; }
   .section-lg { @apply py-28 px-6; }

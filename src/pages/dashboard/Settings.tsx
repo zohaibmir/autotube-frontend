@@ -2720,10 +2720,10 @@ export default function Settings() {
   }
 
   return (
-    <div className="px-4 py-4 md:px-6">
+    <div className="app-page">
       <div className="mb-4 md:mb-6">
-        <h1 className="text-[18px] font-semibold text-[#0A0A0A]">Settings</h1>
-        <p className="text-[13px] text-[#525252] mt-0.5">API keys, integrations, preferences, and account.</p>
+        <h1 className="app-page-title">Settings</h1>
+        <p className="app-page-description">Configure providers, publishing preferences, notifications, and your account.</p>
       </div>
 
       {/* Underline tab bar */}

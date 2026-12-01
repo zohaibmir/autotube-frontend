@@ -442,8 +442,13 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
             || !Number.isInteger(shortsDuration) || shortsDuration < 30 || shortsDuration > 180
             || (shortsMinDuration === '') !== (shortsMaxDuration === '')
             || (shortsMinDuration !== '' && (
-              !Number.isInteger(shortsMinDuration) || !Number.isInteger(shortsMaxDuration)
-              || shortsMinDuration < 30 || shortsMaxDuration > 180 || shortsMinDuration > shortsMaxDuration
+              typeof shortsMinDuration !== 'number'
+              || typeof shortsMaxDuration !== 'number'
+              || !Number.isInteger(shortsMinDuration)
+              || !Number.isInteger(shortsMaxDuration)
+              || shortsMinDuration < 30
+              || shortsMaxDuration > 180
+              || shortsMinDuration > shortsMaxDuration
             ))
           }
           className="h-8 px-3 text-[12px] font-medium bg-[#0A0A0A] text-white rounded hover:bg-[#262626] transition-colors disabled:opacity-40 flex items-center gap-1.5"

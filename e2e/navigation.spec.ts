@@ -29,6 +29,31 @@ const ROUTES: Array<{ path: string; expectText: RegExp | string }> = [
   { path: '/app/seo-generator',     expectText: /seo|video topic/i },
 ]
 
+const MOBILE_APP_ROUTES = [
+  '/app',
+  '/app/jobs',
+  '/app/jobs/new',
+  '/app/queue',
+  '/app/channels',
+  '/app/settings',
+  '/app/billing',
+  '/app/analytics',
+  '/app/social',
+  '/app/community',
+  '/app/studio',
+  '/app/studio/custom',
+  '/app/calendar',
+  '/app/kids',
+  '/app/shorts',
+  '/app/seo-generator',
+  '/app/create/ideas',
+  '/app/create/script',
+  '/app/create/visuals',
+  '/app/create/seo',
+  '/app/create/thumbnail',
+  '/app/create/submit',
+] as const
+
 test.describe('Navigation smoke tests', () => {
   // Auth once for the whole suite
   test.beforeEach(async ({ page }) => {
@@ -64,6 +89,29 @@ test.describe('Navigation smoke tests', () => {
       expect(critical).toHaveLength(0)
     })
   }
+})
+
+test.describe('Mobile authenticated navigation', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+  test.setTimeout(120_000)
+
+  test('primary app routes stay within the viewport', async ({ page }) => {
+    await gotoAuthed(page, '/app')
+    await expect(page.getByRole('button', { name: 'Open navigation' })).toBeVisible()
+
+    for (const route of MOBILE_APP_ROUTES) {
+      await page.goto(route, { waitUntil: 'domcontentloaded' })
+      await page.waitForTimeout(500)
+      const dimensions = await page.evaluate(() => ({
+        clientWidth: document.documentElement.clientWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+      }))
+      expect(
+        dimensions.scrollWidth,
+        `${route} overflowed by ${dimensions.scrollWidth - dimensions.clientWidth}px`,
+      ).toBeLessThanOrEqual(dimensions.clientWidth + 1)
+    }
+  })
 })
 
 test.describe('Public routes', () => {

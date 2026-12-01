@@ -73,7 +73,7 @@ function OnboardingChecklist({
   const pct   = Math.round((done / total) * 100)
 
   return (
-    <div className="bg-white border border-[#E5E5E5] rounded-md overflow-hidden">
+    <div className="app-surface overflow-hidden">
       <div className="px-5 py-3.5 border-b border-[#E5E5E5] flex items-center justify-between">
         <div className="flex items-center gap-3">
           <h2 className="text-sm font-semibold text-[#0A0A0A]">Get started</h2>
@@ -319,27 +319,27 @@ export default function DashboardHome() {
     .slice(0, 5)
 
   return (
-    <div className="px-4 md:px-6 py-4 space-y-6">
+    <div className="app-page space-y-6">
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="app-page-header mb-0">
         <div>
-          <h1 className="text-lg font-semibold text-[#0A0A0A]">Dashboard</h1>
-          <p className="text-sm text-[#A3A3A3] mt-0.5">Overview of your automation workspace.</p>
+          <h1 className="app-page-title">Dashboard</h1>
+          <p className="app-page-description">A clear view of production, publishing, and channel activity.</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="app-actions">
           {/* R4: the two intents, side by side. "Create" needs a channel and a provider; "Improve" must not
               — a public-video score should be reachable without either, which is why it links to the public
               analyzer rather than to the create wizard. */}
           <Link
             to="/tools/seo-analyzer"
-            className="border border-[#E5E5E5] text-[#0A0A0A] hover:bg-[#FAFAFA] px-4 py-2 rounded-md text-sm font-medium flex items-center gap-2 transition-colors"
+            className="app-button app-button-secondary"
           >
             <Search size={14} strokeWidth={1.5} /> Improve a video
           </Link>
           <Link
             to="/app/jobs/new"
-            className="bg-[#0A0A0A] hover:bg-[#262626] text-white px-4 py-2 rounded-md text-sm font-medium flex items-center gap-2 transition-colors"
+            className="app-button app-button-primary"
           >
             <Plus size={14} strokeWidth={1.5} /> New Job
           </Link>
@@ -391,7 +391,7 @@ export default function DashboardHome() {
 
       {/* Active pipeline banner */}
       {isActive && (
-        <div className="bg-white border border-[#E5E5E5] rounded-md px-5 py-4 flex items-center gap-4">
+        <div className="app-surface px-5 py-4 flex items-center gap-4">
           <div className="w-8 h-8 bg-[#0A0A0A] rounded-md flex items-center justify-center flex-shrink-0">
             <Zap size={14} strokeWidth={1.5} className="text-white" />
           </div>
@@ -424,9 +424,9 @@ export default function DashboardHome() {
       {/* Stat cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         {stats.map((s) => (
-          <div key={s.label} className="bg-white border border-[#E5E5E5] rounded-md px-5 py-4">
+          <div key={s.label} className="app-surface app-surface-interactive px-[20px] py-[18px]">
             <div className="flex items-center justify-between mb-3">
-              <p className="text-[11px] font-medium tracking-widest text-[#A3A3A3] uppercase">{s.label}</p>
+              <p className="app-section-label">{s.label}</p>
               <span className="text-[#A3A3A3]">{s.icon}</span>
             </div>
             <p className="text-2xl font-semibold text-[#0A0A0A] tabular-nums leading-none">{s.value}</p>
@@ -440,7 +440,7 @@ export default function DashboardHome() {
         {/* Ideas Engine */}
         <Link
           to="/app/create/ideas"
-          className="group bg-white border border-[#E5E5E5] rounded-md px-5 py-4 hover:border-[#D4D4D4] hover:shadow-sm transition-all flex flex-col gap-2"
+          className="group app-surface app-surface-interactive px-[20px] py-4 flex flex-col gap-2"
         >
           <div className="flex items-center justify-between">
             <div className="w-8 h-8 bg-[#FAFAFA] border border-[#E5E5E5] rounded-md flex items-center justify-center">
@@ -457,7 +457,7 @@ export default function DashboardHome() {
         {/* Add to Queue */}
         <Link
           to="/app/queue"
-          className="group bg-white border border-[#E5E5E5] rounded-md px-5 py-4 hover:border-[#D4D4D4] hover:shadow-sm transition-all flex flex-col gap-2"
+          className="group app-surface app-surface-interactive px-[20px] py-4 flex flex-col gap-2"
         >
           <div className="flex items-center justify-between">
             <div className="w-8 h-8 bg-[#FAFAFA] border border-[#E5E5E5] rounded-md flex items-center justify-center">
@@ -474,7 +474,7 @@ export default function DashboardHome() {
         {/* Write Script */}
         <Link
           to="/app/create/script"
-          className="group bg-white border border-[#E5E5E5] rounded-md px-5 py-4 hover:border-[#D4D4D4] hover:shadow-sm transition-all flex flex-col gap-2"
+          className="group app-surface app-surface-interactive px-[20px] py-4 flex flex-col gap-2"
         >
           <div className="flex items-center justify-between">
             <div className="w-8 h-8 bg-[#FAFAFA] border border-[#E5E5E5] rounded-md flex items-center justify-center">
@@ -490,7 +490,7 @@ export default function DashboardHome() {
       </div>
 
       {/* Channel health — the fleet sync's answer, per channel */}
-      <div className="bg-white border border-[#E5E5E5] rounded-md overflow-hidden">
+      <div className="app-surface overflow-hidden">
         <div className="px-5 py-3.5 border-b border-[#E5E5E5] flex items-start justify-between gap-4">
           <div>
             <h2 className="text-sm font-semibold text-[#0A0A0A]">Channel health</h2>
@@ -509,7 +509,7 @@ export default function DashboardHome() {
               <button
                 onClick={() => fleetSync.mutate()}
                 disabled={fleetSync.isPending}
-                className="h-8 px-3 text-[12px] font-medium bg-white border border-[#E5E5E5] rounded hover:border-[#D4D4D4] transition-colors disabled:opacity-40 flex items-center gap-1.5"
+                className="app-button app-button-secondary"
               >
                 {fleetSync.isPending
                   ? <Loader size={12} strokeWidth={1.5} className="animate-spin" />
@@ -599,7 +599,7 @@ export default function DashboardHome() {
       </div>
 
       {/* Recent jobs */}
-      <div className="bg-white border border-[#E5E5E5] rounded-md overflow-hidden">
+      <div className="app-surface overflow-hidden">
         <div className="px-5 py-3.5 border-b border-[#E5E5E5] flex items-center justify-between">
           <h2 className="text-sm font-semibold text-[#0A0A0A]">Recent Jobs</h2>
           <Link

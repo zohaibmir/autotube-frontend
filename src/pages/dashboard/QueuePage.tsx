@@ -677,7 +677,6 @@ export default function QueuePage() {
   }
 
   const handleRunNow = async (item: QueueItem) => {
-    const isShort = isShortItem(item)
     setRunningId(item.id)
     try {
       // Dequeue-and-run through the scheduler, NOT the pipeline endpoints directly.
@@ -744,8 +743,8 @@ export default function QueuePage() {
   // they have no pending topics when the real issue is a network/server error.
   if (isError && !isLoading) {
     return (
-      <div className="p-6">
-        <h1 className="text-[18px] font-semibold text-[#0A0A0A] mb-6">Queue</h1>
+      <div className="app-page">
+        <h1 className="app-page-title mb-6">Queue</h1>
         <div className="border border-[#E5E5E5] rounded-lg bg-white py-16 flex flex-col items-center gap-3">
           <ListOrdered size={28} strokeWidth={1} className="text-[#DC2626]" />
           <p className="text-[14px] font-medium text-[#525252]">Couldn't load the queue</p>
@@ -764,13 +763,13 @@ export default function QueuePage() {
   // ── Empty state ──────────────────────────────────────────────────────────────
   if (emptyStateOpen) {
     return (
-      <div className="p-6">
-        <div className="flex items-center justify-between mb-6">
+      <div className="app-page">
+        <div className="app-page-header">
           <div>
-            <h1 className="text-[18px] font-semibold text-[#0A0A0A]">Queue</h1>
-            <p className="text-[13px] text-[#525252] mt-0.5">Topics waiting to be turned into videos</p>
+            <h1 className="app-page-title">Queue</h1>
+            <p className="app-page-description">Plan, prioritize, and publish your next batch of content.</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="app-actions">
             {channels.length > 1 && (
               <select
                 value={filterSlug}
@@ -849,12 +848,12 @@ export default function QueuePage() {
   // ── Loading ──────────────────────────────────────────────────────────────────
   if (isLoading) {
     return (
-      <div className="p-6">
+      <div className="app-page">
         {/* The title is real, not a skeleton: it must be present from the first paint,
             so the page is never a nameless grey block (and an "is the page up?" check
             cannot race the data fetch). */}
         <div className="mb-6">
-          <h1 className="text-[18px] font-semibold text-[#0A0A0A]">Queue</h1>
+          <h1 className="app-page-title">Queue</h1>
           <div className="h-4 w-52 bg-[#F5F5F5] rounded animate-pulse mt-1.5" />
         </div>
         <div className="border border-[#E5E5E5] rounded-lg overflow-hidden">
@@ -875,19 +874,19 @@ export default function QueuePage() {
   const shortsCount = items.filter(i => isShortItem(i)).length
 
   return (
-    <div className="p-6">
+    <div className="app-page">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="app-page-header">
         <div>
-          <h1 className="text-[18px] font-semibold text-[#0A0A0A]">Queue</h1>
-          <p className="text-[13px] text-[#525252] mt-0.5">
+          <h1 className="app-page-title">Queue</h1>
+          <p className="app-page-description">
             {videoCount > 0 && <span>{videoCount} video{videoCount !== 1 ? 's' : ''}</span>}
             {videoCount > 0 && shortsCount > 0 && <span className="mx-1 text-[#D4D4D4]">·</span>}
             {shortsCount > 0 && <span>{shortsCount} short{shortsCount !== 1 ? 's' : ''}</span>}
             {filterSlug && <span className="ml-1 text-[#A3A3A3]">in <span className="text-[#525252] font-medium">{filterSlug}</span></span>}
           </p>
         </div>
-          <div className="flex items-center gap-2">
+          <div className="app-actions">
             {channels.length > 1 && (
               <select
                 value={filterSlug}
@@ -935,7 +934,7 @@ export default function QueuePage() {
         </div>
 
       {/* Queue / History tabs */}
-      <div className="flex items-center gap-1 p-0.5 bg-[#F5F5F5] rounded w-fit mb-4">
+      <div className="flex items-center gap-1 p-1 bg-[#ECECEA] rounded-lg w-fit mb-4">
         <button
           onClick={() => setView('queue')}
           className={`flex items-center gap-1.5 h-7 px-3 text-[12px] font-medium rounded transition-colors ${view === 'queue' ? 'bg-white text-[#0A0A0A] shadow-sm' : 'text-[#A3A3A3] hover:text-[#525252]'}`}
