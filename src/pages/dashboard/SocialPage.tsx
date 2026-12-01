@@ -137,13 +137,13 @@ export default function SocialPage() {
   const [platformFilter, setPlatformFilter] = useState<string>('all')
 
   // ── Queries
-  const { data: statsData, isLoading: statsLoading } = useQuery({
+  const { data: statsData, isLoading: statsLoading, isError: statsError, refetch: refetchStats } = useQuery({
     queryKey: ['social-stats'],
     queryFn: () => socialApi.stats(),
     staleTime: 60_000,
   })
 
-  const { data: postsData, isLoading: postsLoading } = useQuery({
+  const { data: postsData, isLoading: postsLoading, isError: postsError, refetch: refetchPosts } = useQuery({
     queryKey: ['social-posts', platformFilter],
     queryFn: () =>
       socialApi.posts({
@@ -197,6 +197,17 @@ export default function SocialPage() {
       </div>
 
       <div className="px-4 md:px-8 space-y-6 pb-12">
+        {(statsError || postsError) && (
+          <div role="alert" className="app-surface px-4 py-3 flex items-center justify-between gap-3 border-[#FDE68A] bg-[#FFFBEB]">
+            <p className="text-[12px] text-[#92400E]">Social data could not be refreshed.</p>
+            <button
+              onClick={() => { refetchStats(); refetchPosts() }}
+              className="app-button app-button-secondary"
+            >
+              Retry
+            </button>
+          </div>
+        )}
         {/* Stat cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {statsLoading ? (

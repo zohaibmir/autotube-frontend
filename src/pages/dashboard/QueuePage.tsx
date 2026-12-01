@@ -211,7 +211,7 @@ function QueueRow({
 
       {/* Actions - visible on hover */}
       {!selectable && (
-      <div className="flex-shrink-0 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+      <div className="flex-shrink-0 flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
         <button
           onClick={() => onSchedule(item)}
           title="Add to calendar (choose date and time)"
@@ -375,8 +375,18 @@ function BulkAddModal({
   const [channelSlug, setChannelSlug] = useState(defaultChannelSlug ?? '')
   const [contentType, setContentType] = useState<'video' | 'shorts'>('video')
   const [busy, setBusy] = useState(false)
+  const closeRef = useRef<HTMLButtonElement>(null)
 
   const topics = text.split('\n').map(t => t.trim()).filter(Boolean)
+
+  useEffect(() => {
+    closeRef.current?.focus()
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
 
   const handle = async () => {
     if (!topics.length) return
@@ -401,7 +411,7 @@ function BulkAddModal({
       <div className="bg-white rounded-xl border border-[#E5E5E5] w-full max-w-md p-6 shadow-xl">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-[15px] font-semibold text-[#0A0A0A]">Bulk Add Topics</h3>
-          <button onClick={onClose} className="text-[#A3A3A3] hover:text-[#0A0A0A] transition-colors">
+          <button ref={closeRef} aria-label="Close bulk add topics" onClick={onClose} className="text-[#737373] hover:text-[#0A0A0A] transition-colors">
             <X size={16} strokeWidth={1.5} />
           </button>
         </div>
@@ -456,8 +466,9 @@ function BulkAddModal({
         {/* Channel */}
         {channels.length > 1 && (
           <div className="mb-5">
-            <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Channel</label>
+            <label htmlFor="bulk-add-channel" className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Channel</label>
             <select
+              id="bulk-add-channel"
               aria-label="Channel for bulk topics"
               value={channelSlug}
               onChange={(e) => setChannelSlug(e.target.value)}

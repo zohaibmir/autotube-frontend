@@ -2,6 +2,9 @@ import { test, expect } from '@playwright/test'
 import { gotoAuthed } from './helpers'
 
 test.beforeEach(async ({ page }) => {
+  await page.route('**/api/channels**', route => route.fulfill({
+    json: { ok: true, channels: [{ slug: 'duration-channel', name: 'Test Channel', is_default: true }] },
+  }))
   await page.route('**/api/channel-profiles/*', route => route.fulfill({
     json: { ok: true, profile: { shorts_duration_seconds: 120 } },
   }))

@@ -26,6 +26,7 @@ export default function SubmitPage() {
   // screen below reads this instead of the live `isShort` because the store
   // (and its contentType) gets reset right after success (see onSuccess).
   const [doneWasShort, setDoneWasShort] = useState(false)
+  const [doneJobId, setDoneJobId] = useState<string | null>(null)
   const [checkingOut, setCheckingOut] = useState(false)
   // W8: backend 402 insufficient_credits → full-page upgrade gate.
   const [creditGate, setCreditGate] = useState<{
@@ -100,7 +101,7 @@ export default function SubmitPage() {
         // Short - build it directly via the standalone vertical-Short pipeline
         // instead of the long-form pipeline (which would narrate the entire
         // script as an 8-12 min video regardless of the Shorts selection).
-        await shortsApi.scriptRun({
+        const result = await shortsApi.scriptRun({
           topic,
           scriptText:     scriptContent,
           channel_slug:   channelSlug || undefined,
@@ -115,6 +116,7 @@ export default function SubmitPage() {
           imageProvider: visualSource === 'ai_image' ? (imageProvider || undefined) : undefined,
           bgMusicPath: bgMusicPath || undefined,
         })
+        return result
       } else if (mode === 'queue') {
         // Send the reviewed configuration, not just the topic (F3/R3). `queueApi.add` has accepted a
         // structured `payload` since the queue gained one, and `pipeline.run()` accepts every field
@@ -135,7 +137,7 @@ export default function SubmitPage() {
           shorts_duration_seconds: shortDuration.seconds,
         })
       } else {
-        await jobsApi.run({
+        const result = await jobsApi.run({
           topic,
           channel_slug:   channelSlug || undefined,
           content_type:   contentType,
@@ -154,10 +156,12 @@ export default function SubmitPage() {
           imageProvider: visualSource === 'ai_image' ? (imageProvider || undefined) : undefined,
           bgMusicPath: bgMusicPath || undefined,
         })
+        return result
       }
     },
-    onSuccess: () => {
+    onSuccess: (result: any) => {
       setDoneWasShort(isShort)
+      setDoneJobId(result?.job_id ? String(result.job_id) : null)
       setDone(true)
       toast.success(isShort ? 'Short pipeline started!' : (mode === 'queue' ? 'Added to queue' : 'Pipeline started!'))
       // Clear the draft store right away - not only when the user explicitly
@@ -198,10 +202,16 @@ export default function SubmitPage() {
         </p>
         <div className="flex gap-3">
           <button
-            onClick={() => navigate(mode === 'queue' ? '/app/queue' : '/app/studio')}
+            onClick={() => navigate(
+              mode === 'queue'
+                ? '/app/queue'
+                : doneJobId
+                  ? `/app/jobs/${doneJobId}`
+                  : '/app/jobs',
+            )}
             className="h-8 px-4 text-[12px] font-medium bg-[#0A0A0A] text-white rounded hover:bg-[#262626] transition-colors"
           >
-            {mode === 'queue' ? 'View Queue' : 'View in Content'}
+            {mode === 'queue' ? 'View Queue' : doneJobId ? 'View Job' : 'View Jobs'}
           </button>
           <button
             onClick={() => { reset(); navigate('/app/create/ideas') }}

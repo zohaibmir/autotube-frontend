@@ -5,6 +5,8 @@ import {
   Calendar, Loader2, Check,
 } from 'lucide-react'
 import { calendarApi, queueApi, channelsApi } from '@api/services'
+import { useToast } from '@components/Toast'
+import { apiErrorMessage } from '@lib/apiError'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -158,6 +160,7 @@ function DetailPanel({
         </p>
         <button
           onClick={onClose}
+          aria-label="Close calendar event details"
           className="w-6 h-6 flex items-center justify-center text-[#A3A3A3] hover:text-[#0A0A0A] transition-colors rounded"
         >
           <X size={13} strokeWidth={1.5} />
@@ -225,6 +228,7 @@ function DetailPanel({
           <div className="space-y-2">
             <p className="text-[11px] font-medium text-[#A3A3A3] uppercase tracking-wide">Reschedule</p>
             <input
+              aria-label="Reschedule topic"
               type="datetime-local"
               value={newWhen}
               onChange={e => setNewWhen(e.target.value)}
@@ -340,6 +344,7 @@ function QuickAddForm({
 
 export default function CalendarPage() {
   const qc = useQueryClient()
+  const toast = useToast()
 
   const [currentDate, setCurrentDate] = useState(() => new Date())
   const [channelFilter, setChannelFilter] = useState('')
@@ -356,7 +361,7 @@ export default function CalendarPage() {
 
   // ── Data ──────────────────────────────────────────────────────────────────
 
-  const { data: eventsData, isLoading, isFetching } = useQuery({
+  const { data: eventsData, isLoading, isFetching, isError, refetch } = useQuery({
     queryKey: ['calendar-events', startDate, endDate, channelFilter],
     queryFn: () => calendarApi.events(startDate, endDate, channelFilter || undefined),
   })
@@ -393,6 +398,9 @@ export default function CalendarPage() {
       await calendarApi.updateScheduled(queueId, date)
       qc.invalidateQueries({ queryKey: ['calendar-events'], exact: false })
       if (date === null) setActiveEvent(null)
+      toast.success(date ? 'Topic rescheduled' : 'Schedule removed')
+    } catch (error) {
+      toast.error(apiErrorMessage(error, 'Could not update schedule'))
     } finally {
       setRescheduling(false)
     }
@@ -408,6 +416,9 @@ export default function CalendarPage() {
       qc.invalidateQueries({ queryKey: ['calendar-events'], exact: false })
       qc.invalidateQueries({ queryKey: ['queue'], exact: false })
       setAddingToDay(null)
+      toast.success('Topic added to the calendar')
+    } catch (error) {
+      toast.error(apiErrorMessage(error, 'Could not add topic'))
     } finally {
       setAddingLoading(false)
     }
@@ -547,7 +558,7 @@ export default function CalendarPage() {
                         <td
                           key={di}
                           className={[
-                            'border border-[#E5E5E5] align-top p-1.5 min-h-[100px]',
+                            'group border border-[#E5E5E5] align-top p-1.5 min-h-[100px]',
                             inMonth ? 'bg-white' : 'bg-[#FAFAFA]',
                           ].join(' ')}
                           style={{ verticalAlign: 'top' }}
@@ -574,7 +585,7 @@ export default function CalendarPage() {
                                   setAddingToDay(dayStr)
                                   setActiveEvent(null)
                                 }}
-                                className="w-4 h-4 flex items-center justify-center text-[#D4D4D4] hover:text-[#0A0A0A] opacity-0 group-hover:opacity-100 transition-all rounded hover:bg-[#F5F5F5]"
+                                className="w-4 h-4 flex items-center justify-center text-[#737373] hover:text-[#0A0A0A] opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all rounded hover:bg-[#F5F5F5]"
                                 title={`Add topic for ${dayStr}`}
                               >
                                 <Plus size={10} strokeWidth={1.5} />
@@ -638,6 +649,12 @@ export default function CalendarPage() {
           <Calendar size={28} strokeWidth={1.5} className="text-[#D4D4D4]" />
           <p className="text-[14px] text-[#525252]">No content scheduled this month</p>
           <p className="text-[12px] text-[#A3A3A3]">Click a day to add a topic, or schedule items from the Queue page</p>
+        </div>
+      )}
+      {isError && (
+        <div className="absolute inset-x-4 top-24 app-surface px-4 py-3 flex items-center justify-between gap-3">
+          <p className="text-[12px] text-[#B45309]">Couldn't load the calendar.</p>
+          <button onClick={() => refetch()} className="app-button app-button-secondary">Retry</button>
         </div>
       )}
     </div>

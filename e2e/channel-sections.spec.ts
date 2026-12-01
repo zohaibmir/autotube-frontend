@@ -16,6 +16,7 @@
  * response is replaced in the browser (TEST.md §29.54).
  */
 import { test, expect } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
 import { gotoAuthed, BASE_URL } from './helpers'
 
 /** 25 rows: enough for three pages at ten per page, and enough for a search to narrow meaningfully. */
@@ -113,5 +114,33 @@ test.describe('Channel page sections', () => {
     await expect(page.getByText(/25 videos on this channel/)).toBeVisible()
     await page.getByRole('button', { name: 'Clear search' }).click()
     await expect(table.locator('tbody tr')).toHaveCount(10)
+  })
+
+  test('all channel sections fit and pass accessibility at mobile and desktop widths', async ({ page }) => {
+    test.setTimeout(180_000)
+    const slug = await firstChannelSlug(page)
+    test.skip(!slug, 'this account owns no channels')
+
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      for (const section of ['videos', 'seo', 'growth', 'setup']) {
+        await page.goto(`${BASE_URL}/app/channels/${slug}/${section}`, { waitUntil: 'domcontentloaded' })
+        await page.waitForTimeout(900)
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          `${section} overflowed at ${width}px`,
+        ).toBe(true)
+        const audit = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa', 'best-practice'])
+          .analyze()
+        expect(
+          audit.violations.map(({ id, nodes }) => ({
+            id,
+            targets: nodes.map(({ target }) => target),
+          })),
+          `${section} is inaccessible at ${width}px`,
+        ).toEqual([])
+      }
+    }
   })
 })

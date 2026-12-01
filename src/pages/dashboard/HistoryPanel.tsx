@@ -124,6 +124,7 @@ export default function HistoryPanel({
 
         {channels.length > 1 && (
           <select
+            aria-label="Filter history by channel"
             value={channelSlug}
             onChange={(e) => setChannelSlug(e.target.value)}
             className="h-8 pl-3 pr-7 text-[12px] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] text-[#525252]"
@@ -136,6 +137,7 @@ export default function HistoryPanel({
         )}
 
         <select
+          aria-label="Filter history by status"
           value={status}
           onChange={(e) => setStatus(e.target.value)}
           className="h-8 pl-3 pr-7 text-[12px] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] text-[#525252]"
@@ -215,11 +217,12 @@ export default function HistoryPanel({
                   </span>
                 )}
                 <span className="flex-shrink-0 text-[10px] text-[#A3A3A3]">{formatDate(item.added_at)}</span>
-                <div className="flex-shrink-0 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                <div className="flex-shrink-0 flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
                   <button
                     onClick={() => handleReAdd(item)}
                     disabled={reAddingId === item.id}
                     title="Re-add to queue"
+                    aria-label={`Re-add ${item.topic} to queue`}
                     className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[#0A0A0A] bg-[#F5F5F5] hover:bg-[#E5E5E5] border border-[#E5E5E5] transition-colors disabled:opacity-40"
                   >
                     {reAddingId === item.id ? <Loader2 size={11} strokeWidth={1.5} className="animate-spin" /> : <RotateCcw size={11} strokeWidth={1.5} />}
@@ -228,6 +231,7 @@ export default function HistoryPanel({
                   <button
                     onClick={() => handleRemove(item.id)}
                     disabled={removeMutation.isPending}
+                    aria-label={`Delete ${item.topic} from history`}
                     title="Delete from history"
                     className="p-1 rounded text-[#A3A3A3] hover:text-[#DC2626] hover:bg-[#FEF2F2] transition-colors disabled:opacity-40"
                   >

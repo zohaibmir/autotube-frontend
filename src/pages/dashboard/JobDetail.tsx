@@ -37,6 +37,7 @@ function JobCoverPanel({ jobId, videoId, channelSlug, events }: {
     onSuccess: () => {
       toast.success('Cover accepted by YouTube. Display updates may take time.')
       queryClient.invalidateQueries({ queryKey: ['jobs'] })
+      queryClient.invalidateQueries({ queryKey: ['job', jobId] })
     },
     onError: (error: unknown) => toast.error(apiErrorMessage(error, 'Could not reapply the cover')),
   })
@@ -177,7 +178,7 @@ const statusConfig: Record<string, { label: string; pill: string; icon: React.Re
 // ── Component ─────────────────────────────────────────────────────────────────
 export default function JobDetail() {
   const { jobId } = useParams<{ jobId: string }>()
-  const { job, isLoading } = useJob(jobId)
+  const { job, isLoading, isError, refetch } = useJob(jobId)
   const { mutate: runAction, isPending: acting } = useJobAction()
   const [copied, setCopied] = useState(false)
   const toast = useToast()
@@ -199,6 +200,7 @@ export default function JobDetail() {
     onSuccess: () => {
       toast.success('Uploaded to YouTube!')
       queryClient.invalidateQueries({ queryKey: ['jobs'] })
+      queryClient.invalidateQueries({ queryKey: ['job', jobId] })
       queryClient.invalidateQueries({ queryKey: ['pipeline', 'status'] })
     },
     onError: (err: any) => {
@@ -242,7 +244,11 @@ export default function JobDetail() {
   const sc = statusConfig[job?.status] || statusConfig.queued
   const topicLabel = job?.topic?.replace(/^\[Short\]\s*/i, '') || job?.job_id || '—'
   const isLive = job?.status === 'running'
-  const ytUrl = job?.youtube_id ? `https://youtube.com/watch?v=${job.youtube_id}` : null
+  const ytUrl = job?.youtube_id
+    ? /\[Short\]/i.test(job.topic || '')
+      ? `https://youtube.com/shorts/${job.youtube_id}`
+      : `https://youtube.com/watch?v=${job.youtube_id}`
+    : null
   const duration = job ? computeDuration(job) : null
 
   // ETA label for running jobs
@@ -271,8 +277,8 @@ export default function JobDetail() {
   const readyToUpload = job?.status === 'ready' || (job?.status === 'done' && !job?.youtube_id)
 
   return (
-    <div className="min-h-screen bg-[#FAFAFA]">
-      <div className="px-4 md:px-8 pt-6 pb-2">
+    <div className="app-page min-h-screen">
+      <div className="pb-2">
       <Link to="/app/jobs" className="inline-flex items-center gap-1.5 text-sm text-[#A3A3A3] hover:text-[#0A0A0A] mb-6 transition-colors">
         <ArrowLeft size={13} strokeWidth={1.5} /> Back to Jobs
       </Link>
@@ -282,8 +288,17 @@ export default function JobDetail() {
         <div className="flex items-center justify-center py-28">
           <Loader size={20} strokeWidth={1.5} className="text-[#D4D4D4] animate-spin" />
         </div>
+      ) : isError ? (
+        <div className="app-surface p-10 md:p-16 text-center">
+          <AlertCircle size={32} strokeWidth={1.5} className="text-[#B45309] mx-auto mb-4" />
+          <p className="font-semibold text-[#0A0A0A] mb-1">Couldn't load this job</p>
+          <p className="text-[#737373] text-sm mb-6">The server did not return the job details.</p>
+          <button onClick={() => refetch()} className="app-button app-button-primary">
+            Retry
+          </button>
+        </div>
       ) : !job ? (
-        <div className="mx-8 bg-white border border-[#E5E5E5] rounded-md p-16 text-center">
+        <div className="app-surface p-10 md:p-16 text-center">
           <XCircle size={32} strokeWidth={1.5} className="text-[#D4D4D4] mx-auto mb-4" />
           <p className="font-semibold text-[#0A0A0A] mb-1">Job not found</p>
           <p className="text-[#A3A3A3] text-sm mb-6">
@@ -294,12 +309,12 @@ export default function JobDetail() {
           </Link>
         </div>
       ) : (
-        <div className="px-8 pb-12 grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="pb-12 grid grid-cols-1 lg:grid-cols-3 gap-5">
 
           {/* Left: Pipeline progress */}
           <div className="lg:col-span-2 space-y-5">
             {/* Topic + status header */}
-            <div className="bg-white border border-[#E5E5E5] rounded-md px-6 py-5">
+            <div className="app-surface px-5 md:px-6 py-5">
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
                   <p className="text-[11px] text-[#A3A3A3] font-medium uppercase tracking-widest mb-1">
@@ -355,7 +370,7 @@ export default function JobDetail() {
             </div>
 
             {/* Stage timeline */}
-            <div className="bg-white border border-[#E5E5E5] rounded-md p-6">
+            <div className="app-surface p-5 md:p-6">
               <h3 className="text-[11px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-5">Pipeline Stages</h3>
               <div className="space-y-0">
                 {STAGES.map((stage, idx) => {
@@ -501,10 +516,11 @@ export default function JobDetail() {
                     <p className="text-[12px] text-[#525252]">Pick a channel and privacy setting, then publish to YouTube.</p>
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-3 mb-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
                   <div>
-                    <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Channel</label>
+                    <label htmlFor="upload-channel" className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Channel</label>
                     <select
+                      id="upload-channel"
                       value={uploadChannel}
                       onChange={(e) => setUploadChannel(e.target.value)}
                       className="w-full h-8 px-2 text-[12px] bg-[#FAFAFA] border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors"
@@ -516,8 +532,9 @@ export default function JobDetail() {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Privacy</label>
+                    <label htmlFor="upload-privacy" className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Privacy</label>
                     <select
+                      id="upload-privacy"
                       value={uploadPrivacy}
                       onChange={(e) => setUploadPrivacy(e.target.value as any)}
                       className="w-full h-8 px-2 text-[12px] bg-[#FAFAFA] border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors"

@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Plus, Search, CheckCircle, XCircle, Loader, Clock, Eye, RotateCcw, X, ChevronLeft, ChevronRight, Trash2, Lock } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { Plus, Search, CheckCircle, XCircle, Loader, Clock, Eye, RotateCcw, X, ChevronLeft, ChevronRight, Trash2, Lock, AlertCircle } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useJobs, useJobAction } from '@hooks/useJobs'
 import { jobsApi } from '@api/services'
@@ -19,8 +19,14 @@ const statusConfig: Record<string, { label: string; icon: React.ReactNode; pill:
 }
 
 export default function JobsList() {
-  const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<Status>('all')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const initialStatus = searchParams.get('status')
+  const [search, setSearch] = useState(searchParams.get('q') ?? '')
+  const [statusFilter, setStatusFilter] = useState<Status>(
+    ['running', 'done', 'error', 'interrupted'].includes(initialStatus ?? '')
+      ? initialStatus as Status
+      : 'all',
+  )
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   // Deleting is the only irreversible action on this page, so it is two-step: the first click arms it and
@@ -28,7 +34,7 @@ export default function JobsList() {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const toast = useToast()
 
-  const { data: allJobs = [], isLoading } = useJobs({
+  const { data: allJobs = [], isLoading, isError, refetch } = useJobs({
     search: search || undefined,
     status: statusFilter !== 'all' ? statusFilter : undefined,
   })
@@ -89,8 +95,20 @@ export default function JobsList() {
   const safePage = Math.min(page, totalPages)
   const pageJobs = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
 
-  const handleSearch = (v: string) => { setSearch(v); setPage(1) }
-  const handleStatus = (s: Status) => { setStatusFilter(s); setPage(1) }
+  const handleSearch = (v: string) => {
+    setSearch(v)
+    setPage(1)
+    const next = new URLSearchParams(searchParams)
+    v ? next.set('q', v) : next.delete('q')
+    setSearchParams(next, { replace: true })
+  }
+  const handleStatus = (s: Status) => {
+    setStatusFilter(s)
+    setPage(1)
+    const next = new URLSearchParams(searchParams)
+    s !== 'all' ? next.set('status', s) : next.delete('status')
+    setSearchParams(next, { replace: true })
+  }
 
   const toggleRow = (jobId: string) =>
     setSelected((prev) => { const n = new Set(prev); n.has(jobId) ? n.delete(jobId) : n.add(jobId); return n })
@@ -190,7 +208,7 @@ export default function JobsList() {
 
         {/* Bulk action bar */}
         {selected.size > 0 && (
-          <div className="flex items-center gap-3 px-4 py-2.5 bg-[#0A0A0A] text-white rounded-md text-sm">
+          <div className="flex flex-wrap items-center gap-3 px-4 py-2.5 bg-[#0A0A0A] text-white rounded-md text-sm">
             <span className="font-medium">{selected.size} selected</span>
             <div className="flex items-center gap-2 ml-auto">
               {selectedRetryable.length > 0 && (
@@ -253,7 +271,7 @@ export default function JobsList() {
 
       {/* Table */}
       <div className="pt-4 pb-0">
-      <div className="overflow-x-auto app-surface">
+      <div className="overflow-x-auto app-surface" tabIndex={0} aria-label="Jobs table">
         <table className="w-full">
           <thead className="bg-[#FAFAFA] border-b border-[#E5E5E5]">
             <tr>
@@ -279,6 +297,16 @@ export default function JobsList() {
               <tr>
                 <td colSpan={7} className="px-5 py-16 text-center">
                   <Loader size={18} strokeWidth={1.5} className="text-[#D4D4D4] animate-spin mx-auto" />
+                </td>
+              </tr>
+            ) : isError ? (
+              <tr>
+                <td colSpan={7} className="px-5 py-16 text-center">
+                  <AlertCircle size={20} strokeWidth={1.5} className="text-[#B45309] mx-auto mb-2" />
+                  <p className="text-sm font-medium text-[#525252]">Couldn't load jobs</p>
+                  <button onClick={() => refetch()} className="app-button app-button-secondary mt-3">
+                    Retry
+                  </button>
                 </td>
               </tr>
             ) : pageJobs.length === 0 ? (
@@ -352,7 +380,7 @@ export default function JobsList() {
                           </button>
                         )}
                         {job.status === 'running' && (
-                          <button title="Cancel" className="text-[#A3A3A3] hover:text-[#BE123C] transition-colors"
+                          <button title="Cancel" aria-label={`Cancel ${label}`} className="text-[#A3A3A3] hover:text-[#BE123C] transition-colors"
                             onClick={() => runAction({ jobId: job.job_id, action: 'cancel' })}>
                             <X size={14} strokeWidth={1.5} />
                           </button>

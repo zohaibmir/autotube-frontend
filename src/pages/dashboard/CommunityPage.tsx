@@ -61,6 +61,7 @@ function PostCard({
   onDelete: (id: number) => void
 }) {
   const [expanded, setExpanded] = useState(false)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
   const isPosted = post.posted === 1
   const MAX = 220
 
@@ -119,13 +120,30 @@ function PostCard({
             Mark posted
           </button>
         )}
-        <button
-          onClick={() => onDelete(post.id)}
-          aria-label="Delete post"
-          className="ml-auto h-6 w-6 flex items-center justify-center text-[#A3A3A3] hover:text-[#DC2626] transition-colors"
-        >
-          <Trash2 size={12} strokeWidth={1.5} />
-        </button>
+        {confirmingDelete ? (
+          <div className="ml-auto flex items-center gap-2">
+            <button
+              onClick={() => { onDelete(post.id); setConfirmingDelete(false) }}
+              className="text-[10px] font-medium text-[#DC2626] hover:text-[#991B1B]"
+            >
+              Confirm delete
+            </button>
+            <button
+              onClick={() => setConfirmingDelete(false)}
+              className="text-[10px] text-[#525252] hover:text-[#0A0A0A]"
+            >
+              Keep
+            </button>
+          </div>
+        ) : (
+          <button
+            onClick={() => setConfirmingDelete(true)}
+            aria-label="Delete post"
+            className="ml-auto h-6 w-6 flex items-center justify-center text-[#A3A3A3] hover:text-[#DC2626] transition-colors"
+          >
+            <Trash2 size={12} strokeWidth={1.5} />
+          </button>
+        )}
       </div>
     </div>
   )

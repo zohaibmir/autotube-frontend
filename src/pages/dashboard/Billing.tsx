@@ -250,7 +250,7 @@ export default function Billing() {
   const topupSuccess = params.get('topup') === '1'
   const topupCredits = params.get('credits')
 
-  const { data: me, isLoading } = useQuery({
+  const { data: me, isLoading, isError: meError, refetch: refetchMe } = useQuery({
     queryKey: ['billing-me'],
     queryFn: () => billingApi.getMe(),
     staleTime: 30_000,
@@ -337,13 +337,13 @@ export default function Billing() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FAFAFA]">
+    <div className="min-h-screen bg-[#F7F7F6]">
       {/* Header */}
-      <div className="px-4 md:px-8 pt-6 pb-4">
-        <div className="flex items-center justify-between">
+      <div className="app-page !pb-0">
+        <div className="app-page-header mb-5">
           <div>
-            <h1 className="text-xl font-semibold text-[#0A0A0A]">Billing</h1>
-            <p className="text-sm text-[#A3A3A3] mt-0.5">Manage your plan, usage, and payment details</p>
+            <h1 className="app-page-title">Billing</h1>
+            <p className="app-page-description">Manage your plan, credit balance, and payment details.</p>
           </div>
           {isPaidPlan && (
             <button
@@ -393,9 +393,15 @@ export default function Billing() {
             </button>
           </div>
         )}
+        {meError && (
+          <div role="alert" className="mt-4 app-surface px-4 py-3 flex items-center justify-between gap-3">
+            <p className="text-[13px] text-[#B45309]">Could not load your plan and payment details.</p>
+            <button onClick={() => refetchMe()} className="app-button app-button-secondary">Retry</button>
+          </div>
+        )}
       </div>
 
-      <div className="px-4 md:px-8 pb-12">
+      <div className="app-page !pt-4">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
 
           {/* ── LEFT: Current plan + Usage + Keys + Invoices ── */}

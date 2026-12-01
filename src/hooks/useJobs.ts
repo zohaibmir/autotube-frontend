@@ -14,16 +14,19 @@ export function useJobs(params?: { search?: string; status?: string }) {
 
 // ── Single job by ID - fetches only that record, overlays live status if running ──
 export function useJob(jobId: string | undefined) {
-  const { data: base, isLoading } = useQuery({
+  const { data: base, isLoading, isError, refetch } = useQuery({
     queryKey: ['job', jobId],
     queryFn: () => jobsApi.get(jobId!),
     enabled: Boolean(jobId),
     staleTime: 5_000,
+    refetchInterval: 10_000,
   })
   const { data: live } = usePipelineStatus()
 
   const isLive = Boolean(
-    jobId && (live?.run_id === jobId || live?.job_id === jobId),
+    jobId
+    && (live?.status === 'running' || live?.status === 'uploading')
+    && (live?.run_id === jobId || live?.job_id === jobId),
   )
   const job = base
     ? isLive
@@ -31,7 +34,7 @@ export function useJob(jobId: string | undefined) {
       : base
     : undefined
 
-  return { job, isLoading, isLive }
+  return { job, isLoading, isError, isLive, refetch }
 }
 
 // ── Active pipeline status (DashboardHome stat card, JobDetail progress) ────
@@ -56,6 +59,7 @@ export function useJobAction() {
       variables: { jobId: string; action: 'cancel' | 'retry' | 'resume-from-merge' },
     ) => {
       queryClient.invalidateQueries({ queryKey: ['jobs'] })
+      queryClient.invalidateQueries({ queryKey: ['job'] })
       queryClient.invalidateQueries({ queryKey: ['pipeline'] })
       // The backend explains what it actually did. For long-form, a "resume" is a rerun because
       // checkpoints do not exist there, and saying so beats a success that means something other

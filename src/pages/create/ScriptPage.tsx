@@ -219,8 +219,6 @@ Do NOT include timestamps or stage directions. Write as if spoken aloud naturall
     abortRef.current = controller
 
     setStreaming(true)
-    setLocalScript('')
-    setScript('')
     setRetentionScore(0)
 
     try {
@@ -239,6 +237,9 @@ Do NOT include timestamps or stage directions. Write as if spoken aloud naturall
       if (controller.signal.aborted) return
       const data = await response.json()
       const full = data?.text ?? ''
+      if (!full.trim()) {
+        throw Object.assign(new Error('The AI service returned no script.'), { isApiError: true })
+      }
       setLocalScript(full)
       setScript(full)
     } catch (err: any) {
@@ -248,12 +249,7 @@ Do NOT include timestamps or stage directions. Write as if spoken aloud naturall
           // silently replace it with a fake script.
           toast.error(err.message || 'Failed to generate script')
         } else {
-          // Genuine network/connectivity failure - fall back to a local
-          // mock script so the user isn't fully blocked, but tell them.
-          toast.error('Could not reach the AI service - showing a placeholder script')
-          const placeholder = `[HOOK]\nHere's the brutal truth that nobody in the ${topicText.split(' ').slice(0,3).join(' ')} space wants to admit...\n\n[INTRO]\nWelcome back. Today we're diving deep into ${topicText}. If you've been struggling with this, stick around - because by the end of this video you'll have a clear framework you can apply immediately.\n\n[MAIN CONTENT]\n## The Core Problem\nMost people approach this completely backwards. They focus on the output before building the system...\n\n## The Framework\n1. Start with the end in mind\n2. Build your foundation first\n3. Iterate rapidly, not perfectly\n\n## Real Examples\nLet me show you exactly what this looks like in practice...\n\n[CTA]\nIf this was useful, hit subscribe - I post every week on topics like this. Drop your biggest takeaway in the comments below.`
-          setLocalScript(placeholder)
-          setScript(placeholder)
+          toast.error('Could not reach the AI service. Your existing script was left unchanged.')
         }
       }
     } finally {
@@ -324,9 +320,9 @@ Do NOT include timestamps or stage directions. Write as if spoken aloud naturall
         )}
       </div>
 
-      <div className="flex gap-5">
+      <div className="flex flex-col md:flex-row gap-5">
         {/* Left: config panel */}
-        <div className="w-[220px] flex-shrink-0 space-y-4">
+        <div className="w-full md:w-[220px] flex-shrink-0 space-y-4">
           <div className="bg-white border border-[#E5E5E5] rounded-lg p-4 space-y-4">
             {isShort ? (
               <div className="space-y-2">

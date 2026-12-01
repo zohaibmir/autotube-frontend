@@ -665,12 +665,12 @@ export default function AdminPage() {
   if (user && !isAdmin) return <Navigate to="/app" replace />
 
   return (
-    <div className="px-4 md:px-6 max-w-[1200px]">
+    <div className="app-page">
       {/* ── Header ──────────────────────────────────────────────────────── */}
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-[18px] font-semibold text-[#0A0A0A]">Admin</h1>
-          <p className="text-[13px] text-[#525252] mt-0.5">Platform intelligence, AI insights, and system health.</p>
+          <h1 className="app-page-title">Admin</h1>
+          <p className="app-page-description">Platform intelligence, AI insights, and system health.</p>
         </div>
         <div className="flex items-center gap-2">
           {channels.length > 0 && (

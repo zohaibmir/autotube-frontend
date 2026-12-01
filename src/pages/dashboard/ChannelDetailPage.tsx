@@ -195,6 +195,7 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
           <div>
             <p className="text-[11px] font-medium text-[#525252] mb-2">Default art style</p>
             <select
+              aria-label="Default art style"
               value={artStyle}
               onChange={(e) => setArtStyle(e.target.value)}
               className="h-8 px-2 text-[12px] border border-[#E5E5E5] rounded bg-white text-[#0A0A0A]"
@@ -208,6 +209,7 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
             {/* Default AI image provider (only relevant when AI images is the default) */}
             <p className="text-[11px] font-medium text-[#525252] mb-2 mt-3">Default AI provider</p>
             <select
+              aria-label="Default AI image provider"
               value={imageProvider}
               onChange={(e) => setImageProvider(e.target.value)}
               className="h-8 px-2 text-[12px] border border-[#E5E5E5] rounded bg-white text-[#0A0A0A]"
@@ -229,6 +231,8 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
           </div>
           <button
             onClick={() => setCaptionsEnabled((v) => !v)}
+            aria-label="Toggle burned-in captions"
+            aria-pressed={captionsEnabled}
             className={[
               'h-[20px] w-[36px] rounded-full transition-colors relative flex-shrink-0',
               captionsEnabled ? 'bg-[#16A34A]' : 'bg-[#D4D4D4]',
@@ -320,6 +324,7 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
                   This channel&apos;s language
                 </label>
                 <select
+                  aria-label="This channel language"
                   value={primaryLanguage}
                   onChange={(e) => setPrimaryLanguage(e.target.value)}
                   className="h-8 px-2 text-[12px] border border-[#E5E5E5] rounded bg-white text-[#0A0A0A]"
@@ -363,6 +368,7 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
             YouTube category for new uploads
           </label>
           <select
+            aria-label="YouTube category for new uploads"
             value={categoryId}
             onChange={(e) => setCategoryId(e.target.value)}
             className="h-8 px-2 text-[12px] border border-[#E5E5E5] rounded bg-white text-[#0A0A0A]"
@@ -1351,6 +1357,7 @@ function BrandingPanel({ slug, channel }: { slug: string; channel: any }) {
             <div>
               <p className="text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1">Style Preset</p>
               <select
+                aria-label="Brand style preset"
                 value={stylePreset}
                 onChange={(e) => setStylePreset(e.target.value)}
                 className="w-full h-7 px-2.5 text-[12px] border border-[#E5E5E5] rounded bg-[#FAFAFA] focus:outline-none focus:border-[#A3A3A3]"
@@ -2248,25 +2255,28 @@ export default function ChannelDetailPage() {
   if (!slug) return null
 
   return (
-    <div className="min-h-screen bg-[#FAFAFA]">
+    <div className="min-h-screen bg-[#F7F7F6]">
       {/* Header */}
-      <div className="px-8 pt-8 pb-5">
+      <div className="app-page !pb-5">
         <Link
           to="/app/channels"
           className="inline-flex items-center gap-1 text-[12px] text-[#A3A3A3] hover:text-[#0A0A0A] transition-colors mb-4"
         >
           <ChevronLeft size={13} strokeWidth={1.5} /> Channels
         </Link>
-        <div className="flex items-start justify-between">
+        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
           <div>
             {/* The registry query is local and usually fast, but when it is slow the fallback use to be
                 the bare slug — so the page opened with "doodledashtv" as its heading and then swapped to
                 "Doodle Dash TV". A placeholder holds the line instead. The slug still appears once the
                 query has settled without a match (an admin looking at a channel that is not in their
                 scope), because a placeholder forever is worse than a technical name. */}
-            <h1 className="text-xl font-semibold text-[#0A0A0A]">
+            <h1 className="app-page-title">
               {channel?.name ?? (channelsLoading
-                ? <span className="inline-block h-6 w-44 bg-[#F5F5F5] rounded animate-pulse align-middle" aria-hidden />
+                ? <>
+                    <span className="sr-only">Loading channel</span>
+                    <span className="inline-block h-6 w-44 bg-[#F5F5F5] rounded animate-pulse align-middle" aria-hidden />
+                  </>
                 : slug)}
             </h1>
             <div className="flex items-center gap-3 mt-1">
@@ -2288,7 +2298,7 @@ export default function ChannelDetailPage() {
           </div>
 
           {/* Stats chips + the one action that makes them current */}
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <button
               onClick={() => syncAnalytics.mutate()}
               disabled={syncAnalytics.isPending}
@@ -2300,7 +2310,7 @@ export default function ChannelDetailPage() {
             </button>
 
             {channel && (
-              <div className="flex items-center gap-5 bg-white border border-[#E5E5E5] rounded-md px-5 py-3">
+              <div className="app-surface flex items-center gap-4 sm:gap-5 px-4 sm:px-5 py-3">
                 {[
                   ['Subscribers', auditChannelInfo?.subscriber_count != null ? Number(auditChannelInfo.subscriber_count).toLocaleString() : '—'],
                   ['Videos', auditChannelInfo?.video_count != null ? Number(auditChannelInfo.video_count).toLocaleString() : '—'],
@@ -2320,8 +2330,8 @@ export default function ChannelDetailPage() {
       {/* Sections. A `<nav>` of links rather than a `role="tablist"`: these change the URL, so the correct
           semantics are navigation with `aria-current`, not a tab widget that would promise an in-page
           swap it does not perform. */}
-      <nav aria-label="Channel sections" className="px-8 border-b border-[#E5E5E5]">
-        <ul className="flex items-center gap-6 -mb-px">
+      <nav aria-label="Channel sections" className="px-4 sm:px-8 border-b border-[#E5E5E5] overflow-x-auto" tabIndex={0}>
+        <ul className="flex items-center gap-6 -mb-px min-w-max">
           {CHANNEL_TABS.map(t => {
             const isActive = t.id === activeTab.id
             return (
@@ -2343,7 +2353,7 @@ export default function ChannelDetailPage() {
         </ul>
       </nav>
 
-      <div className="px-8 py-6">
+      <div className="app-page !pt-6">
         {/* What this tab is for, said once, above its panels. */}
         <p className="text-[12px] text-[#A3A3A3] max-w-3xl mb-5">{activeTab.blurb}</p>
 

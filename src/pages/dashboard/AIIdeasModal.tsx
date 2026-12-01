@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Loader2, Sparkles, X, Clapperboard, Film, Check, RefreshCw, AlertCircle, Plus,
 } from 'lucide-react'
@@ -41,6 +41,16 @@ export default function AIIdeasModal({
   const [adding, setAdding] = useState(false)
   const qc = useQueryClient()
   const toast = useToast()
+  const closeRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    closeRef.current?.focus()
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
 
   const { data: profileData } = useQuery({
     queryKey: ['channel-profile', channelSlug],
@@ -164,7 +174,7 @@ return (
                 : 'Niche, audience & language are pulled from the channel profile.'}
             </p>
           </div>
-          <button onClick={onClose} className="text-[#A3A3A3] hover:text-[#0A0A0A] transition-colors">
+          <button ref={closeRef} aria-label="Close AI topic ideas" onClick={onClose} className="text-[#737373] hover:text-[#0A0A0A] transition-colors">
             <X size={16} strokeWidth={1.5} />
           </button>
         </div>
@@ -192,8 +202,9 @@ return (
 
             {channels.length > 1 && (
               <div>
-                <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Channel</label>
+                <label htmlFor="ai-ideas-channel" className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Channel</label>
                 <select
+                  id="ai-ideas-channel"
                   value={channelSlug}
                   onChange={(e) => setChannelSlug(e.target.value)}
                   className="h-8 px-3 text-[12px] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] text-[#525252]"
@@ -266,7 +277,7 @@ return (
               <div
                 key={key}
                 className={`flex items-start gap-3 p-3 rounded-lg border transition-colors ${
-                  isNew ? 'bg-white border-[#E5E5E5] hover:border-[#D4D4D4]' : 'bg-[#FAFAFA] border-[#F0F0F0] opacity-70'
+                  isNew ? 'bg-white border-[#E5E5E5] hover:border-[#D4D4D4]' : 'bg-[#FAFAFA] border-[#F0F0F0]'
                 }`}
               >
                 {isNew ? (
@@ -332,7 +343,7 @@ return (
 
         {/* Footer */}
         {ideas.length > 0 && (
-          <div className="px-6 py-3 border-t border-[#E5E5E5] flex items-center justify-between gap-2">
+          <div className="px-4 sm:px-6 py-3 border-t border-[#E5E5E5] flex flex-wrap items-center justify-between gap-2">
             <button
               onClick={generate}
               disabled={generating}

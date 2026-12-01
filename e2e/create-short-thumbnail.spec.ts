@@ -41,7 +41,12 @@ test('job distinguishes cover acceptance from upload success and retries only th
       thumbnail: { ok: false, reason: 'processing_pending', detail: 'Video is not processed yet.' },
     } } }],
   }
-  await page.route('**/api/pipeline/jobs*', route => route.fulfill({ json: { jobs: [job] } }))
+  await page.route('**/api/pipeline/jobs/cover-job', (route) =>
+    route.fulfill({ json: { ok: true, job } }),
+  )
+  await page.route('**/api/pipeline/jobs', (route) =>
+    route.fulfill({ json: { ok: true, jobs: [job] } }),
+  )
   await page.route('**/api/pipeline/status', route => route.fulfill({ json: { status: 'idle' } }))
   await page.route('**/api/youtube/set-thumbnail', async route => {
     retried = route.request().postDataJSON()

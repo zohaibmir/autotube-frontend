@@ -1,6 +1,12 @@
 import { test, expect } from '@playwright/test'
 import { gotoAuthed } from './helpers'
 
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/channels**', route => route.fulfill({
+    json: { ok: true, channels: [{ slug: 'duration-channel', name: 'Duration Channel', is_default: true }] },
+  }))
+})
+
 test('Short script generator uses channel duration, accepts override and persists it', async ({ page }) => {
   await page.route('**/api/channel-profiles/*', route => route.fulfill({
     json: { ok: true, profile: { shorts_duration_seconds: 90 } },

@@ -303,11 +303,11 @@ export default function IdeasPage() {
       </div>
 
       {hasDraft && (
-        <div className="flex items-center justify-between gap-3 mb-5 px-4 py-3 bg-[#EFF6FF] border border-[#BFDBFE] rounded-lg">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 px-4 py-3 bg-[#EFF6FF] border border-[#BFDBFE] rounded-lg">
           <p className="text-[12px] text-[#1E40AF]">
             You have a draft in progress - <span className="font-semibold">{selectedTopic?.topic}</span>.
           </p>
-          <div className="flex items-center gap-2 flex-shrink-0">
+          <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
             <button
               onClick={resumeDraft}
               className="h-7 px-3 text-[11px] font-medium bg-[#0A0A0A] text-white rounded hover:bg-[#262626] transition-colors"
