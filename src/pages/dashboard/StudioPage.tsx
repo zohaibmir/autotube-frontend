@@ -2,13 +2,14 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   RefreshCw, Film, Upload, Scissors, Plus, Trash2,
-  Loader2, Sparkles, Play, Paintbrush, Image,
+  Loader2, Sparkles, Play, Paintbrush, Image, Music2,
 } from 'lucide-react'
 import { studioApi, channelsApi, youtubeApi } from '@api/services'
 import type { Channel } from '@/types/api'
 import { BrandKitPanel } from '@/components/studio/BrandKitPanel'
 import { ThumbnailAbPanel } from '@/components/studio/ThumbnailAbPanel'
 import { ThumbnailLabPanel } from '@/components/studio/ThumbnailLabPanel'
+import { MusicLibraryPanel } from '@/components/studio/MusicLibraryPanel'
 import { ClipPreview } from '@/components/studio/ClipPreview'
 import { apiErrorMessage } from '@lib/apiError'
 import { useToast } from '@components/Toast'
@@ -68,7 +69,7 @@ interface ImportAnalysis {
   suggested_clips?: Array<{ start: number; end: number; label: string; reason: string }>
 }
 
-type ActiveTab = 'upload' | 'extract' | 'import' | 'brandkit' | 'thumbnailAb' | 'thumbnailLab'
+type ActiveTab = 'upload' | 'extract' | 'import' | 'brandkit' | 'thumbnailAb' | 'thumbnailLab' | 'music'
 
 // Tool cards shown above the active tool panel. Declared as data (not five
 // near-identical JSX blocks) so the grid, height and hover styling stay in sync
@@ -86,6 +87,7 @@ const TOOLS: Array<{
   { id: 'brandkit',    icon: Paintbrush, label: 'Brand Kit',         desc: 'Channel style preferences' },
   { id: 'thumbnailAb', icon: Image,      label: 'Thumbnail A/B',     desc: 'Variant testing' },
   { id: 'thumbnailLab', icon: Sparkles,  label: 'Thumbnail Lab',     desc: 'Old vs improved samples' },
+  { id: 'music',       icon: Music2,     label: 'Music Library',     desc: 'Generate and reuse tracks' },
 ]
 
 // ── Helper ────────────────────────────────────────────────────────────────────
@@ -1206,6 +1208,7 @@ export default function StudioPage() {
           )}
 
           {activeTab === 'thumbnailLab' && <ThumbnailLabPanel />}
+          {activeTab === 'music' && <MusicLibraryPanel channel={selectedChannel} />}
 
           {activeTab === 'brandkit' && (
             <div className="max-w-2xl">

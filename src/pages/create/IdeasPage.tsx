@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect } from 'react'
+import React, { useState, useCallback, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Sparkles, TrendingUp, Leaf, Newspaper, Pen, ChevronRight, Bookmark, BookmarkCheck, AlertCircle, RefreshCw, ListPlus, Check } from 'lucide-react'
 import { useMutation } from '@tanstack/react-query'
@@ -167,6 +167,7 @@ export default function IdeasPage() {
   const [queued,      setQueued]      = useState<Set<string>>(new Set())
   const [customTopic, setCustomTopic] = useState('')
   const [draftDismissed, setDraftDismissed] = useState(false)
+  const defaultChannelApplied = useRef(false)
 
   // A draft exists if the wizard previously advanced past Ideas and wasn't reset/submitted.
   const hasDraft = !draftDismissed && step > 1 && !!selectedTopic
@@ -181,6 +182,7 @@ export default function IdeasPage() {
   }
 
   const discardDraft = () => {
+    defaultChannelApplied.current = false
     reset()
     setDraftDismissed(true)
   }
@@ -197,10 +199,14 @@ export default function IdeasPage() {
 
   // Default to the user's first channel so jobs aren't created channel-less by accident.
   useEffect(() => {
-    if (!channelSlug && channels.length > 0) {
-      setChannel((channels[0] as any).slug)
+    if (!channels.length || defaultChannelApplied.current) return
+    defaultChannelApplied.current = true
+    if (selectedTopic) return
+    const defaultChannel = channels.find((channel: any) => channel.is_default) ?? channels[0]
+    if (channelSlug !== (defaultChannel as any).slug) {
+      setChannel((defaultChannel as any).slug)
     }
-  }, [channels, channelSlug, setChannel])
+  }, [channels, channelSlug, selectedTopic, setChannel])
 
   useEffect(() => {
     try {

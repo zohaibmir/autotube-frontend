@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Film, Upload, Sparkles, Music, CheckCircle2, Loader2, X, ChevronRight } from 'lucide-react'
 import { useCreateStore, type VisualSource, type ArtStyle, type ImageProvider } from '@store/create'
-import { musicApi, visualsApi } from '@api/services'
+import { channelProfilesApi, musicApi, visualsApi } from '@api/services'
 import { useToast } from '@components/Toast'
 
 const ART_STYLES: { id: ArtStyle; label: string; bestFor: string; image: string }[] = [
@@ -127,7 +127,7 @@ export default function VisualsPage() {
   const navigate = useNavigate()
   const toast    = useToast()
   const {
-    visualSource, visualCustomVideoPath, artStyle, imageProvider,
+    visualSource, visualCustomVideoPath, artStyle, imageProvider, channelSlug,
     musicMode, musicTrackId, musicAssetId, musicVolumeDb,
     setVisualSource, setVisualCustomVideoPath, setArtStyle, setImageProvider,
     setMusicSelection, setMusicVolumeDb, setStep,
@@ -138,6 +138,18 @@ export default function VisualsPage() {
   const [musicUploading, setMusicUploading] = useState(false)
   const [musicFileName, setMusicFileName]   = useState<string | null>(null)
   const [rightsConfirmed, setRightsConfirmed] = useState(false)
+  const [generatingMusic, setGeneratingMusic] = useState(false)
+  const [musicPrompt, setMusicPrompt] = useState('')
+  const [musicMood, setMusicMood] = useState('calm cinematic')
+  const [musicDuration, setMusicDuration] = useState(90)
+  const [generatedMusic, setGeneratedMusic] = useState<{
+    id: string
+    title: string
+    preview_url: string
+    duration_seconds: number
+    cost_usd: number
+  } | null>(null)
+  const [variationPrompt, setVariationPrompt] = useState('')
   const { data: musicCatalogue } = useQuery({
     queryKey: ['music-catalogue'],
     queryFn: musicApi.catalogue,
@@ -146,6 +158,11 @@ export default function VisualsPage() {
   const { data: uploadData, refetch: refetchUploads } = useQuery({
     queryKey: ['music-uploads'],
     queryFn: musicApi.uploads,
+    staleTime: 30_000,
+  })
+  const { data: generatedHistory, refetch: refetchGenerated } = useQuery({
+    queryKey: ['generated-music'],
+    queryFn: musicApi.generatedHistory,
     staleTime: 30_000,
   })
 
@@ -179,6 +196,10 @@ export default function VisualsPage() {
     }
     if (musicMode === 'upload' && !musicAssetId) {
       toast.error('Choose an uploaded track, or change the background music option')
+      return
+    }
+    if (musicMode === 'generate') {
+      toast.error('Preview and use the generated track before continuing')
       return
     }
     setStep(4)
@@ -317,6 +338,7 @@ export default function VisualsPage() {
             ['inherit', 'Channel default'],
             ['platform', 'Platform music'],
             ['upload', 'My upload'],
+            ['generate', 'Generate with ElevenLabs'],
             ['none', 'None'],
           ] as const).map(([opt, label]) => (
             <button
@@ -324,13 +346,13 @@ export default function VisualsPage() {
               onClick={() => setMusicSelection(opt)}
               disabled={
                 (opt === 'platform' && musicCatalogue?.enabled === false)
-                || (opt === 'upload' && musicCatalogue?.uploads_enabled === false)
+                ||                 (opt === 'upload' && musicCatalogue?.uploads_enabled === false)
               }
               className={[
                 'h-8 px-3 text-[12px] font-medium rounded border transition-colors',
                 opt === musicMode
                   ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
-                  : 'bg-white border-[#E5E5E5] text-[#525252] hover:border-[#D4D4D4] disabled:opacity-40 disabled:cursor-not-allowed',
+                  :                   'bg-white border-[#E5E5E5] text-[#525252] hover:border-[#D4D4D4] disabled:opacity-40 disabled:cursor-not-allowed',
               ].join(' ')}
             >
               {label}
@@ -424,6 +446,249 @@ export default function VisualsPage() {
               }}
               onClear={() => { setMusicSelection('upload'); setMusicFileName(null) }}
             />
+          </div>
+        )}
+        {musicMode === 'generate' && (
+          <div className="rounded-lg border border-[#E5E5E5] bg-[#FAFAFA] p-4 space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block text-[11px] text-[#525252]">
+                Mood
+                <select
+                  value={musicMood}
+                  onChange={(event) => setMusicMood(event.target.value)}
+                  className="mt-1 w-full h-8 px-2 text-[12px] border border-[#E5E5E5] rounded bg-white"
+                >
+                  <option value="calm cinematic">Calm cinematic</option>
+                  <option value="suspenseful documentary">Suspenseful</option>
+                  <option value="uplifting hopeful">Uplifting</option>
+                  <option value="emotional reflective">Emotional</option>
+                  <option value="playful warm">Playful</option>
+                </select>
+              </label>
+              <label className="block text-[11px] text-[#525252]">
+                Length
+                <select
+                  value={musicDuration}
+                  onChange={(event) => setMusicDuration(Number(event.target.value))}
+                  className="mt-1 w-full h-8 px-2 text-[12px] border border-[#E5E5E5] rounded bg-white"
+                >
+                  <option value={60}>60 seconds</option>
+                  <option value={90}>90 seconds</option>
+                  <option value={120}>120 seconds</option>
+                  <option value={180}>180 seconds</option>
+                </select>
+              </label>
+            </div>
+            <label className="block text-[11px] text-[#525252]">
+              Style description
+              <textarea
+                value={musicPrompt}
+                onChange={(event) => setMusicPrompt(event.target.value)}
+                placeholder="Minimal atmospheric texture supporting a science documentary voiceover"
+                rows={3}
+                className="mt-1 w-full px-3 py-2 text-[12px] border border-[#E5E5E5] rounded bg-white resize-none"
+              />
+            </label>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-[11px] text-[#737373]">
+                Instrumental only · Generated once · Estimated ${(musicDuration / 60 * 0.15).toFixed(2)}
+              </p>
+              <button
+                onClick={async () => {
+                  const prompt = `${musicMood} instrumental background music. ${musicPrompt.trim()}`
+                  if (prompt.trim().length < 4) return
+                  setGeneratingMusic(true)
+                  try {
+                    const quote = await musicApi.quoteGeneration({
+                      prompt,
+                      duration_seconds: musicDuration,
+                    })
+                    const result = await musicApi.generate({
+                      prompt,
+                      duration_seconds: musicDuration,
+                      title: `${musicMood} background`,
+                    })
+                    setGeneratedMusic(result.candidate)
+                    await refetchGenerated()
+                    toast.success(`Preview ready · ${quote.byok ? 'BYOK' : `${quote.credits} credits`}`)
+                  } catch (error: any) {
+                    toast.error(error?.message || 'Music generation failed')
+                  } finally {
+                    setGeneratingMusic(false)
+                  }
+                }}
+                disabled={generatingMusic || !musicPrompt.trim()}
+                className="h-8 px-4 bg-[#0A0A0A] text-white text-[11px] font-medium rounded disabled:opacity-40 flex items-center gap-1.5"
+              >
+                {generatingMusic && <Loader2 size={12} className="animate-spin" />}
+                {generatingMusic ? 'Generating…' : 'Generate preview'}
+              </button>
+            </div>
+            {generatedMusic && (
+              <div className="border-t border-[#E5E5E5] pt-3 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-[12px] font-medium">{generatedMusic.title}</p>
+                  <p className="text-[10px] text-[#737373]">
+                    ElevenLabs · {Math.round(generatedMusic.duration_seconds)}s · ${generatedMusic.cost_usd.toFixed(2)}
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={async () => {
+                      const url = await musicApi.preview(generatedMusic.preview_url)
+                      const audio = new Audio(url)
+                      audio.onended = () => URL.revokeObjectURL(url)
+                      void audio.play()
+                    }}
+                    className="h-8 px-3 text-[11px] border border-[#E5E5E5] rounded bg-white"
+                  >
+                    Preview
+                  </button>
+                  <button
+                    onClick={async () => {
+                      const approved = await musicApi.approveGeneration(
+                        generatedMusic.id,
+                        generatedMusic.title,
+                      )
+                      setMusicSelection('upload', approved.asset.id)
+                      await refetchUploads()
+                      await refetchGenerated()
+                      toast.success('Generated music saved and selected')
+                    }}
+                    className="h-8 px-3 text-[11px] bg-[#0A0A0A] text-white rounded"
+                  >
+                    Use for this video
+                  </button>
+                  {!!channelSlug && (
+                    <button
+                      onClick={async () => {
+                        const approved = await musicApi.approveGeneration(
+                          generatedMusic.id,
+                          generatedMusic.title,
+                        )
+                        await channelProfilesApi.update(channelSlug, {
+                          background_music_mode: 'upload',
+                          background_music_asset_id: approved.asset.id,
+                          background_music_track_id: null,
+                        })
+                        await refetchUploads()
+                        await refetchGenerated()
+                        setMusicSelection('inherit')
+                        toast.success(`Saved as the ${channelSlug} channel default`)
+                      }}
+                      className="h-8 px-3 text-[11px] border border-[#E5E5E5] rounded bg-white"
+                    >
+                      Set channel default
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+            {!!generatedHistory?.assets.length && (
+              <div className="border-t border-[#E5E5E5] pt-3 space-y-2">
+                <p className="text-[10px] font-medium uppercase tracking-widest text-[#737373]">
+                  Generated music history
+                </p>
+                {generatedHistory.assets.map((asset) => (
+                  <div key={asset.id} className="rounded border border-[#E5E5E5] bg-white p-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-[12px] font-medium truncate">{asset.title}</p>
+                        <p className="text-[10px] text-[#737373]">
+                          ElevenLabs · {Math.round(asset.duration_seconds)}s
+                          {asset.generation_cost_usd != null ? ` · $${asset.generation_cost_usd.toFixed(2)}` : ''}
+                          {asset.status === 'pending' ? ' · preview not saved' : ''}
+                        </p>
+                      </div>
+                      <button
+                        onClick={async () => {
+                          if (!window.confirm(`Delete “${asset.title}”?`)) return
+                          await musicApi.deleteAsset(asset.id)
+                          await refetchUploads()
+                          await refetchGenerated()
+                          toast.success('Generated music deleted')
+                        }}
+                        className="text-[10px] text-[#A3A3A3] hover:text-[#DC2626]"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                    {asset.generation_prompt && (
+                      <p className="text-[10px] text-[#A3A3A3] mt-1 line-clamp-1">
+                        {asset.generation_prompt}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2 mt-2">
+                      <button
+                        onClick={async () => {
+                          const url = await musicApi.preview(asset.preview_url)
+                          const audio = new Audio(url)
+                          audio.onended = () => URL.revokeObjectURL(url)
+                          void audio.play()
+                        }}
+                        className="h-7 px-2.5 text-[10px] border border-[#E5E5E5] rounded"
+                      >
+                        Preview
+                      </button>
+                      {asset.status === 'ready' && (
+                        <button
+                          onClick={() => {
+                            setMusicSelection('upload', asset.id)
+                            toast.success('Generated track selected')
+                          }}
+                          className="h-7 px-2.5 text-[10px] bg-[#0A0A0A] text-white rounded"
+                        >
+                          Use
+                        </button>
+                      )}
+                      {asset.status === 'pending' && (
+                        <button
+                          onClick={async () => {
+                            const approved = await musicApi.approveGeneration(asset.id, asset.title)
+                            setMusicSelection('upload', approved.asset.id)
+                            await refetchGenerated()
+                            await refetchUploads()
+                          }}
+                          className="h-7 px-2.5 text-[10px] bg-[#0A0A0A] text-white rounded"
+                        >
+                          Save and use
+                        </button>
+                      )}
+                      <input
+                        value={variationPrompt}
+                        onChange={(event) => setVariationPrompt(event.target.value)}
+                        placeholder="Optional variation"
+                        className="h-7 min-w-36 flex-1 px-2 text-[10px] border border-[#E5E5E5] rounded"
+                      />
+                      <button
+                        onClick={async () => {
+                          const quote = await musicApi.quoteGeneration({
+                            prompt: asset.generation_prompt || 'instrumental background',
+                            duration_seconds: Math.round(asset.duration_seconds || 90),
+                          })
+                          if (!window.confirm(
+                            `Generate a new variation for ${quote.byok ? 'your ElevenLabs account' : `${quote.credits} credits`}?`
+                          )) return
+                          setGeneratingMusic(true)
+                          try {
+                            const result = await musicApi.regenerate(asset.id, variationPrompt)
+                            setGeneratedMusic(result.candidate)
+                            setVariationPrompt('')
+                            await refetchGenerated()
+                          } finally {
+                            setGeneratingMusic(false)
+                          }
+                        }}
+                        disabled={generatingMusic}
+                        className="h-7 px-2.5 text-[10px] border border-[#E5E5E5] rounded disabled:opacity-40"
+                      >
+                        Regenerate
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
         {musicMode !== 'none' && (

@@ -50,7 +50,7 @@ export interface CreateState {
   artStyle: ArtStyle | null
   imageProvider: ImageProvider
   bgMusicPath: string | null
-  musicMode: 'inherit' | 'none' | 'platform' | 'upload'
+  musicMode: 'inherit' | 'none' | 'platform' | 'upload' | 'generate'
   musicTrackId: string | null
   musicAssetId: string | null
   musicVolumeDb: number | null
@@ -72,7 +72,7 @@ export interface CreateState {
   setImageProvider: (provider: ImageProvider) => void
   setBgMusicPath: (path: string | null) => void
   setMusicSelection: (
-    mode: 'inherit' | 'none' | 'platform' | 'upload',
+    mode: 'inherit' | 'none' | 'platform' | 'upload' | 'generate',
     id?: string | null,
   ) => void
   setMusicVolumeDb: (volumeDb: number | null) => void

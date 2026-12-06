@@ -1332,6 +1332,11 @@ export interface UserMusicAsset {
   original_filename: string
   duration_seconds: number
   preview_url: string
+  provider?: string | null
+  generation_cost_usd?: number | null
+  status?: 'ready' | 'pending'
+  generation_prompt?: string | null
+  created_at?: string
 }
 
 export const musicApi = {
@@ -1358,6 +1363,43 @@ export const musicApi = {
       headers: { 'Content-Type': 'multipart/form-data' },
     })
     return response.data as { ok: boolean; asset: UserMusicAsset }
+  },
+  quoteGeneration: async (params: { prompt: string; duration_seconds: number; title?: string }) => {
+    const response = await apiClient.post('/api/music/generated/quote', params)
+    return response.data as {
+      ok: boolean
+      provider: string
+      duration_seconds: number
+      cost_usd: number
+      credits: number
+      byok: boolean
+    }
+  },
+  generate: async (params: { prompt: string; duration_seconds: number; title?: string }) => {
+    const response = await apiClient.post('/api/music/generated', params)
+    return response.data as {
+      ok: boolean
+      candidate: UserMusicAsset & { provider: string; cost_usd: number }
+    }
+  },
+  approveGeneration: async (candidateId: string, title?: string) => {
+    const response = await apiClient.post(`/api/music/generated/${candidateId}/approve`, { title })
+    return response.data as { ok: boolean; asset: UserMusicAsset }
+  },
+  generatedHistory: async () => {
+    const response = await apiClient.get('/api/music/generated')
+    return response.data as { ok: boolean; assets: UserMusicAsset[] }
+  },
+  regenerate: async (assetId: string, variation?: string) => {
+    const response = await apiClient.post(`/api/music/generated/${assetId}/regenerate`, { variation })
+    return response.data as {
+      ok: boolean
+      candidate: UserMusicAsset & { provider: string; cost_usd: number }
+    }
+  },
+  deleteAsset: async (assetId: string) => {
+    const response = await apiClient.delete(`/api/music/uploads/${assetId}`)
+    return response.data as { ok: boolean; deleted: string }
   },
   settings: async () => {
     const response = await apiClient.get('/api/music/settings')

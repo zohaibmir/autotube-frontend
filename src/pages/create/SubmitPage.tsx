@@ -53,7 +53,7 @@ export default function SubmitPage() {
     ? { mode: 'platform', trackId: musicTrackId, ...(musicVolumeDb == null ? {} : { volumeDb: musicVolumeDb }) }
     : musicMode === 'upload' && musicAssetId
       ? { mode: 'upload', assetId: musicAssetId, ...(musicVolumeDb == null ? {} : { volumeDb: musicVolumeDb }) }
-      : { mode: musicMode as 'inherit' | 'none', ...(musicVolumeDb == null ? {} : { volumeDb: musicVolumeDb }) }
+      : { mode: musicMode === 'generate' ? 'inherit' : musicMode, ...(musicVolumeDb == null ? {} : { volumeDb: musicVolumeDb }) } as MusicSelection
 
   const quotePayload = {
     topic: (selectedTopic?.topic ?? '') || 'quote',
