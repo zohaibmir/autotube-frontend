@@ -143,4 +143,22 @@ test.describe('Channel page sections', () => {
       }
     }
   })
+
+  test('videos become touch-friendly cards at 390px', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.route('**/api/db/videos*', route =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(videosFixture()) }),
+    )
+    const slug = await firstChannelSlug(page)
+    test.skip(!slug, 'this account owns no channels')
+
+    await page.goto(`${BASE_URL}/app/channels/${slug}/videos`, { waitUntil: 'domcontentloaded' })
+    await expect(
+      page.getByRole('link', { name: /Open Pyramids documentary 1 on YouTube/ }),
+    ).toBeVisible()
+    await expect(page.getByTestId('channel-videos-table')).toBeHidden()
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    ).toBe(true)
+  })
 })

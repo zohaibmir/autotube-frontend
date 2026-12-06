@@ -1,8 +1,9 @@
 import React, { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import { Film, Upload, Sparkles, Music, CheckCircle2, Loader2, X, ChevronRight } from 'lucide-react'
 import { useCreateStore, type VisualSource, type ArtStyle, type ImageProvider } from '@store/create'
-import { visualsApi } from '@api/services'
+import { musicApi, visualsApi } from '@api/services'
 import { useToast } from '@components/Toast'
 
 const ART_STYLES: { id: ArtStyle; label: string; bestFor: string; image: string }[] = [
@@ -126,15 +127,27 @@ export default function VisualsPage() {
   const navigate = useNavigate()
   const toast    = useToast()
   const {
-    visualSource, visualCustomVideoPath, artStyle, imageProvider, bgMusicPath,
-    setVisualSource, setVisualCustomVideoPath, setArtStyle, setImageProvider, setBgMusicPath, setStep,
+    visualSource, visualCustomVideoPath, artStyle, imageProvider,
+    musicMode, musicTrackId, musicAssetId, musicVolumeDb,
+    setVisualSource, setVisualCustomVideoPath, setArtStyle, setImageProvider,
+    setMusicSelection, setMusicVolumeDb, setStep,
   } = useCreateStore()
 
   const [uploading, setUploading] = useState(false)
   const [fileName, setFileName]   = useState<string | null>(null)
-  const [musicOn, setMusicOn]     = useState(!!bgMusicPath)
   const [musicUploading, setMusicUploading] = useState(false)
   const [musicFileName, setMusicFileName]   = useState<string | null>(null)
+  const [rightsConfirmed, setRightsConfirmed] = useState(false)
+  const { data: musicCatalogue } = useQuery({
+    queryKey: ['music-catalogue'],
+    queryFn: musicApi.catalogue,
+    staleTime: 60_000,
+  })
+  const { data: uploadData, refetch: refetchUploads } = useQuery({
+    queryKey: ['music-uploads'],
+    queryFn: musicApi.uploads,
+    staleTime: 30_000,
+  })
 
   const handlePick = (source: VisualSource) => {
     setVisualSource(source)
@@ -160,8 +173,12 @@ export default function VisualsPage() {
       toast.error('Pick an art style first, or switch to Stock footage')
       return
     }
-    if (musicOn && !bgMusicPath) {
-      toast.error('Upload a music track, or switch background music back to None')
+    if (musicMode === 'platform' && !musicTrackId) {
+      toast.error('Choose a platform track, or change the background music option')
+      return
+    }
+    if (musicMode === 'upload' && !musicAssetId) {
+      toast.error('Choose an uploaded track, or change the background music option')
       return
     }
     setStep(4)
@@ -294,48 +311,144 @@ export default function VisualsPage() {
         <p className="text-[13px] font-semibold text-[#0A0A0A] mb-1 flex items-center gap-1.5">
           <Music size={14} strokeWidth={1.5} /> Background music
         </p>
-        <p className="text-[11px] text-[#737373] mb-3">Optional. Plays quietly under your narration for the whole video.</p>
-        <div className="flex gap-2 mb-3">
-          {(['none', 'upload'] as const).map((opt) => (
+        <p className="text-[11px] text-[#737373] mb-3">Choose channel defaults, a cleared platform track, your own upload, or no music.</p>
+        <div className="flex flex-wrap gap-2 mb-3">
+          {([
+            ['inherit', 'Channel default'],
+            ['platform', 'Platform music'],
+            ['upload', 'My upload'],
+            ['none', 'None'],
+          ] as const).map(([opt, label]) => (
             <button
               key={opt}
-              onClick={() => {
-                const on = opt === 'upload'
-                setMusicOn(on)
-                if (!on) { setBgMusicPath(null); setMusicFileName(null) }
-              }}
+              onClick={() => setMusicSelection(opt)}
+              disabled={
+                (opt === 'platform' && musicCatalogue?.enabled === false)
+                || (opt === 'upload' && musicCatalogue?.uploads_enabled === false)
+              }
               className={[
                 'h-8 px-3 text-[12px] font-medium rounded border transition-colors',
-                (opt === 'upload') === musicOn
+                opt === musicMode
                   ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
-                  : 'bg-white border-[#E5E5E5] text-[#525252] hover:border-[#D4D4D4]',
+                  : 'bg-white border-[#E5E5E5] text-[#525252] hover:border-[#D4D4D4] disabled:opacity-40 disabled:cursor-not-allowed',
               ].join(' ')}
             >
-              {opt === 'none' ? 'None' : 'Upload your own'}
+              {label}
             </button>
           ))}
         </div>
-        {musicOn && (
-          <UploadDropzone
-            accept="audio/mpeg,audio/wav,audio/mp4,audio/aac"
-            uploading={musicUploading}
-            uploadedLabel={bgMusicPath ? (musicFileName || 'Background music uploaded') : null}
-            placeholder="Click to upload a music track (MP3, WAV, M4A, AAC)"
-            onPick={async (file) => {
-              setMusicUploading(true)
-              try {
-                const { path } = await visualsApi.uploadAudio(file)
-                setBgMusicPath(path)
-                setMusicFileName(file.name)
-                toast.success('Background music uploaded')
-              } catch (err: any) {
-                toast.error(err?.message || 'Upload failed - try a different file')
-              } finally {
-                setMusicUploading(false)
-              }
-            }}
-            onClear={() => { setBgMusicPath(null); setMusicFileName(null) }}
-          />
+        {musicMode === 'platform' && (
+          <div className="grid sm:grid-cols-2 gap-2">
+            {(musicCatalogue?.tracks || []).map((track) => (
+              <button
+                key={track.id}
+                onClick={() => setMusicSelection('platform', track.id)}
+                className={[
+                  'text-left border rounded-lg p-3 transition-colors',
+                  musicTrackId === track.id ? 'border-[#0A0A0A] bg-[#FAFAFA]' : 'border-[#E5E5E5]',
+                ].join(' ')}
+              >
+                <span className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-semibold text-[#0A0A0A]">{track.title}</span>
+                  <span className="text-[9px] uppercase tracking-wide text-[#737373]">{track.license}</span>
+                </span>
+                <span className="block text-[11px] text-[#737373] mt-1">{track.mood} · {Math.round(track.duration_seconds)}s loop</span>
+                <span
+                  role="button"
+                  tabIndex={0}
+                  className="inline-block mt-2 text-[11px] underline"
+                  onClick={async (event) => {
+                    event.stopPropagation()
+                    try {
+                      const url = await musicApi.preview(track.preview_url)
+                      new Audio(url).play().finally(() => URL.revokeObjectURL(url))
+                    } catch (error: any) {
+                      toast.error(error?.message || 'Preview failed')
+                    }
+                  }}
+                >
+                  Preview
+                </span>
+              </button>
+            ))}
+            {!musicCatalogue?.tracks?.length && (
+              <p className="text-[11px] text-[#737373]">No platform tracks are enabled yet.</p>
+            )}
+          </div>
+        )}
+        {musicMode === 'upload' && (
+          <div className="space-y-3">
+            {!!uploadData?.assets?.length && (
+              <select
+                value={musicAssetId || ''}
+                onChange={(event) => setMusicSelection('upload', event.target.value || null)}
+                className="h-8 px-2 text-[12px] border border-[#E5E5E5] rounded bg-white min-w-64"
+              >
+                <option value="">Choose an uploaded track</option>
+                {uploadData.assets.map((asset) => (
+                  <option key={asset.id} value={asset.id}>{asset.title}</option>
+                ))}
+              </select>
+            )}
+            <label className="flex items-start gap-2 text-[11px] text-[#737373]">
+              <input
+                type="checkbox"
+                checked={rightsConfirmed}
+                onChange={(event) => setRightsConfirmed(event.target.checked)}
+                className="mt-0.5"
+              />
+              I own this audio or have permission to use it on the selected destinations.
+            </label>
+            <UploadDropzone
+              accept="audio/mpeg,audio/wav,audio/mp4,audio/aac"
+              uploading={musicUploading}
+              uploadedLabel={musicFileName}
+              placeholder="Upload a new music track (MP3, WAV, M4A, AAC)"
+              onPick={async (file) => {
+                if (!rightsConfirmed) {
+                  toast.error('Confirm the music rights before uploading')
+                  return
+                }
+                setMusicUploading(true)
+                try {
+                  const result = await musicApi.upload(file, true, file.name)
+                  setMusicSelection('upload', result.asset.id)
+                  setMusicFileName(file.name)
+                  await refetchUploads()
+                  toast.success('Background music uploaded')
+                } catch (err: any) {
+                  toast.error(err?.message || 'Upload failed - try a different file')
+                } finally {
+                  setMusicUploading(false)
+                }
+              }}
+              onClear={() => { setMusicSelection('upload'); setMusicFileName(null) }}
+            />
+          </div>
+        )}
+        {musicMode !== 'none' && (
+          <div className="mt-3">
+            <p className="text-[10px] font-medium text-[#737373] mb-1.5">Music level</p>
+            <div className="flex flex-wrap gap-2">
+              {[
+                ['Use default', null],
+                ['Low', -24],
+                ['Balanced', -16],
+                ['High', -10],
+              ].map(([label, value]) => (
+                <button
+                  key={String(label)}
+                  onClick={() => setMusicVolumeDb(value as number | null)}
+                  className={[
+                    'h-7 px-2.5 text-[11px] rounded border',
+                    musicVolumeDb === value ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]' : 'bg-white border-[#E5E5E5]',
+                  ].join(' ')}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
         )}
       </div>
 

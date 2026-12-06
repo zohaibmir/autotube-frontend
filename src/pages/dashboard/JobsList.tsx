@@ -55,7 +55,8 @@ export default function JobsList() {
   const { data: lockData } = useQuery({
     queryKey: ['pipeline-lock-status'],
     queryFn: () => jobsApi.lockStatus(),
-    refetchInterval: 5000,
+    refetchInterval: (query) => query.state.data?.running ? 5000 : 30000,
+    refetchIntervalInBackground: false,
     staleTime: 4000,
   })
 

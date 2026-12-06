@@ -50,6 +50,10 @@ export interface CreateState {
   artStyle: ArtStyle | null
   imageProvider: ImageProvider
   bgMusicPath: string | null
+  musicMode: 'inherit' | 'none' | 'platform' | 'upload'
+  musicTrackId: string | null
+  musicAssetId: string | null
+  musicVolumeDb: number | null
 
   // Actions
   setStep: (step: CreateStep) => void
@@ -67,6 +71,11 @@ export interface CreateState {
   setArtStyle: (style: ArtStyle | null) => void
   setImageProvider: (provider: ImageProvider) => void
   setBgMusicPath: (path: string | null) => void
+  setMusicSelection: (
+    mode: 'inherit' | 'none' | 'platform' | 'upload',
+    id?: string | null,
+  ) => void
+  setMusicVolumeDb: (volumeDb: number | null) => void
   reset: () => void
 }
 
@@ -90,6 +99,10 @@ export const useCreateStore = create<CreateState>()(
       artStyle:       null,
       imageProvider:  '',
       bgMusicPath:    null,
+      musicMode:     'inherit',
+      musicTrackId:  null,
+      musicAssetId:  null,
+      musicVolumeDb: null,
 
       setStep:           (step)    => set({ step }),
       setChannel:        (slug)    => set({ channelSlug: slug, shortsDurationSeconds: null }),
@@ -102,6 +115,8 @@ export const useCreateStore = create<CreateState>()(
         selectedTopic: topic, step: 2,
         scriptContent: '', seoPackage: null, thumbnailData: null, retentionScore: null,
         visualSource: 'stock', visualCustomVideoPath: null, artStyle: null, imageProvider: '', bgMusicPath: null,
+        musicMode: 'inherit', musicTrackId: null, musicAssetId: null,
+        musicVolumeDb: null,
       }),
       setScript:         (content) => set({ scriptContent: content }),
       setVoiceId:        (voiceId) => set({ voiceId }),
@@ -114,11 +129,20 @@ export const useCreateStore = create<CreateState>()(
       setArtStyle:       (style)   => set({ artStyle: style }),
       setImageProvider:  (provider) => set({ imageProvider: provider }),
       setBgMusicPath:    (path)    => set({ bgMusicPath: path }),
+      setMusicSelection: (mode, id = null) => set({
+        musicMode: mode,
+        musicTrackId: mode === 'platform' ? id : null,
+        musicAssetId: mode === 'upload' ? id : null,
+        bgMusicPath: null,
+      }),
+      setMusicVolumeDb: (musicVolumeDb) => set({ musicVolumeDb }),
       reset: () => set({
         step: 1, channelSlug: '', contentType: 'longform',
         selectedTopic: null, scriptContent: '', voiceId: '', retentionScore: null, shortsDurationSeconds: null,
         seoPackage: null, thumbnailData: null,
         visualSource: 'stock', visualCustomVideoPath: null, artStyle: null, imageProvider: '', bgMusicPath: null,
+        musicMode: 'inherit', musicTrackId: null, musicAssetId: null,
+        musicVolumeDb: null,
       }),
     }),
     {

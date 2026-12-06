@@ -37,18 +37,28 @@ test.describe('Queue workflow states', () => {
   })
 
   test('Bulk Add opens, labels controls, and closes with Escape', async ({ page }) => {
-    await page.getByRole('button', { name: 'Bulk Add' }).click()
-    await expect(page.getByRole('dialog', { name: 'Bulk add topics' })).toBeVisible()
+    const opener = page.getByRole('button', { name: 'Bulk Add' })
+    await opener.click()
+    const dialog = page.getByRole('dialog', { name: 'Bulk add topics' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Close bulk add topics' })).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(dialog.getByRole('button', { name: 'Close bulk add topics' })).toBeFocused()
     await page.keyboard.press('Escape')
-    await expect(page.getByRole('dialog', { name: 'Bulk add topics' })).toHaveCount(0)
+    await expect(dialog).toHaveCount(0)
+    await expect(opener).toBeFocused()
   })
 
   test('AI Ideas opens with labelled controls and restores with Escape', async ({ page }) => {
-    await page.getByRole('button', { name: 'AI Ideas' }).click()
+    const opener = page.getByRole('button', { name: 'AI Ideas' })
+    await opener.click()
     await expect(page.getByRole('dialog', { name: 'AI topic ideas' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Close AI topic ideas' })).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog', { name: 'AI topic ideas' })).toHaveCount(0)
+    await expect(opener).toBeFocused()
   })
 
   test('History exposes filters and row actions without hovering', async ({ page }) => {
@@ -57,5 +67,13 @@ test.describe('Queue workflow states', () => {
     await expect(page.getByLabel('Filter history by status')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Re-add Accessible queue topic to queue' })).toBeVisible()
     await expect(page.getByRole('button', { name: /Delete Accessible queue topic from history/ })).toBeVisible()
+  })
+
+  test('reduced-motion preference collapses interface transitions', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const duration = await page.getByRole('button', { name: 'Bulk Add' }).evaluate((element) =>
+      getComputedStyle(element).transitionDuration,
+    )
+    expect(duration).toMatch(/0\.0+1ms|1e-05s/)
   })
 })

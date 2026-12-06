@@ -164,11 +164,15 @@ function YppProgress({
   lifetimeLoading,
   lifetimeErrored,
   windowed,
+  lifetimeRequested,
+  onLoadLifetime,
 }: {
   lifetime: any
   lifetimeLoading: boolean
   lifetimeErrored: boolean
   windowed: any
+  lifetimeRequested: boolean
+  onLoadLifetime: () => void
 }) {
   // Prefer real lifetime totals fetched live from YouTube; only fall back to our
   // local rolling-30-days snapshot if the live call is still loading or failed outright.
@@ -192,7 +196,7 @@ function YppProgress({
   return (
     <div className="bg-white border border-[#E5E5E5] rounded-lg p-5">
       <p className="text-[11px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1">YPP Progress</p>
-      <p className="text-[10px] text-[#D4D4D4] mb-3">{note}</p>
+      <p className="text-[10px] text-[#A3A3A3] mb-3">{note}</p>
       <div className="space-y-4">
         {[
           { label: 'Watch Hours', value: fmt(hours), target: '4,000', pct: hoursPct },
@@ -217,6 +221,11 @@ function YppProgress({
           </div>
         ))}
       </div>
+      {!lifetimeRequested && (
+        <button type="button" onClick={onLoadLifetime} className="app-button mt-4 w-full justify-center">
+          Fetch live YouTube lifetime totals
+        </button>
+      )}
     </div>
   )
 }
@@ -1095,16 +1104,17 @@ function RetentionFeedbackPanel({ channelSlug }: { channelSlug?: string }) {
 }
 
 export default function AnalyticsPage() {
-  const { data: channels = [] } = useChannels()
+  const { data: channels = [], isLoading: channelsLoading } = useChannels()
   const queryClient = useQueryClient()
   const toast = useToast()
   const [channelFilter,  setChannelFilter]  = useState('')
   const [channelFilterTouched, setChannelFilterTouched] = useState(false)
-  const [insightsOpen,   setInsightsOpen]   = useState(true)
+  const [insightsOpen,   setInsightsOpen]   = useState(false)
   const [digestOpen,     setDigestOpen]     = useState(false)
   const [bestTimesOpen,  setBestTimesOpen]  = useState(false)
   const [trafficOpen,    setTrafficOpen]    = useState(false)
-  const [insightsLoaded, setInsightsLoaded] = useState(true)
+  const [insightsLoaded, setInsightsLoaded] = useState(false)
+  const [lifetimeRequested, setLifetimeRequested] = useState(false)
   const [digestLoaded,   setDigestLoaded]   = useState(false)
   const [bestTimesLoaded, setBestTimesLoaded] = useState(false)
   const [trafficLoaded,  setTrafficLoaded]  = useState(false)
@@ -1115,15 +1125,18 @@ export default function AnalyticsPage() {
   // Default the channel filter to the user's default channel once channels load,
   // unless the user has already made an explicit selection (including "All channels").
   useEffect(() => {
-    if (channelFilterTouched || channels.length === 0) return
+    if (channelFilterTouched || channelsLoading || channels.length === 0) return
     const defaultChannel: any = channels.find((ch: any) => ch.is_default)
-    if (defaultChannel) setChannelFilter(defaultChannel.slug)
-  }, [channels, channelFilterTouched])
+    setChannelFilter(defaultChannel?.slug ?? channels[0].slug ?? '')
+  }, [channels, channelsLoading, channelFilterTouched])
+
+  const channelReady = !channelsLoading && (channels.length === 0 || channelFilterTouched || !!channelFilter)
 
   const statsQuery = useQuery({
     queryKey: ['analytics-stats', channelFilter],
     queryFn:  () => analyticsApi.channelStats(channelFilter || undefined),
     staleTime: 60_000,
+    enabled: channelReady,
   })
   const costsQuery = useQuery({
     queryKey: ['analytics-costs'],
@@ -1139,6 +1152,7 @@ export default function AnalyticsPage() {
     queryKey: ['analytics-ypp', channelFilter],
     queryFn:  () => analyticsApi.ypp(channelFilter || undefined),
     staleTime: 60_000,
+    enabled: channelReady,
   })
   // Live call to YouTube for real lifetime totals (see analytics_sync.get_lifetime_ypp_progress) --
   // slower than the DB-derived yppQuery above, so it gets a longer staleTime and its own
@@ -1148,29 +1162,31 @@ export default function AnalyticsPage() {
     queryFn:  () => analyticsApi.yppLifetime(channelFilter || undefined),
     staleTime: 15 * 60_000,
     retry: 1,
+    enabled: channelReady && lifetimeRequested,
   })
   const syncStatusQuery = useQuery({
-    queryKey: ['analytics-sync-status'],
-    queryFn:  () => analyticsApi.syncStatus(),
+    queryKey: ['analytics-sync-status', channelFilter],
+    queryFn:  () => analyticsApi.syncStatus(channelFilter || undefined),
     staleTime: 120_000,
+    enabled: channelReady,
   })
   const insightsQuery = useQuery({
     queryKey: ['analytics-insights', channelFilter],
     queryFn:  () => analyticsApi.insights(channelFilter || undefined),
     staleTime: 300_000,
-    enabled:  insightsLoaded,
+    enabled:  channelReady && insightsLoaded,
   })
   const digestQuery = useQuery({
     queryKey: ['analytics-digest', channelFilter],
     queryFn:  () => analyticsApi.digest(channelFilter || undefined),
     staleTime: 300_000,
-    enabled:  digestLoaded,
+    enabled:  channelReady && digestLoaded,
   })
   const bestTimesQuery = useQuery({
     queryKey: ['analytics-best-times', channelFilter],
     queryFn:  () => analyticsApi.bestTimes(channelFilter || undefined),
     staleTime: 300_000,
-    enabled:  bestTimesLoaded,
+    enabled:  channelReady && bestTimesLoaded,
   })
   const trafficQuery = useQuery({
     queryKey: ['analytics-traffic-sources', channelFilter],
@@ -1384,6 +1400,8 @@ export default function AnalyticsPage() {
             lifetimeLoading={yppLifetimeQuery.isLoading}
             lifetimeErrored={yppLifetimeQuery.isError}
             windowed={ypp}
+            lifetimeRequested={lifetimeRequested}
+            onLoadLifetime={() => setLifetimeRequested(true)}
           />
         )}
       </div>

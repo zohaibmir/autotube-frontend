@@ -327,6 +327,32 @@ export default function DashboardHome() {
   const onboardingReady   = !isLoading && !channelsLoading && !readinessLoading
   const showChecklist     = onboardingReady && !checklistDismissed && !allStepsDone
   const showFirstVidBanner = hasCreated && !firstVideoCelebrated
+  const disconnectedChannel = (channels as any[]).find(
+    (channel) => ['error', 'missing', 'revoked'].includes(channel.auth_status),
+  )
+  const staleFleetChannel = fleetChannels.find((channel) => syncAge(channel.last_sync).stale)
+  const nextAction = disconnectedChannel
+    ? {
+        title: 'Reconnect a YouTube channel',
+        description: `${disconnectedChannel.name || disconnectedChannel.slug} cannot publish until its Google connection is restored.`,
+        href: `/app/channels/${disconnectedChannel.slug}`,
+        action: 'Reconnect',
+      }
+    : errorJobs > 0
+      ? {
+          title: `${errorJobs} job${errorJobs === 1 ? '' : 's'} need attention`,
+          description: 'Review the latest pipeline failures and retry only after the cause is clear.',
+          href: '/app/jobs?status=error',
+          action: 'Review jobs',
+        }
+      : staleFleetChannel
+        ? {
+            title: 'Refresh stale channel analytics',
+            description: `${staleFleetChannel.channel_name || staleFleetChannel.channel_slug} has not synced recently, so its metrics may be out of date.`,
+            href: `/app/channels/${staleFleetChannel.channel_slug}`,
+            action: 'Review sync',
+          }
+        : null
 
   const stats = [
     { label: 'Total Jobs',  value: String(totalJobs),  sub: `${doneJobs} completed`,  icon: <Video      size={16} strokeWidth={1.5} /> },
@@ -371,6 +397,21 @@ export default function DashboardHome() {
         </div>
       </div>
 
+      {nextAction && (
+        <div className="app-surface border-[#FDE68A] bg-[#FFFBEB] px-4 sm:px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="w-9 h-9 rounded-lg bg-white border border-[#FDE68A] flex items-center justify-center shrink-0">
+            <AlertCircle size={16} strokeWidth={1.5} className="text-[#B45309]" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] font-semibold text-[#78350F]">Next best action: {nextAction.title}</p>
+            <p className="text-[12px] text-[#92400E] mt-0.5">{nextAction.description}</p>
+          </div>
+          <Link to={nextAction.href} className="app-button app-button-secondary shrink-0">
+            {nextAction.action} <ArrowRight size={13} strokeWidth={1.5} />
+          </Link>
+        </div>
+      )}
+
       {/* Onboarding checklist - only shown until dismissed or all complete */}
       {showChecklist && (
         <OnboardingChecklist
@@ -406,7 +447,7 @@ export default function DashboardHome() {
           </div>
           <button
             onClick={dismissFirstVideo}
-            className="text-[#16A34A] hover:text-[#15803D] transition-colors flex-shrink-0"
+            className="w-11 h-11 flex items-center justify-center text-[#16A34A] hover:text-[#15803D] transition-colors flex-shrink-0"
             aria-label="Dismiss"
           >
             <X size={14} strokeWidth={1.5} />
@@ -645,7 +686,7 @@ export default function DashboardHome() {
           <h2 className="text-sm font-semibold text-[#0A0A0A]">Recent Jobs</h2>
           <Link
             to="/app/jobs"
-            className="text-xs text-[#525252] hover:text-[#0A0A0A] flex items-center gap-1 transition-colors"
+            className="text-xs text-[#525252] hover:text-[#0A0A0A] inline-flex items-center gap-1 transition-colors min-h-11"
           >
             View all <ArrowRight size={12} strokeWidth={1.5} />
           </Link>
@@ -670,7 +711,42 @@ export default function DashboardHome() {
             </Link>
           </div>
         ) : (
-          <table className="w-full">
+          <>
+          <div className="sm:hidden divide-y divide-[#F5F5F5]">
+            {recentJobs.map((job) => {
+              const pill = STATUS_PILL[job.status] ?? STATUS_PILL.queued
+              const icon = STATUS_ICON[job.status] ?? STATUS_ICON.queued
+              const label = job.status ? job.status.charAt(0).toUpperCase() + job.status.slice(1) : 'Queued'
+              return (
+                <Link
+                  key={job.job_id}
+                  to={`/app/jobs/${job.job_id}`}
+                  className="px-4 py-3 flex items-start gap-3 min-h-[72px]"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13px] font-medium text-[#0A0A0A] leading-snug line-clamp-2">
+                      {topicLabel(job)}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2 mt-2">
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium ${pill}`}>
+                        {icon} {label}
+                      </span>
+                      <span className="text-[10px] text-[#737373]">
+                        {isShortJob(job) ? 'Short' : 'Long-form'}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex flex-col items-end gap-2 shrink-0">
+                    <span className="text-[10px] text-[#A3A3A3] whitespace-nowrap">
+                      {job.start_time ? new Date(job.start_time).toLocaleDateString() : '—'}
+                    </span>
+                    <ChevronRight size={14} className="text-[#A3A3A3]" />
+                  </div>
+                </Link>
+              )
+            })}
+          </div>
+          <table data-testid="dashboard-recent-jobs-table" className="hidden sm:table w-full">
             <thead>
               <tr className="bg-[#FAFAFA] border-b border-[#E5E5E5]">
                 {['Topic', 'Type', 'Status', 'Date', 'Action'].map((h) => (
@@ -704,7 +780,7 @@ export default function DashboardHome() {
                     <td className="px-5 py-3 text-right">
                       <Link
                         to={`/app/jobs/${job.job_id}`}
-                        className="text-xs text-[#525252] hover:text-[#0A0A0A] font-medium transition-colors"
+                        className="text-xs text-[#525252] hover:text-[#0A0A0A] font-medium transition-colors inline-flex min-h-11 items-center"
                       >
                         View
                       </Link>
@@ -714,6 +790,7 @@ export default function DashboardHome() {
               })}
             </tbody>
           </table>
+          </>
         )}
       </div>
     </div>

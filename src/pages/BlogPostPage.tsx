@@ -35,6 +35,17 @@ export default function BlogPostPage() {
     inLanguage: 'en',
     mainEntityOfPage: { '@type': 'WebPage', '@id': `${SITE_URL}/blog/${post.slug}` },
     articleSection: post.category,
+    ...(post.video ? {
+      video: {
+        '@type': 'VideoObject',
+        name: post.video.title,
+        description: post.excerpt,
+        thumbnailUrl: `${SITE_URL}${post.video.poster}`,
+        contentUrl: `${SITE_URL}${post.video.src}`,
+        uploadDate: post.date,
+        duration: `PT${post.video.durationSeconds}S`,
+      },
+    } : {}),
   }
   const resource = getArticleResource(post)
 
@@ -88,6 +99,35 @@ export default function BlogPostPage() {
             {post.dateModified && <> · Updated <time dateTime={post.dateModified}>{formatDate(post.dateModified)}</time></>}
             {' '}· {post.readMins} min read
           </p>
+
+          {post.video && (
+            <figure style={{ marginBottom: 36 }}>
+              <div className="overflow-hidden rounded-[14px] border border-gray-200 bg-navy-600">
+                <video
+                  controls
+                  preload="none"
+                  playsInline
+                  width={1920}
+                  height={1080}
+                  poster={post.video.poster}
+                  aria-label={post.video.title}
+                  className="block h-auto w-full"
+                >
+                  <source src={post.video.src} type="video/mp4" />
+                  Your browser does not support embedded video.{' '}
+                  <a href={post.video.src}>Download the video.</a>
+                </video>
+              </div>
+              <figcaption className="text-gray-500" style={{ fontSize: 12.5, lineHeight: 1.6, marginTop: 8 }}>
+                <details>
+                  <summary className="cursor-pointer hover:text-navy-600">Video credits</summary>
+                  <p style={{ marginTop: 5 }}>
+                    {post.video.title}. Music: Sascha Ende, ende.app (CC BY 4.0). Product screens use illustrative demo data.
+                  </p>
+                </details>
+              </figcaption>
+            </figure>
+          )}
 
           {/* Reading column: 17px at 1.75 reads better than the 16px/1.6 this used,
               and the in-body headings get a size that separates them from the

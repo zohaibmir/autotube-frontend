@@ -45,7 +45,17 @@ export function useJob(jobId: string | undefined) {
     queryFn: () => jobsApi.get(jobId!),
     enabled: Boolean(jobId),
     staleTime: 5_000,
-    refetchInterval: 10_000,
+    refetchInterval: (query) => {
+      const status = String((query.state.data as { status?: string } | undefined)?.status ?? '')
+      return ['running', 'uploading', 'pending', 'queued'].includes(status) ? 10_000 : false
+    },
+    refetchIntervalInBackground: false,
+    refetchOnMount: 'always',
+    retry: (failureCount, error) => {
+      const status = (error as { response?: { status?: number } })?.response?.status
+      return status === 404 && failureCount < 4
+    },
+    retryDelay: (attempt) => Math.min(500 * 2 ** attempt, 2_000),
   })
   const { data: live } = usePipelineStatus()
 
@@ -68,7 +78,11 @@ export function usePipelineStatus() {
   return useQuery({
     queryKey: ['pipeline', 'status'],
     queryFn: () => jobsApi.getStatus(),
-    refetchInterval: 3_000,
+    refetchInterval: (query) => {
+      const state = query.state.data as { status?: string } | undefined
+      return ['running', 'uploading', 'pending'].includes(state?.status ?? '') ? 3_000 : 30_000
+    },
+    refetchIntervalInBackground: false,
     staleTime: 0,
   })
 }

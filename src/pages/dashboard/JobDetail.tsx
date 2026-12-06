@@ -15,6 +15,7 @@ interface CoverEvent {
   details?: {
     short_preview?: {
       thumbnail_data_url?: string | null
+      has_thumbnail_data?: boolean
       thumbnail?: { ok: boolean; detail?: string; reason?: string | null }
     }
   }
@@ -29,10 +30,21 @@ function JobCoverPanel({ jobId, videoId, channelSlug, events }: {
   const queryClient = useQueryClient()
   const toast = useToast()
   const preview = [...events].reverse().find(event => event.details?.short_preview)?.details?.short_preview
+  const [thumbnailDataUrl, setThumbnailDataUrl] = useState<string | null>(
+    preview?.thumbnail_data_url ?? null,
+  )
+  const loadCover = useMutation({
+    mutationFn: () => jobsApi.cover(jobId),
+    onSuccess: (data) => {
+      setThumbnailDataUrl(data)
+      if (!data) toast.info('No saved cover data is available for this job')
+    },
+    onError: (error: unknown) => toast.error(apiErrorMessage(error, 'Could not load the saved cover')),
+  })
   const retry = useMutation({
     mutationFn: () => {
-      if (!preview?.thumbnail_data_url) throw new Error('No saved cover is available for this job.')
-      return youtubeApi.setThumbnail(videoId, preview.thumbnail_data_url, channelSlug, jobId)
+      if (!thumbnailDataUrl) throw new Error('Load the saved cover before reapplying it.')
+      return youtubeApi.setThumbnail(videoId, thumbnailDataUrl, channelSlug, jobId)
     },
     onSuccess: () => {
       toast.success('Cover accepted by YouTube. Display updates may take time.')
@@ -56,14 +68,24 @@ function JobCoverPanel({ jobId, videoId, channelSlug, events }: {
         Video upload success does not confirm the Shorts-grid image. YouTube can update the
         watch thumbnail before the Shorts grid; refresh and check both surfaces.
       </p>
-      {preview?.thumbnail_data_url && (
+      {thumbnailDataUrl && (
         <div className="flex items-start gap-4 mt-4">
-          <img src={preview.thumbnail_data_url} alt="Saved YouTube cover" className="w-24 rounded" />
+          <img src={thumbnailDataUrl} alt="Saved YouTube cover" className="w-24 rounded" />
           <button onClick={() => retry.mutate()} disabled={retry.isPending}
             className="border rounded px-3 py-2 text-xs disabled:opacity-40">
             {retry.isPending ? 'Applying cover…' : 'Reapply cover only'}
           </button>
         </div>
+      )}
+      {!thumbnailDataUrl && preview?.has_thumbnail_data && (
+        <button
+          type="button"
+          onClick={() => loadCover.mutate()}
+          disabled={loadCover.isPending}
+          className="app-button app-button-secondary mt-4"
+        >
+          {loadCover.isPending ? 'Loading cover…' : 'Load saved cover'}
+        </button>
       )}
       <p className="text-xs text-[#737373] mt-2">Cover retries do not re-upload or change video visibility.</p>
     </div>

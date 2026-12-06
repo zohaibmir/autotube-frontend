@@ -5,7 +5,7 @@ import {
 } from 'lucide-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { useChannels, useJobs } from '@hooks/useJobs'
+import { useChannels } from '@hooks/useJobs'
 import { channelsApi } from '@api/services'
 import { useToast } from '@components/Toast'
 import { apiErrorMessage } from '@lib/apiError'
@@ -14,10 +14,10 @@ import { useAuthStore } from '@store/auth'
 
 // ── Auth status config ────────────────────────────────────────────────────────
 const authConfig: Record<string, { label: string; pill: string; icon: React.ReactNode }> = {
-  ok:      { label: 'Connected',    pill: 'bg-[#F0FDF4] text-[#16A34A] border border-[#BBF7D0]', icon: <CheckCircle2 size={11} strokeWidth={2} /> },
-  warning: { label: 'Warning',      pill: 'bg-[#FFFBEB] text-[#B45309] border border-[#FDE68A]', icon: <AlertCircle size={11} strokeWidth={1.5} /> },
-  error:   { label: 'Error',        pill: 'bg-[#FFF1F2] text-[#BE123C] border border-[#FECDD3]', icon: <XCircle size={11} strokeWidth={1.5} /> },
-  missing: { label: 'Disconnected', pill: 'bg-[#FAFAFA] text-[#525252] border border-[#E5E5E5]', icon: <XCircle size={11} strokeWidth={1.5} /> },
+  ok:      { label: 'Connected',    pill: 'bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.6)]', icon: <CheckCircle2 size={11} strokeWidth={2} /> },
+  warning: { label: 'Needs attention', pill: 'bg-[#FFFBEB] text-[#92400E] border border-[#FDE68A]', icon: <AlertCircle size={11} strokeWidth={1.5} /> },
+  error:   { label: 'Connection error', pill: 'bg-[#FFF1F2] text-[#BE123C] border border-[#FECDD3]', icon: <XCircle size={11} strokeWidth={1.5} /> },
+  missing: { label: 'Not connected', pill: 'bg-[#F5F5F5] text-[#525252] border border-[#E5E5E5]', icon: <XCircle size={11} strokeWidth={1.5} /> },
 }
 
 // ── Avatar ────────────────────────────────────────────────────────────────────
@@ -76,9 +76,7 @@ export default function ChannelsPage() {
   const isAdmin = user?.role === 'admin' || user?.role === 'super_admin'
   const [showAll, setShowAll] = React.useState(false)
   const { data: channels = [], isLoading, isFetching } = useChannels(showAll && isAdmin)
-  const { data: allJobs = [] } = useJobs()
   const ch = channels as any[]
-  const jobs = allJobs as any[]
 
   // Mutations
   const resetAuthMutation = useMutation({
@@ -130,18 +128,13 @@ export default function ChannelsPage() {
     onError: () => addToast('Refresh failed', 'error'),
   })
 
-  // Per-channel job stats derived from cached jobs list
-  function channelStats(slug: string) {
-    const channelJobs = jobs.filter((j) => j.channel_slug === slug)
-    const total = channelJobs.length
-    const done = channelJobs.filter((j) => j.status === 'done').length
-    const lastJob = channelJobs
-      .filter((j) => j.start_time)
-      .sort((a, b) => new Date(b.start_time).getTime() - new Date(a.start_time).getTime())[0]
-    const lastDate = lastJob?.start_time
-      ? new Date(lastJob.start_time).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })
+  // Per-channel job stats travel with the channel response, avoiding a second Jobs request.
+  function channelStats(channel: any) {
+    const stats = channel.job_stats ?? {}
+    const lastDate = stats.last_start
+      ? new Date(stats.last_start).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })
       : '—'
-    return { total, done, lastDate }
+    return { total: stats.total ?? 0, done: stats.done ?? 0, lastDate }
   }
 
   return (
@@ -157,26 +150,41 @@ export default function ChannelsPage() {
               : 'Manage your connected YouTube channels.'}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="app-actions flex-wrap sm:justify-end">
           {isAdmin && (
-            <div className="flex items-center rounded-md border border-[#E5E5E5] bg-white p-0.5 text-[12px]">
-              <button
-                onClick={() => setShowAll(false)}
-                className={`px-2.5 py-1.5 rounded font-medium transition-colors ${
-                  !showAll ? 'bg-[#0A0A0A] text-white' : 'text-[#525252] hover:text-[#0A0A0A]'
-                }`}
+            <div className="inline-flex h-9 items-center gap-2">
+              <span className="hidden lg:inline text-[10px] font-medium uppercase tracking-[0.1em] text-[#A3A3A3]">
+                Channel scope
+              </span>
+              <div
+                className="inline-flex items-center rounded-lg border border-[#D4D4D4] bg-[#F5F5F5] p-1 text-[12px]"
+                role="group"
+                aria-label="Channel ownership scope"
               >
-                Mine
-              </button>
-              <button
-                onClick={() => setShowAll(true)}
-                title="Admins can list every channel on the deployment"
-                className={`px-2.5 py-1.5 rounded font-medium transition-colors ${
-                  showAll ? 'bg-[#0A0A0A] text-white' : 'text-[#525252] hover:text-[#0A0A0A]'
-                }`}
-              >
-                All accounts
-              </button>
+                <button
+                  onClick={() => setShowAll(false)}
+                  aria-pressed={!showAll}
+                  className={`min-h-9 sm:min-h-8 px-3.5 rounded-md font-medium transition-all ${
+                    !showAll
+                      ? 'bg-white text-[#171717] shadow-[0_1px_3px_rgba(0,0,0,0.08)] ring-1 ring-[#E5E5E5]'
+                      : 'text-[#737373] hover:bg-white/60 hover:text-[#171717]'
+                  }`}
+                >
+                  Mine
+                </button>
+                <button
+                  onClick={() => setShowAll(true)}
+                  title="Admins can list every channel on the deployment"
+                  aria-pressed={showAll}
+                  className={`min-h-9 sm:min-h-8 px-3.5 rounded-md font-medium transition-all ${
+                    showAll
+                      ? 'bg-white text-[#171717] shadow-[0_1px_3px_rgba(0,0,0,0.08)] ring-1 ring-[#E5E5E5]'
+                      : 'text-[#737373] hover:bg-white/60 hover:text-[#171717]'
+                  }`}
+                >
+                  All accounts
+                </button>
+              </div>
             </div>
           )}
           <button
@@ -223,7 +231,7 @@ export default function ChannelsPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {ch.map((channel: any) => {
               const auth = authConfig[channel.auth_status] || authConfig.missing
-              const stats = channelStats(channel.slug)
+              const stats = channelStats(channel)
               const isAuthBad = channel.auth_status === 'error' || channel.auth_status === 'missing'
 
               return (
@@ -273,7 +281,7 @@ export default function ChannelsPage() {
                         href={`https://youtube.com/channel/${channel.channel_id}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-xs text-[#A3A3A3] hover:text-[#0A0A0A] flex items-center gap-1 transition-colors"
+                        className="text-xs text-[#A3A3A3] hover:text-[#0A0A0A] inline-flex items-center gap-1 transition-colors min-h-11"
                       >
                         YouTube <ExternalLink size={10} strokeWidth={1.5} />
                       </a>
@@ -288,17 +296,17 @@ export default function ChannelsPage() {
                   </div>
 
                   {/* Footer actions */}
-                  <div className="border-t border-[#F5F5F5] pt-3 flex items-center justify-between">
+                  <div className="border-t border-[#F5F5F5] pt-3 flex flex-wrap items-center justify-between gap-2">
                     <code className="text-xs text-[#A3A3A3] bg-[#F5F5F5] px-2 py-1 rounded-md">
                       {channel.slug}
                     </code>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       {!channel.is_default && (
                         <button
                           onClick={() => setDefaultMutation.mutate(channel.slug)}
                           disabled={setDefaultMutation.isPending}
                           title="Set as default"
-                          className="text-xs text-[#A3A3A3] hover:text-[#0A0A0A] flex items-center gap-1 transition-colors disabled:opacity-40"
+                          className="text-xs text-[#A3A3A3] hover:text-[#0A0A0A] inline-flex items-center gap-1 transition-colors disabled:opacity-40 min-h-11"
                         >
                           <Pin size={11} strokeWidth={1.5} /> Set default
                         </button>
@@ -307,14 +315,14 @@ export default function ChannelsPage() {
                         <button
                           onClick={() => resetAuthMutation.mutate(channel.slug)}
                           disabled={resetAuthMutation.isPending}
-                          className="text-xs text-[#BE123C] hover:text-[#9F1239] font-medium flex items-center gap-1 transition-colors disabled:opacity-40"
+                          className="text-xs text-[#BE123C] hover:text-[#9F1239] font-medium inline-flex items-center gap-1 transition-colors disabled:opacity-40 min-h-11"
                         >
                           <RotateCcw size={11} strokeWidth={1.5} /> Reconnect
                         </button>
                       )}
                       <Link
                         to={`/app/channels/${channel.slug}`}
-                        className="text-xs text-[#525252] hover:text-[#0A0A0A] flex items-center gap-0.5 transition-colors font-medium"
+                        className="text-xs text-[#525252] hover:text-[#0A0A0A] inline-flex items-center gap-0.5 transition-colors font-medium min-h-11"
                       >
                         Details <ChevronRight size={11} strokeWidth={1.5} />
                       </Link>

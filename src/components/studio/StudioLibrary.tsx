@@ -122,8 +122,9 @@ export default function StudioLibrary({ onOpenTools }: { onOpenTools?: () => voi
   // submitted a video from the + Create menu sees it land here — first as a row, then as an asset.
   const { data: jobsData } = useQuery<any[]>({
     queryKey: ['studio-rendering-jobs'],
-    queryFn: () => jobsApi.list(),
-    refetchInterval: 5000,
+    queryFn: () => jobsApi.list({ status: 'active' }),
+    refetchInterval: (query) => ((query.state.data as any[] | undefined)?.length ?? 0) > 0 ? 5000 : 30000,
+    refetchIntervalInBackground: false,
   })
   const renderingJobs = useMemo(() => {
     const all = jobsData ?? []

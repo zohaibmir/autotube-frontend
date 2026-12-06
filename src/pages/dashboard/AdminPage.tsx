@@ -4,9 +4,9 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Activity, Brain, RefreshCw, Key, Layers,
   DollarSign, CheckCircle2, XCircle, AlertCircle, Zap,
-  BarChart2, ArrowRight, ChevronDown, ChevronUp, Users, AlertTriangle, Video,
+  BarChart2, ArrowRight, ChevronDown, ChevronUp, Users, AlertTriangle, Video, Music,
 } from 'lucide-react'
-import { analyticsApi, schedulerApi, byokApi, adminApi } from '@api/services'
+import { analyticsApi, schedulerApi, byokApi, adminApi, musicApi } from '@api/services'
 import type { InsightCard } from '@api/services'
 import { useChannels } from '@hooks/useJobs'
 import { useAuthStore } from '@store/auth'
@@ -81,7 +81,7 @@ function HealthCard({
       {linkLabel && linkPath && (
         <Link
           to={linkPath}
-          className={`text-[11px] font-medium flex items-center gap-0.5 ${stateColor} hover:underline`}
+          className={`text-[11px] font-medium inline-flex min-h-11 items-center gap-0.5 ${stateColor} hover:underline`}
         >
           {linkLabel} <ArrowRight size={10} strokeWidth={1.5} />
         </Link>
@@ -663,6 +663,11 @@ function AdminDashboard() {
     staleTime: 30_000,
     retry: 1,
   })
+  const musicQuery = useQuery({
+    queryKey: ['admin-music-library'],
+    queryFn: musicApi.catalogue,
+    staleTime: 60_000,
+  })
 
   // Derived health values
   const byokStatus = byokQuery.data ?? {}
@@ -775,6 +780,17 @@ function AdminDashboard() {
           state={(overviewQuery.data?.pending_topics ?? 0) > 0 ? 'ok' : 'warn'}
           linkLabel="Open your queue"
           linkPath="/app/queue"
+        />
+        <HealthCard
+          label="Platform music"
+          value={musicQuery.isLoading ? '—' : String(musicQuery.data?.tracks.length ?? 0)}
+          sub={musicQuery.data?.enabled
+            ? `Enabled · ${musicQuery.data?.tracks.find((track) => track.id === musicQuery.data?.settings.track_id)?.title ?? 'choose a default'}`
+            : 'Disabled globally'}
+          icon={<Music size={14} strokeWidth={1.5} />}
+          state={musicQuery.data?.enabled ? 'ok' : 'warn'}
+          linkLabel="Manage and preview music"
+          linkPath="/app/settings?tab=automation"
         />
       </div>
 

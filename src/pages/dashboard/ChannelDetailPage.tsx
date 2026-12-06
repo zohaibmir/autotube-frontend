@@ -2,13 +2,13 @@ import React, { useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import {
   ChevronLeft, RefreshCw, Loader2, ExternalLink, CheckCircle2,
-  XCircle, AlertCircle, Wand2, Wrench, Video, BarChart2, KeyRound, ShieldCheck,
+  XCircle, AlertCircle, Wand2, Wrench, Video, BarChart2, KeyRound, ShieldCheck, Play, Square,
   ImageIcon, Film, Upload, Search, Sparkles, Type, Languages, Trash2, RotateCcw,
 } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useChannels } from '@hooks/useJobs'
 import {
-  channelOpsApi, analyticsApi, channelsApi, brandingApi, channelProfilesApi, voiceApi,
+  channelOpsApi, analyticsApi, channelsApi, brandingApi, channelProfilesApi, musicApi, voiceApi,
 } from '@api/services'
 import { useToast } from '@components/Toast'
 import { apiErrorMessage } from '@lib/apiError'
@@ -101,6 +101,54 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
   // YouTube category for uploads. Empty means "platform default" — the env var — and the label says so,
   // because a silent fallback is how this channel ended up in News & Politics for 74 videos.
   const [categoryId, setCategoryId] = useState<string>('')
+  const [musicMode, setMusicMode] = useState<'inherit' | 'none' | 'platform' | 'upload'>('inherit')
+  const [musicTrackId, setMusicTrackId] = useState('')
+  const [musicAssetId, setMusicAssetId] = useState('')
+  const [musicVolumeDb, setMusicVolumeDb] = useState<number | ''>('')
+  const [musicPreviewId, setMusicPreviewId] = useState<string | null>(null)
+  const [musicPreviewLoading, setMusicPreviewLoading] = useState<string | null>(null)
+  const musicAudioRef = React.useRef<HTMLAudioElement | null>(null)
+  const { data: musicData } = useQuery({
+    queryKey: ['channel-music-options'],
+    queryFn: musicApi.catalogue,
+  })
+  const { data: musicUploadData } = useQuery({
+    queryKey: ['channel-music-uploads'],
+    queryFn: musicApi.uploads,
+  })
+
+  const previewChannelMusic = async () => {
+    const track = musicData?.tracks.find((item) => item.id === musicTrackId)
+    if (!track) return
+    if (musicPreviewId === track.id) {
+      musicAudioRef.current?.pause()
+      musicAudioRef.current = null
+      setMusicPreviewId(null)
+      return
+    }
+    musicAudioRef.current?.pause()
+    setMusicPreviewLoading(track.id)
+    try {
+      const url = await musicApi.preview(track.preview_url)
+      const audio = new Audio(url)
+      musicAudioRef.current = audio
+      audio.onended = () => {
+        URL.revokeObjectURL(url)
+        setMusicPreviewId(null)
+      }
+      audio.onerror = () => {
+        URL.revokeObjectURL(url)
+        setMusicPreviewId(null)
+        toast.error('Could not play this track')
+      }
+      await audio.play()
+      setMusicPreviewId(track.id)
+    } catch (error: any) {
+      toast.error(error?.message || 'Music preview unavailable')
+    } finally {
+      setMusicPreviewLoading(null)
+    }
+  }
   // Multilingual dubbing. `targetLanguages` is stored as one ordered list whose
   // first entry is the PRIMARY language (resolve_multilingual_config treats
   // languages[0] as primary and dubs every later entry), but it is friendlier to
@@ -144,6 +192,10 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
     const fallbackLang = String(profile.language || 'english').trim().toLowerCase()
     setPrimaryLanguage(storedLangs[0] || fallbackLang || 'english')
     setExtraLanguages(storedLangs.slice(1))
+    setMusicMode((profile.background_music_mode || 'inherit') as typeof musicMode)
+    setMusicTrackId(profile.background_music_track_id || '')
+    setMusicAssetId(profile.background_music_asset_id || '')
+    setMusicVolumeDb(profile.background_music_volume_db ?? '')
     setHydrated(true)
   }
 
@@ -283,6 +335,104 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
               : madeForKids === 'kids'
               ? 'Videos upload declared as made for kids (comments turn off).'
               : 'Videos upload declared as NOT made for kids.'}
+          </p>
+        </div>
+
+        {/* Multi-language dubbing — one extra upload per extra language */}
+        <div className="pt-2 border-t border-[#F5F5F5]">
+          <p className="text-[11px] font-medium text-[#525252] mb-2">Default background music</p>
+          <div className="flex flex-wrap gap-2">
+            <select
+              aria-label="Channel background music mode"
+              value={musicMode}
+              onChange={(event) => {
+                const mode = event.target.value as typeof musicMode
+                setMusicMode(mode)
+                if (mode !== 'platform') setMusicTrackId('')
+                if (mode !== 'upload') setMusicAssetId('')
+              }}
+              className="h-8 px-2 text-[12px] border border-[#E5E5E5] rounded bg-white"
+            >
+              <option value="inherit">Use platform default</option>
+              <option value="none">No music</option>
+              <option value="platform">Platform track</option>
+              <option value="upload">My upload</option>
+            </select>
+            {musicMode === 'platform' && (
+              <>
+                <select
+                  value={musicTrackId}
+                  onChange={(event) => {
+                    musicAudioRef.current?.pause()
+                    setMusicPreviewId(null)
+                    setMusicTrackId(event.target.value)
+                  }}
+                  className="h-8 px-2 text-[12px] border border-[#E5E5E5] rounded bg-white"
+                >
+                  <option value="">Choose platform track</option>
+                  {(musicData?.tracks || []).map((track) => (
+                    <option key={track.id} value={track.id}>{track.title} — {track.mood}</option>
+                  ))}
+                </select>
+                {!!musicTrackId && (
+                  <button
+                    type="button"
+                    onClick={() => void previewChannelMusic()}
+                    className="h-8 px-3 text-[12px] border border-[#E5E5E5] rounded bg-white flex items-center gap-1.5"
+                  >
+                    {musicPreviewLoading === musicTrackId
+                      ? <Loader2 size={12} className="animate-spin" />
+                      : musicPreviewId === musicTrackId
+                        ? <Square size={10} fill="currentColor" />
+                        : <Play size={11} fill="currentColor" />}
+                    {musicPreviewId === musicTrackId ? 'Stop' : 'Preview'}
+                  </button>
+                )}
+              </>
+            )}
+            {musicMode === 'upload' && (
+              <select
+                value={musicAssetId}
+                onChange={(event) => setMusicAssetId(event.target.value)}
+                className="h-8 px-2 text-[12px] border border-[#E5E5E5] rounded bg-white"
+              >
+                <option value="">Choose uploaded track</option>
+                {(musicUploadData?.assets || []).map((asset) => (
+                  <option key={asset.id} value={asset.id}>{asset.title}</option>
+                ))}
+              </select>
+            )}
+          </div>
+          <label className="text-[10px] text-[#737373] block mt-2">
+            Channel music level (optional override)
+            <input
+              type="number" min={-40} max={0}
+              placeholder="Platform default"
+              value={musicVolumeDb}
+              onChange={(event) => setMusicVolumeDb(event.target.value === '' ? '' : Number(event.target.value))}
+              className="ml-2 h-7 w-24 px-2 border border-[#E5E5E5] rounded"
+            />
+            <span className="ml-1">dB</span>
+          </label>
+          <div className="flex gap-2 mt-2">
+            {[['Default', ''], ['Low', -24], ['Balanced', -16], ['High', -10]].map(([label, value]) => (
+              <button
+                key={String(label)}
+                type="button"
+                onClick={() => setMusicVolumeDb(value === '' ? '' : Number(value))}
+                className={[
+                  'h-7 px-2.5 text-[11px] rounded border',
+                  musicVolumeDb === value || (value === '' && musicVolumeDb === '')
+                    ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
+                    : 'bg-white border-[#E5E5E5]',
+                ].join(' ')}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <p className="text-[11px] text-[#A3A3A3] mt-1">
+            A creator can still override this for an individual video. Platform disablement remains the hard gate.
           </p>
         </div>
 
@@ -442,11 +592,17 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
             // languages[0] is the primary; every later entry gets its own upload,
             // which is why a list of length 1 means "no variants".
             target_languages: [primaryLanguage, ...extraLanguages],
+            background_music_mode: musicMode,
+            background_music_track_id: musicMode === 'platform' ? (musicTrackId || null) : null,
+            background_music_asset_id: musicMode === 'upload' ? (musicAssetId || null) : null,
+            background_music_volume_db: musicVolumeDb === '' ? null : musicVolumeDb,
           })}
           disabled={
             save.isPending || isLoading || !!profileError
             || !Number.isInteger(shortsDuration) || shortsDuration < 30 || shortsDuration > 180
             || (shortsMinDuration === '') !== (shortsMaxDuration === '')
+            || (musicMode === 'platform' && !musicTrackId)
+            || (musicMode === 'upload' && !musicAssetId)
             || (shortsMinDuration !== '' && (
               typeof shortsMinDuration !== 'number'
               || typeof shortsMaxDuration !== 'number'
@@ -1830,7 +1986,7 @@ function VideosPanel({ slug }: { slug: string }) {
             ? <>{firstShown}–{lastShown} of {matches.length}</>
             : <span className="text-[#A3A3A3]">No videos</span>}
         </p>
-        <div className="relative">
+        <div className="relative w-full sm:w-auto">
           <Search
             size={12}
             strokeWidth={1.5}
@@ -1842,7 +1998,7 @@ function VideosPanel({ slug }: { slug: string }) {
             onChange={e => { setNeedle(e.target.value); setPage(1) }}
             placeholder="Search titles…"
             aria-label="Search this channel's videos by title"
-            className="h-7 w-52 pl-8 pr-2 text-[12px] border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors"
+            className="h-11 sm:h-7 w-full sm:w-52 pl-8 pr-2 text-[12px] border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors"
           />
         </div>
       </div>
@@ -1856,7 +2012,7 @@ function VideosPanel({ slug }: { slug: string }) {
         <div
           role="region"
           aria-label={`Actions for ${selected.size} selected videos`}
-          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-4 rounded-lg border border-[#E5E5E5] bg-white px-4 py-2.5 shadow-lg"
+          className="fixed bottom-4 inset-x-4 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-auto z-40 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E5E5E5] bg-white px-4 py-2.5 shadow-lg"
         >
           <span className="text-[11px] font-medium text-[#0A0A0A]">{selected.size} selected</span>
           <div className="flex items-center gap-2">
@@ -1932,7 +2088,75 @@ function VideosPanel({ slug }: { slug: string }) {
           )}
         </div>
       ) : (
-        <table className="w-full text-[12px]" data-testid="channel-videos-table">
+        <>
+        <div className="sm:hidden divide-y divide-[#F5F5F5]">
+          {pageVideos.map((v: any) => {
+            const ytId = v.youtube_id ?? v.video_id
+            const title = v.title ?? v.topic ?? '(no title)'
+            return (
+              <article key={`mobile-${ytId ?? v.id}`} className="px-4 py-4">
+                <div className="flex items-start gap-3">
+                  {ytId && (
+                    <input
+                      type="checkbox"
+                      checked={selected.has(ytId)}
+                      onChange={() => toggleOne(ytId)}
+                      aria-label={`Select ${title}`}
+                      className="mt-1 w-4 h-4 rounded border-[#D4D4D4] accent-[#0A0A0A]"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13px] font-medium text-[#0A0A0A] leading-snug line-clamp-2">{title}</p>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-[11px] text-[#737373]">
+                      <span>{v.published_at ? new Date(v.published_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' }) : '—'}</span>
+                      <span>
+                        {v.views != null
+                          ? `${Number(v.views).toLocaleString()} ${Number(v.views) === 1 ? 'view' : 'views'}`
+                          : '— views'}
+                      </span>
+                      <span title={ctrTooltip(v)}>{v.ctr_percent != null ? `${fmtCtr(v.ctr_percent)} CTR` : 'No CTR'}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 mt-3">
+                      <span className={`text-[11px] font-medium ${
+                        v.status === 'published' || v.status === 'public' ? 'text-[#16A34A]'
+                        : v.status === 'error' ? 'text-[#DC2626]'
+                        : v.status === 'private' ? 'text-[#A3A3A3]'
+                        : 'text-[#B45309]'
+                      }`}>
+                        {v.status || 'Unknown'}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        {ytId && (
+                          <a
+                            href={`https://youtube.com/watch?v=${ytId}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-h-11 items-center gap-1 text-[11px] text-[#525252]"
+                            aria-label={`Open ${title} on YouTube`}
+                          >
+                            YouTube <ExternalLink size={11} />
+                          </a>
+                        )}
+                        {ytId && (
+                          <button
+                            type="button"
+                            onClick={() => fixVideo.mutate(ytId)}
+                            disabled={fixVideo.isPending}
+                            aria-label={`Fix SEO for ${title}`}
+                            className="min-h-11 min-w-11 inline-flex items-center justify-center border border-[#E5E5E5] rounded-md"
+                          >
+                            <Wrench size={13} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </article>
+            )
+          })}
+        </div>
+        <table className="hidden sm:table w-full text-[12px]" data-testid="channel-videos-table">
           <thead>
             <tr className="border-b border-[#E5E5E5]">
               <th scope="col" className="w-9 px-4 py-2.5 text-left">
@@ -2036,12 +2260,13 @@ function VideosPanel({ slug }: { slug: string }) {
             })}
           </tbody>
         </table>
+        </>
       )}
 
       {/* Paging, in the shape Primer uses: a range summary on the left, the controls on the right, and
           nothing rendered at all when everything already fits on one page. */}
       {matches.length > VIDEOS_PAGE_SIZE && (
-        <div className="flex items-center justify-between px-5 py-3 border-t border-[#E5E5E5]">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3 border-t border-[#E5E5E5]">
           <span className="text-[11px] text-[#A3A3A3]">
             Page {currentPage} of {pageCount}
           </span>
@@ -2049,14 +2274,14 @@ function VideosPanel({ slug }: { slug: string }) {
             <button
               onClick={() => setPage(currentPage - 1)}
               disabled={currentPage <= 1}
-              className="h-7 px-3 text-[11px] font-medium border border-[#E5E5E5] rounded hover:border-[#0A0A0A] disabled:opacity-40 disabled:hover:border-[#E5E5E5] transition-colors"
+              className="h-11 sm:h-7 px-3 text-[11px] font-medium border border-[#E5E5E5] rounded hover:border-[#0A0A0A] disabled:opacity-40 disabled:hover:border-[#E5E5E5] transition-colors"
             >
               Previous
             </button>
             <button
               onClick={() => setPage(currentPage + 1)}
               disabled={currentPage >= pageCount}
-              className="h-7 px-3 text-[11px] font-medium border border-[#E5E5E5] rounded hover:border-[#0A0A0A] disabled:opacity-40 disabled:hover:border-[#E5E5E5] transition-colors"
+              className="h-11 sm:h-7 px-3 text-[11px] font-medium border border-[#E5E5E5] rounded hover:border-[#0A0A0A] disabled:opacity-40 disabled:hover:border-[#E5E5E5] transition-colors"
             >
               Next
             </button>
@@ -2279,7 +2504,7 @@ export default function ChannelDetailPage() {
                   </>
                 : slug)}
             </h1>
-            <div className="flex items-center gap-3 mt-1">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1">
               <code className="text-[11px] text-[#A3A3A3] bg-[#F5F5F5] px-2 py-0.5 rounded">{slug}</code>
               {channel?.handle && (
                 <span className="text-[12px] text-[#A3A3A3]">{channel.handle}</span>
@@ -2298,11 +2523,11 @@ export default function ChannelDetailPage() {
           </div>
 
           {/* Stats chips + the one action that makes them current */}
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 w-full lg:w-auto">
             <button
               onClick={() => syncAnalytics.mutate()}
               disabled={syncAnalytics.isPending}
-              className="h-9 px-3 text-[12px] font-medium bg-white border border-[#E5E5E5] rounded-md hover:border-[#D4D4D4] transition-colors disabled:opacity-40 flex items-center gap-1.5"
+              className="app-button h-11 sm:h-9 px-3 text-[12px] font-medium bg-white border border-[#E5E5E5] rounded-md hover:border-[#D4D4D4] transition-colors disabled:opacity-40 flex items-center gap-1.5"
               title="Pull the latest views, watch time and retention for this channel"
             >
               <RefreshCw size={12} strokeWidth={1.5} className={syncAnalytics.isPending ? 'animate-spin' : ''} />
@@ -2310,7 +2535,7 @@ export default function ChannelDetailPage() {
             </button>
 
             {channel && (
-              <div className="app-surface flex items-center gap-4 sm:gap-5 px-4 sm:px-5 py-3">
+              <div className="app-surface flex items-center justify-around sm:justify-start gap-4 sm:gap-5 px-4 sm:px-5 py-3 w-full sm:w-auto">
                 {[
                   ['Subscribers', auditChannelInfo?.subscriber_count != null ? Number(auditChannelInfo.subscriber_count).toLocaleString() : '—'],
                   ['Videos', auditChannelInfo?.video_count != null ? Number(auditChannelInfo.video_count).toLocaleString() : '—'],

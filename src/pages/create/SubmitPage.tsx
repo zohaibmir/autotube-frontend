@@ -3,7 +3,7 @@ import { useNavigate, Link } from 'react-router-dom'
 import { CheckCircle2, Loader2, ListOrdered, Plus, Zap, ArrowRight, Clapperboard } from 'lucide-react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useCreateStore } from '@store/create'
-import { queueApi, jobsApi, shortsApi, billingApi } from '@api/services'
+import { queueApi, jobsApi, shortsApi, billingApi, type MusicSelection } from '@api/services'
 import { useToast } from '@components/Toast'
 import ShortsDurationSelect, { useShortsDuration } from '@components/ShortsDurationSelect'
 
@@ -12,7 +12,8 @@ export default function SubmitPage() {
   const toast     = useToast()
   const {
     selectedTopic, scriptContent, seoPackage, channelSlug, contentType,
-    thumbnailData, voiceId, visualSource, visualCustomVideoPath, artStyle, imageProvider, bgMusicPath, reset,
+    thumbnailData, voiceId, visualSource, visualCustomVideoPath, artStyle, imageProvider, bgMusicPath,
+    musicMode, musicTrackId, musicAssetId, musicVolumeDb, reset,
     shortsDurationSeconds, setShortsDurationSeconds,
   } = useCreateStore()
 
@@ -48,6 +49,12 @@ export default function SubmitPage() {
     staleTime: 30_000,
     retry: false,
   })
+  const musicSelection: MusicSelection = musicMode === 'platform' && musicTrackId
+    ? { mode: 'platform', trackId: musicTrackId, ...(musicVolumeDb == null ? {} : { volumeDb: musicVolumeDb }) }
+    : musicMode === 'upload' && musicAssetId
+      ? { mode: 'upload', assetId: musicAssetId, ...(musicVolumeDb == null ? {} : { volumeDb: musicVolumeDb }) }
+      : { mode: musicMode as 'inherit' | 'none', ...(musicVolumeDb == null ? {} : { volumeDb: musicVolumeDb }) }
+
   const quotePayload = {
     topic: (selectedTopic?.topic ?? '') || 'quote',
     channel_slug: channelSlug || undefined,
@@ -55,6 +62,7 @@ export default function SubmitPage() {
     shortsMode,
     visualSource: visualSource !== 'stock' ? visualSource : undefined,
     bgMusicPath: bgMusicPath || undefined,
+    musicSelection,
     voice_id: voiceId || undefined,
     language: undefined as string | undefined,
   }
@@ -115,6 +123,7 @@ export default function SubmitPage() {
           artStyle: visualSource === 'ai_image' ? (artStyle || undefined) : undefined,
           imageProvider: visualSource === 'ai_image' ? (imageProvider || undefined) : undefined,
           bgMusicPath: bgMusicPath || undefined,
+          musicSelection,
         })
         return result
       } else if (mode === 'queue') {
@@ -135,6 +144,12 @@ export default function SubmitPage() {
           shortsCount:   shortsCount || undefined,
           shortsMode:    shortsMode || undefined,
           shorts_duration_seconds: shortDuration.seconds,
+          visualSource: visualSource !== 'stock' ? visualSource : undefined,
+          visualCustomVideoPath: visualSource === 'custom_video' ? (visualCustomVideoPath || undefined) : undefined,
+          artStyle: visualSource === 'ai_image' ? (artStyle || undefined) : undefined,
+          imageProvider: visualSource === 'ai_image' ? (imageProvider || undefined) : undefined,
+          bgMusicPath: bgMusicPath || undefined,
+          musicSelection,
         })
       } else {
         const result = await jobsApi.run({
@@ -155,6 +170,7 @@ export default function SubmitPage() {
           artStyle: visualSource === 'ai_image' ? (artStyle || undefined) : undefined,
           imageProvider: visualSource === 'ai_image' ? (imageProvider || undefined) : undefined,
           bgMusicPath: bgMusicPath || undefined,
+          musicSelection,
         })
         return result
       }

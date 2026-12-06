@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useByokStatus, useByokSave, useByokRemove, useChannels } from '@hooks/useJobs'
 import { useToast } from '@components/Toast'
 import { useAuthStore } from '@store/auth'
-import { byokApi, publicApi, socialApi, schedulerApi, automationApi, voiceApi, notificationsApi, accountApi, billingApi, settingsApi, type ScriptModelChoice, type VoiceEntry, type VoiceGroup, type NotificationPrefs } from '@api/services'
+import { byokApi, publicApi, socialApi, schedulerApi, automationApi, musicApi, voiceApi, notificationsApi, accountApi, billingApi, settingsApi, type ScriptModelChoice, type VoiceEntry, type VoiceGroup, type NotificationPrefs } from '@api/services'
 import apiClient from '@api/client'
 import { apiErrorMessage } from '@lib/apiError'
 import { pingExtension, linkExtension, linkFailureMessage } from '@lib/extension'
@@ -1103,7 +1103,8 @@ function SchedulerTab() {
   const { data: statusData, isLoading: statusLoading, refetch } = useQuery({
     queryKey: ['scheduler-status'],
     queryFn: () => schedulerApi.status(),
-    refetchInterval: 15_000,
+    refetchInterval: (query) => query.state.data?.status?.running ? 15_000 : 60_000,
+    refetchIntervalInBackground: false,
     staleTime: 10_000,
   })
 
@@ -1483,11 +1484,18 @@ function AutomationToggle({ label, description, value, onChange }: {
 
 function AutomationTab() {
   const toast = useToast()
+  const musicAudioRef = useRef<HTMLAudioElement | null>(null)
+  const [musicPreviewId, setMusicPreviewId] = useState<string | null>(null)
+  const [musicPreviewLoading, setMusicPreviewLoading] = useState<string | null>(null)
 
   const { data, isLoading } = useQuery({
     queryKey: ['automation-settings'],
     queryFn: () => automationApi.get(),
     staleTime: 60_000,
+  })
+  const { data: musicData } = useQuery({
+    queryKey: ['music-catalogue-admin'],
+    queryFn: musicApi.catalogue,
   })
 
   const [values, setValues] = useState<Record<string, boolean | string>>({})
@@ -1539,12 +1547,26 @@ function AutomationTab() {
         // The effective default model, resolved server-side the same way (core/models.py): a setting
         // overrides `CLAUDE_MODEL`, so the raw env value would misreport what generations actually use.
         aiModel:                   data.AI_MODEL ?? data.aiModel ?? '',
+        musicEnabled:              musicData?.settings?.enabled ?? true,
+        musicUploadsEnabled:       musicData?.settings?.uploads_enabled ?? true,
+        musicMode:                 musicData?.settings?.mode ?? 'none',
+        musicTrackId:              musicData?.settings?.track_id ?? '',
+        musicVolumeDb:             musicData?.settings?.volume_db ?? -8,
       })
     }
-  }, [data])
+  }, [data, musicData])
 
   const save = useMutation({
-    mutationFn: () => automationApi.save(values),
+    mutationFn: async () => {
+      await musicApi.updateSettings({
+        enabled: !!values.musicEnabled,
+        uploads_enabled: !!values.musicUploadsEnabled,
+        mode: String(values.musicMode || 'none'),
+        track_id: values.musicTrackId || null,
+        volume_db: Number(values.musicVolumeDb ?? -8),
+      })
+      return automationApi.save(values)
+    },
     onSuccess: () => { toast.success('Settings saved'); setDirty(false) },
     onError: () => toast.error('Failed to save settings'),
   })
@@ -1554,10 +1576,41 @@ function AutomationTab() {
     setDirty(true)
   }
 
+  const previewMusic = async (track: { id: string; preview_url: string }) => {
+    if (musicPreviewId === track.id) {
+      musicAudioRef.current?.pause()
+      musicAudioRef.current = null
+      setMusicPreviewId(null)
+      return
+    }
+    musicAudioRef.current?.pause()
+    setMusicPreviewLoading(track.id)
+    try {
+      const url = await musicApi.preview(track.preview_url)
+      const audio = new Audio(url)
+      musicAudioRef.current = audio
+      audio.onended = () => {
+        URL.revokeObjectURL(url)
+        setMusicPreviewId(null)
+      }
+      audio.onerror = () => {
+        URL.revokeObjectURL(url)
+        setMusicPreviewId(null)
+        toast.error('Could not play this music preview')
+      }
+      await audio.play()
+      setMusicPreviewId(track.id)
+    } catch (error: any) {
+      toast.error(error?.message || 'Music preview unavailable')
+    } finally {
+      setMusicPreviewLoading(null)
+    }
+  }
+
   const TOGGLES = [
     { key: 'autoChapters',    label: 'Auto-add chapters',    description: 'Automatically add timestamp chapters to every uploaded video' },
     { key: 'pinComment',      label: 'Pin first comment',    description: 'Auto-publish and pin a comment on upload (e.g. "Watch part 2 →")' },
-    { key: 'autoEndScreens',  label: 'Auto end screens',     description: 'Add end screen template to every video after upload' },
+    { key: 'autoEndScreens',    label: 'Branded end screen',   description: 'Burn the branded end-screen template into every rendered video before upload' },
     { key: 'redditEnabled',   label: 'Post to Reddit',       description: 'Share YouTube link to configured subreddits after upload' },
     { key: 'autoDeleteLocalAfterUpload', label: 'Delete local files after upload', description: 'Remove rendered video + audio from disk after a successful YouTube upload' },
   ]
@@ -1638,6 +1691,103 @@ function AutomationTab() {
             <p className="text-[11px] text-[#A3A3A3] mt-1">Comma-separated, without r/ prefix.</p>
           </div>
         )}
+      </div>
+
+      {/* Where finished videos are stored. Saved to the database, not .env, so it survives a restart. */}
+      <div className="border border-[#E5E5E5] rounded-md bg-white overflow-hidden mb-5">
+        <div className="px-5 py-2.5 border-b border-[#E5E5E5] bg-[#FAFAFA]">
+          <p className="text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest">Background Music</p>
+        </div>
+        <div className="px-5 py-3.5 space-y-3">
+          <AutomationToggle
+            label="Enable background music"
+            description="Platform hard gate. Turning this off removes music from every new or queued render."
+            value={!!values.musicEnabled}
+            onChange={(value) => set('musicEnabled', value)}
+          />
+          <AutomationToggle
+            label="Allow creator uploads"
+            description="Creators may upload music after confirming they own or have permission to use it."
+            value={!!values.musicUploadsEnabled}
+            onChange={(value) => set('musicUploadsEnabled', value)}
+          />
+          <div>
+            <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Global default</label>
+            <div className="flex gap-2">
+              <select
+                value={(values.musicMode as string) ?? 'none'}
+                onChange={(event) => set('musicMode', event.target.value)}
+                disabled={!values.musicEnabled}
+                className="h-8 px-3 text-[12px] bg-white border border-[#E5E5E5] rounded"
+              >
+                <option value="none">No music</option>
+                <option value="platform">Platform track</option>
+              </select>
+              <select
+                value={(values.musicTrackId as string) ?? ''}
+                onChange={(event) => set('musicTrackId', event.target.value)}
+                disabled={!values.musicEnabled || values.musicMode !== 'platform'}
+                className="h-8 px-3 text-[12px] bg-white border border-[#E5E5E5] rounded min-w-48"
+              >
+                <option value="">Choose track</option>
+                {(musicData?.tracks || []).map((track) => (
+                  <option key={track.id} value={track.id}>{track.title} — {track.mood}</option>
+                ))}
+              </select>
+              {!!values.musicTrackId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const track = musicData?.tracks.find((item) => item.id === values.musicTrackId)
+                    if (track) void previewMusic(track)
+                  }}
+                  className="h-8 px-3 text-[12px] border border-[#E5E5E5] rounded bg-white flex items-center gap-1.5"
+                >
+                  {musicPreviewLoading === values.musicTrackId
+                    ? <Loader2 size={12} className="animate-spin" />
+                    : musicPreviewId === values.musicTrackId
+                      ? <Square size={11} fill="currentColor" />
+                      : <Play size={12} fill="currentColor" />}
+                  {musicPreviewId === values.musicTrackId ? 'Stop' : 'Preview'}
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] text-[#A3A3A3] mt-1">
+              Preview is a 90-second licensed master. Required attribution is applied automatically at publish time.
+            </p>
+          </div>
+          <div>
+            <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">
+              Music level ({values.musicVolumeDb ?? -8} dB)
+            </label>
+            <input
+              type="range" min={-40} max={-2} step={1}
+              value={Number(values.musicVolumeDb ?? -8)}
+              onChange={(event) => set('musicVolumeDb', event.target.value)}
+              className="w-full max-w-sm"
+            />
+            <div className="flex gap-2 mt-2">
+              {[['Low', -24], ['Balanced', -16], ['High', -10]].map(([label, db]) => (
+                <button
+                  key={String(label)}
+                  type="button"
+                  onClick={() => set('musicVolumeDb', String(db))}
+                  className={[
+                    'h-7 px-2.5 text-[11px] rounded border',
+                    Number(values.musicVolumeDb) === db
+                      ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
+                      : 'bg-white border-[#E5E5E5]',
+                  ].join(' ')}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="text-[11px] text-[#A3A3A3] mt-1">
+              Balanced is recommended for speech. Channel and per-video choices can override it.
+            </p>
+          </div>
+        </div>
       </div>
 
       {/* Where finished videos are stored. Saved to the database, not .env, so it survives a restart. */}
@@ -1797,6 +1947,8 @@ function NotificationsTab() {
   const [local, setLocal] = useState<NotificationPrefs>({
     notify_on_complete: true,
     notify_on_error: true,
+    in_app_on_complete: true,
+    in_app_on_error: true,
     email_override: null,
   })
   const [emailInput, setEmailInput] = useState('')
@@ -1819,7 +1971,7 @@ function NotificationsTab() {
     onError: () => toast.error('Failed to save preferences'),
   })
 
-  const handleToggle = (key: 'notify_on_complete' | 'notify_on_error') => {
+  const handleToggle = (key: keyof Pick<NotificationPrefs, 'notify_on_complete' | 'notify_on_error' | 'in_app_on_complete' | 'in_app_on_error'>) => {
     const updated = { ...local, [key]: !local[key] }
     setLocal(updated)
     saveMutation.mutate({ ...updated, email_override: emailInput.trim() || null })
@@ -1851,7 +2003,9 @@ function NotificationsTab() {
     <div className="max-w-xl space-y-6">
       <div>
         <h2 className="text-[15px] font-semibold text-[#0A0A0A] mb-1">Notifications</h2>
-        <p className="text-[12px] text-[#525252]">Email alerts when pipeline jobs finish or fail.</p>
+        <p className="text-[12px] text-[#525252]">
+          Choose where each job outcome reaches you. Critical account and security notices always remain available in the app.
+        </p>
       </div>
 
       {/* SMTP warning */}
@@ -1870,31 +2024,41 @@ function NotificationsTab() {
         </div>
       )}
 
-      {/* Toggle rows */}
-      <div className="bg-white border border-[#E5E5E5] rounded-md divide-y divide-[#F5F5F5]">
+      {/* Channel matrix */}
+      <div className="overflow-hidden rounded-md border border-[#E5E5E5] bg-white">
+        <div className="grid grid-cols-[1fr_88px_88px] items-center border-b border-[#E5E5E5] bg-[#FAFAF9] px-5 py-3">
+          <span className="text-[11px] font-semibold uppercase tracking-widest text-[#737373]">Event</span>
+          <span className="text-center text-[11px] font-semibold text-[#525252]">In-app</span>
+          <span className="text-center text-[11px] font-semibold text-[#525252]">Email</span>
+        </div>
         {[
-          { key: 'notify_on_complete' as const, label: 'Job completed', desc: 'Email when a video is published to YouTube' },
-          { key: 'notify_on_error'    as const, label: 'Job failed',    desc: 'Email when a pipeline run encounters an error' },
-        ].map(({ key, label, desc }) => (
-          <div key={key} className="flex items-center justify-between px-5 py-4">
-            <div>
-              <p className="text-[13px] font-medium text-[#0A0A0A]">{label}</p>
-              <p className="text-[11px] text-[#A3A3A3] mt-0.5">{desc}</p>
+          { label: 'Job completed', desc: 'A video is ready or published', inApp: 'in_app_on_complete' as const, email: 'notify_on_complete' as const },
+          { label: 'Job failed', desc: 'A run or upload needs attention', inApp: 'in_app_on_error' as const, email: 'notify_on_error' as const },
+        ].map((row) => (
+          <div key={row.label} className="grid grid-cols-[1fr_88px_88px] items-center border-b border-[#F5F5F5] px-5 py-4 last:border-0">
+            <div className="pr-3">
+              <p className="text-[13px] font-medium text-[#0A0A0A]">{row.label}</p>
+              <p className="mt-0.5 text-[11px] text-[#A3A3A3]">{row.desc}</p>
             </div>
-            <button
-              role="switch"
-              aria-checked={local[key]}
-              onClick={() => handleToggle(key)}
-              className={[
-                'relative inline-flex h-5 w-9 items-center rounded-full transition-colors flex-shrink-0',
-                local[key] ? 'bg-[#0A0A0A]' : 'bg-[#E5E5E5]',
-              ].join(' ')}
-            >
-              <span className={[
-                'inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform',
-                local[key] ? 'translate-x-4' : 'translate-x-1',
-              ].join(' ')} />
-            </button>
+            {[row.inApp, row.email].map((key) => (
+              <div key={key} className="flex justify-center">
+                <button
+                  role="switch"
+                  aria-label={`${row.label} ${key.startsWith('in_app') ? 'in-app' : 'email'} notification`}
+                  aria-checked={local[key]}
+                  onClick={() => handleToggle(key)}
+                  className={[
+                    'relative inline-flex h-5 w-9 items-center rounded-full transition-colors flex-shrink-0',
+                    local[key] ? 'bg-[#0A0A0A]' : 'bg-[#E5E5E5]',
+                  ].join(' ')}
+                >
+                  <span className={[
+                    'inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform',
+                    local[key] ? 'translate-x-4' : 'translate-x-1',
+                  ].join(' ')} />
+                </button>
+              </div>
+            ))}
           </div>
         ))}
       </div>
@@ -2699,7 +2863,10 @@ export default function Settings() {
   // everyone's configuration (and that cannot even read back their own values).
   const visibleTabs = TABS.filter((t) => isAdmin || !PLATFORM_TABS.includes(t.id))
 
-  const [activeTab, setActiveTab] = useState<Tab>('api-keys')
+  const [activeTab, setActiveTab] = useState<Tab>(() => {
+    const requested = new URLSearchParams(window.location.search).get('tab')
+    return TABS.some((tab) => tab.id === requested) ? requested as Tab : 'api-keys'
+  })
 
   // If the role changes under us (logout of an admin, impersonation) and the open tab is now hidden,
   // fall back instead of leaving the panel mounted with no tab selected.

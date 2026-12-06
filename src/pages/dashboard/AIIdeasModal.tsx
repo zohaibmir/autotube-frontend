@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   Loader2, Sparkles, X, Clapperboard, Film, Check, RefreshCw, AlertCircle, Plus,
 } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { aiApi, queueApi, channelProfilesApi } from '@api/services'
 import { useToast } from '@components/Toast'
+import { useDialog } from '@hooks/useDialog'
 import { apiErrorMessage } from '@lib/apiError'
 
 interface Idea {
@@ -41,16 +42,7 @@ export default function AIIdeasModal({
   const [adding, setAdding] = useState(false)
   const qc = useQueryClient()
   const toast = useToast()
-  const closeRef = useRef<HTMLButtonElement>(null)
-
-  useEffect(() => {
-    closeRef.current?.focus()
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  const dialogRef = useDialog(onClose)
 
   const { data: profileData } = useQuery({
     queryKey: ['channel-profile', channelSlug],
@@ -161,7 +153,7 @@ export default function AIIdeasModal({
 
 return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true" aria-label="AI topic ideas">
-      <div className="bg-white rounded-xl border border-[#E5E5E5] w-full max-w-2xl max-h-[88vh] flex flex-col shadow-xl">
+      <div ref={dialogRef} tabIndex={-1} className="bg-white rounded-xl border border-[#E5E5E5] w-full max-w-2xl max-h-[88vh] flex flex-col shadow-xl">
         {/* Header */}
         <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b border-[#E5E5E5]">
           <div>
@@ -174,7 +166,7 @@ return (
                 : 'Niche, audience & language are pulled from the channel profile.'}
             </p>
           </div>
-          <button ref={closeRef} aria-label="Close AI topic ideas" onClick={onClose} className="text-[#737373] hover:text-[#0A0A0A] transition-colors">
+          <button aria-label="Close AI topic ideas" onClick={onClose} className="text-[#737373] hover:text-[#0A0A0A] transition-colors">
             <X size={16} strokeWidth={1.5} />
           </button>
         </div>

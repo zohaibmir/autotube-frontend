@@ -111,6 +111,13 @@ test.describe('Mobile authenticated navigation', () => {
         dimensions.scrollWidth,
         `${route} overflowed by ${dimensions.scrollWidth - dimensions.clientWidth}px`,
       ).toBeLessThanOrEqual(dimensions.clientWidth + 1)
+      const recentJobTableOverflow = await page.evaluate(() => {
+        const table = document.querySelector('[data-testid="dashboard-recent-jobs-table"]')
+        if (!table || window.innerWidth >= 640) return false
+        const rect = table.getBoundingClientRect()
+        return rect.width > 0 && rect.right > document.documentElement.clientWidth + 1
+      })
+      expect(recentJobTableOverflow, `${route} exposed a desktop table on mobile`).toBe(false)
     }
   })
 })

@@ -18,6 +18,7 @@ import { useChannels } from '@hooks/useJobs'
 import { calendarApi, queueApi, schedulerApi } from '@api/services'
 import { useQueryClient } from '@tanstack/react-query'
 import { useToast } from '@components/Toast'
+import { useDialog } from '@hooks/useDialog'
 import { apiErrorMessage } from '@lib/apiError'
 import AIIdeasModal from './AIIdeasModal'
 import HistoryPanel from './HistoryPanel'
@@ -375,18 +376,9 @@ function BulkAddModal({
   const [channelSlug, setChannelSlug] = useState(defaultChannelSlug ?? '')
   const [contentType, setContentType] = useState<'video' | 'shorts'>('video')
   const [busy, setBusy] = useState(false)
-  const closeRef = useRef<HTMLButtonElement>(null)
+  const dialogRef = useDialog(onClose)
 
   const topics = text.split('\n').map(t => t.trim()).filter(Boolean)
-
-  useEffect(() => {
-    closeRef.current?.focus()
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
 
   const handle = async () => {
     if (!topics.length) return
@@ -408,10 +400,10 @@ function BulkAddModal({
       aria-modal="true"
       aria-label="Bulk add topics"
     >
-      <div className="bg-white rounded-xl border border-[#E5E5E5] w-full max-w-md p-6 shadow-xl">
+      <div ref={dialogRef} tabIndex={-1} className="bg-white rounded-xl border border-[#E5E5E5] w-full max-w-md p-6 shadow-xl">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-[15px] font-semibold text-[#0A0A0A]">Bulk Add Topics</h3>
-          <button ref={closeRef} aria-label="Close bulk add topics" onClick={onClose} className="text-[#737373] hover:text-[#0A0A0A] transition-colors">
+          <button aria-label="Close bulk add topics" onClick={onClose} className="text-[#737373] hover:text-[#0A0A0A] transition-colors">
             <X size={16} strokeWidth={1.5} />
           </button>
         </div>
@@ -541,6 +533,11 @@ export default function QueuePage() {
   const [selectionMode, setSelectionMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
   const [removingBulk, setRemovingBulk] = useState(false)
+  const bulkButtonRef = useRef<HTMLButtonElement>(null)
+  const closeBulkModal = () => {
+    setShowBulkModal(false)
+    window.setTimeout(() => bulkButtonRef.current?.focus(), 0)
+  }
   const emptyStateOpen = !isLoading && items.length === 0 && !showAddForm && view === 'queue'
   const [flashing, setFlashing] = useState<Set<number>>(new Set())
   const prevCountRef = useRef(0)
@@ -799,6 +796,7 @@ export default function QueuePage() {
               </select>
             )}
             <button
+              ref={bulkButtonRef}
               onClick={() => setShowBulkModal(true)}
               className="flex items-center gap-1.5 h-8 px-3 text-[12px] font-medium border border-[#E5E5E5] text-[#525252] rounded hover:bg-[#F5F5F5] transition-colors"
             >
@@ -851,7 +849,7 @@ export default function QueuePage() {
           <BulkAddModal
             onAdd={handleBulkAdd}
             channels={channels}
-            onClose={() => setShowBulkModal(false)}
+            onClose={closeBulkModal}
             defaultChannelSlug={filterSlug || undefined}
           />
         )}
@@ -928,6 +926,7 @@ export default function QueuePage() {
               {selectionMode ? 'Cancel' : 'Select'}
             </button>
             <button
+              ref={bulkButtonRef}
               onClick={() => setShowBulkModal(true)}
               className="flex items-center gap-1.5 h-8 px-3 text-[12px] font-medium border border-[#E5E5E5] text-[#525252] rounded hover:bg-[#F5F5F5] transition-colors"
             >
@@ -1121,7 +1120,7 @@ export default function QueuePage() {
         <BulkAddModal
           onAdd={handleBulkAdd}
           channels={channels}
-          onClose={() => setShowBulkModal(false)}
+          onClose={closeBulkModal}
           defaultChannelSlug={filterSlug || undefined}
         />
       )}

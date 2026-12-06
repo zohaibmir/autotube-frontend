@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, Lightbulb, ListOrdered, Briefcase, Tv, Settings, CreditCard,
@@ -10,6 +10,7 @@ import { useAuthStore } from '@store/auth'
 import { useQuery } from '@tanstack/react-query'
 import { useQueue } from '@hooks/useJobs'
 import { billingApi } from '@api/services'
+import NotificationBell from '@components/NotificationBell'
 
 interface DashboardLayoutProps {
   children: React.ReactNode
@@ -78,6 +79,7 @@ const BOTTOM_NAV = [
 export default function DashboardLayout({ children }: DashboardLayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const mobileMenuButtonRef = useRef<HTMLButtonElement>(null)
   const [bannerDismissed, setBannerDismissed] = useState(false)
   // W8: structured 402s (insufficient credits) dispatched by api/client.ts land
   // here as an upgrade banner, regardless of which page fired the render.
@@ -97,7 +99,10 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
   useEffect(() => {
     if (!mobileMenuOpen) return
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMobileMenuOpen(false)
+      if (event.key === 'Escape') {
+        setMobileMenuOpen(false)
+        window.setTimeout(() => mobileMenuButtonRef.current?.focus(), 0)
+      }
     }
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
@@ -360,12 +365,18 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
 
       {/* ── Main content ─────────────────────────────────────────────────── */}
       <main id="main-content" className="flex-1 overflow-auto min-w-0" tabIndex={-1}>
-        <div className="md:hidden h-[54px] flex items-center gap-3 border-b border-[#E7E7E4] bg-white px-4">
-          <button type="button" aria-label="Open navigation" aria-controls="dashboard-navigation" aria-expanded={mobileMenuOpen}
-            className="w-[36px] h-[36px] flex items-center justify-center rounded-md border border-[#E5E5E5]" onClick={() => { setSidebarOpen(true); setMobileMenuOpen(true) }}>
-            <Menu size={18} />
-          </button>
-          <Logo size={22} wordmarkSize={13} />
+        <div className="sticky top-0 z-30 h-[56px] md:h-[60px] flex items-center border-b border-[#E7E7E4] bg-white/95 px-4 md:px-6 backdrop-blur">
+          <div className="flex min-w-0 items-center gap-3">
+            <button type="button" aria-label="Open navigation" aria-controls="dashboard-navigation" aria-expanded={mobileMenuOpen}
+              ref={mobileMenuButtonRef}
+              className="md:hidden w-[40px] h-[40px] flex items-center justify-center rounded-md border border-[#E5E5E5]" onClick={() => { setSidebarOpen(true); setMobileMenuOpen(true) }}>
+              <Menu size={18} />
+            </button>
+            <div className="md:hidden"><Logo size={22} wordmarkSize={13} /></div>
+          </div>
+          <div className="ml-auto flex items-center gap-2">
+            <NotificationBell />
+          </div>
         </div>
         {/* W8: insufficient-credits banner — fired by the global 402 interceptor
             whenever a render is blocked by the credit gate on ANY page */}

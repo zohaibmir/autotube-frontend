@@ -88,8 +88,29 @@ export default function BlogListPage() {
               key={post.slug}
               to={`/blog/${post.slug}`}
               className="group flex flex-col rounded-[14px] border border-gray-200 bg-white hover:border-navy-600 transition-colors"
-              style={{ padding: 22 }}
+              style={{ overflow: 'hidden' }}
             >
+              {post.video && (
+                <div className="relative overflow-hidden bg-gray-100" style={{ aspectRatio: '16 / 9' }}>
+                  <img
+                    src={post.video.poster}
+                    alt=""
+                    loading="lazy"
+                    width={1920}
+                    height={1080}
+                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                  />
+                  <span
+                    className="absolute inset-0 flex items-center justify-center"
+                    aria-hidden="true"
+                  >
+                    <span className="flex items-center justify-center rounded-full bg-white/95 text-navy-600 shadow-sm" style={{ width: 44, height: 44 }}>
+                      <span style={{ width: 0, height: 0, borderTop: '7px solid transparent', borderBottom: '7px solid transparent', borderLeft: '11px solid currentColor', marginLeft: 3 }} />
+                    </span>
+                  </span>
+                </div>
+              )}
+              <div className="flex flex-1 flex-col" style={{ padding: 22 }}>
               <p
                 className="font-semibold uppercase text-sky-700"
                 style={{ fontSize: 10.5, letterSpacing: '0.09em', marginBottom: 10 }}
@@ -117,6 +138,7 @@ export default function BlogListPage() {
                   size={14}
                   className="text-gray-500 group-hover:text-navy-600 group-hover:translate-x-0.5 transition-all"
                 />
+              </div>
               </div>
             </Link>
           ))}

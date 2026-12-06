@@ -10,13 +10,13 @@ import { publisherSchema, websiteSchema } from '@lib/structuredData'
 
 const steps = [
   { num: '01', title: 'Enter a topic', description: 'Type any topic or keyword. The AI researches, outlines, and writes a full script for your channel.' },
-  { num: '02', title: 'Pipeline runs', description: 'Script, voiceover, background music, visuals, and thumbnail are generated automatically - no editing needed.' },
+  { num: '02', title: 'Choose and produce', description: 'Script, voiceover, visuals and thumbnails are produced with your selected or channel-default background music.' },
   { num: '03', title: 'Review & publish', description: 'Preview the finished video, make any tweaks, then publish to YouTube with one click.' },
 ]
 
 const features = [
   { icon: Sparkles, title: 'AI Script Generation', description: 'Engaging scripts tuned to your niche, tone, and audience - generated in seconds.' },
-  { icon: Mic, title: 'Automatic Media Pipeline', description: 'Voiceover, music, visuals, and thumbnail created without touching a timeline.' },
+  { icon: Mic, title: 'Narration-First Music Workflow', description: 'Preview 10 licensed platform tracks, set a channel default and choose Low, Balanced or High music for each video.' },
   { icon: Share2, title: 'Multi-Channel Publishing', description: 'Manage unlimited channels, publish to YouTube, and auto-post vertical cuts to Instagram, TikTok, Facebook, Telegram and Reddit.' },
   { icon: LineChart, title: 'AI Growth Coach', description: 'Not just charts - AI reviews your real retention, traffic sources, and publish timing and tells you exactly what to fix next.' },
   { icon: CalendarClock, title: 'Queue Management', description: 'Batch-schedule weeks of content in advance. The scheduler handles the rest.' },
@@ -114,16 +114,17 @@ export default function HomePage() {
 
               <p className="text-gray-500" style={{ fontSize: 19, lineHeight: 1.65, marginTop: 20, maxWidth: 500 }}>
                 Give Vidora a topic. It writes the script, records the voiceover, sources the
-                visuals, mixes the music and publishes — across every channel you run.
+                visuals and applies your selected background music — with channel defaults and
+                per-video control across every channel you run.
               </p>
 
               <div className="flex flex-col sm:flex-row" style={{ gap: 12, marginTop: 32 }}>
                 <Link to="/signup" className="btn-primary btn-lg">
                   Start free <ArrowRight size={17} />
                 </Link>
-                <Link to="/how-it-works" className="btn-secondary btn-lg">
-                  See how it works
-                </Link>
+                <a href="#product-tour" className="btn-secondary btn-lg">
+                  Watch the 20-sec tour
+                </a>
               </div>
 
               <p className="text-gray-500" style={{ fontSize: 13, marginTop: 18 }}>
@@ -135,6 +136,45 @@ export default function HomePage() {
 
             <PipelinePreview />
           </div>
+        </div>
+      </section>
+
+      {/* ── Product film ───────────────────────────────────────────────── */}
+      <section id="product-tour" className="scroll-mt-24 border-b border-gray-100 bg-[#FAFBFC]">
+        <div className="site-container" style={{ paddingTop: 72, paddingBottom: 80 }}>
+          <div className="mx-auto text-center" style={{ maxWidth: 760, marginBottom: 30 }}>
+            <p className="font-semibold uppercase text-sky-700" style={{ fontSize: 11, letterSpacing: '0.1em', marginBottom: 12 }}>
+              Vidora in action
+            </p>
+            <h2 className="font-bold text-navy-600" style={{ fontSize: 'clamp(1.75rem, 3vw, 2.25rem)', lineHeight: 1.2, letterSpacing: '-0.02em' }}>
+              One workspace for the complete publishing loop.
+            </h2>
+            <p className="text-gray-500" style={{ fontSize: 17, lineHeight: 1.65, marginTop: 12 }}>
+              See how Vidora moves from an idea through production, review, publishing, distribution, and improvement.
+            </p>
+          </div>
+          <div className="mx-auto overflow-hidden rounded-[18px] border border-gray-200 bg-navy-600 shadow-sm" style={{ maxWidth: 1100 }}>
+            <video
+              controls
+              preload="none"
+              playsInline
+              width={1920}
+              height={1080}
+              poster="/videos/vidora-platform-overview.jpg"
+              aria-label="Twenty-second Vidora platform overview"
+              className="block h-auto w-full"
+            >
+              <source src="/videos/vidora-platform-overview.mp4" type="video/mp4" />
+              Your browser does not support embedded video.{' '}
+              <a href="/videos/vidora-platform-overview.mp4">Download the Vidora overview.</a>
+            </video>
+          </div>
+          <details className="mx-auto text-gray-500" style={{ maxWidth: 1100, marginTop: 12, fontSize: 12.5 }}>
+            <summary className="cursor-pointer hover:text-navy-600">Video credits</summary>
+            <p style={{ lineHeight: 1.6, marginTop: 6 }}>
+              Music: Sascha Ende, ende.app (CC BY 4.0). Product screens use illustrative demo data.
+            </p>
+          </details>
         </div>
       </section>
 

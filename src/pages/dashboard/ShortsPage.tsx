@@ -16,6 +16,7 @@ import {
   type ShortsLibraryItem,
 } from '@api/services'
 import { useToast } from '@components/Toast'
+import { useDialog } from '@hooks/useDialog'
 import ShortsDurationSelect, { useShortsDuration } from '@components/ShortsDurationSelect'
 import { apiErrorMessage } from '@lib/apiError'
 import { composeThumbnail, DEFAULT_OVERLAY_STYLE } from '@lib/thumbnailOverlay'
@@ -83,6 +84,7 @@ function DistributeModal({
   const [platforms, setPlatforms] = useState<string[]>(['youtube'])
   const [title, setTitle]         = useState('')
   const [busy, setBusy]           = useState(false)
+  const dialogRef = useDialog(onClose)
 
   const toggle = (p: string) =>
     setPlatforms(ps => ps.includes(p) ? ps.filter(x => x !== p) : [...ps, p])
@@ -113,7 +115,7 @@ function DistributeModal({
       aria-modal="true"
       aria-label="Distribute clips"
     >
-      <div className="bg-white rounded-xl border border-[#E5E5E5] w-full max-w-sm p-6 shadow-xl">
+      <div ref={dialogRef} tabIndex={-1} className="bg-white rounded-xl border border-[#E5E5E5] w-full max-w-sm p-6 shadow-xl">
         <h3 className="text-[15px] font-semibold text-[#0A0A0A] mb-1">Distribute Clips</h3>
         <p className="text-[12px] text-[#A3A3A3] mb-4">{item.clips.length} clip(s) · Job {item.job_id}</p>
 
@@ -861,6 +863,7 @@ export default function ShortsPage() {
     queryKey: ['shorts-library'],
     queryFn: () => shortsApi.list(),
     refetchInterval: 30000,
+    refetchIntervalInBackground: false,
   })
 
   const library = libraryData?.shorts ?? []

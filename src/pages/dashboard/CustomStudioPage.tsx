@@ -63,6 +63,7 @@ function StatusPanel() {
       const d = query.state.data as PipelineStatus | undefined
       return d?.status === 'running' ? 3000 : false
     },
+    refetchIntervalInBackground: false,
   })
 
   if (!data || data.status === 'idle') return null

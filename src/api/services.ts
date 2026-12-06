@@ -186,6 +186,12 @@ export const jobsApi = {
     )
     return response.data.job
   },
+  cover: async (jobId: string): Promise<string | null> => {
+    const response = await apiClient.get<{ ok: boolean; thumbnail_data_url: string | null }>(
+      `/api/pipeline/jobs/${encodeURIComponent(jobId)}/cover`,
+    )
+    return response.data.thumbnail_data_url
+  },
 
   // GET /api/pipeline/status (single active job state)
   getStatus: async () => {
@@ -825,6 +831,7 @@ export const shortsApi = {
     artStyle?: string
     imageProvider?: string
     bgMusicPath?: string
+    musicSelection?: MusicSelection
     privacy_status?: 'private' | 'unlisted' | 'public'
     publish_approved?: boolean
     thumbnail_text?: string
@@ -1293,6 +1300,72 @@ export const automationApi = {
   },
 }
 
+export type MusicSelection =
+  | { mode: 'inherit'; volumeDb?: number }
+  | { mode: 'none'; volumeDb?: number }
+  | { mode: 'platform'; trackId: string; volumeDb?: number }
+  | { mode: 'upload'; assetId: string; volumeDb?: number }
+
+export interface PlatformMusicTrack {
+  id: string
+  title: string
+  artist: string
+  mood: string
+  duration_seconds: number
+  license: string
+  license_url?: string
+  attribution_text?: string | null
+  preview_url: string
+}
+
+export interface UserMusicAsset {
+  id: string
+  title: string
+  original_filename: string
+  duration_seconds: number
+  preview_url: string
+}
+
+export const musicApi = {
+  catalogue: async () => {
+    const response = await apiClient.get('/api/music/platform')
+    return response.data as {
+      ok: boolean
+      enabled: boolean
+      uploads_enabled: boolean
+      settings: Record<string, any>
+      tracks: PlatformMusicTrack[]
+    }
+  },
+  uploads: async () => {
+    const response = await apiClient.get('/api/music/uploads')
+    return response.data as { ok: boolean; assets: UserMusicAsset[] }
+  },
+  upload: async (file: File, rightsConfirmed: boolean, title?: string) => {
+    const form = new FormData()
+    form.append('file', file)
+    form.append('rights_confirmed', String(rightsConfirmed))
+    if (title) form.append('title', title)
+    const response = await apiClient.post('/api/music/uploads', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+    return response.data as { ok: boolean; asset: UserMusicAsset }
+  },
+  settings: async () => {
+    const response = await apiClient.get('/api/music/settings')
+    return response.data as { ok: boolean; settings: Record<string, any> }
+  },
+  updateSettings: async (settings: Record<string, unknown>) => {
+    const response = await apiClient.put('/api/music/settings', settings)
+    return response.data as { ok: boolean; settings: Record<string, any> }
+  },
+  preview: async (url: string) => {
+    const response = await _authFetch(url.startsWith('/') ? `${_apiBase()}${url}` : url, {})
+    if (!response.ok) throw new Error('Music preview unavailable')
+    return URL.createObjectURL(await response.blob())
+  },
+}
+
 export const aiApi = {
   trending: async (params: {
     channel_slug?: string
@@ -1340,10 +1413,55 @@ export const aiApi = {
 export type NotificationPrefs = {
   notify_on_complete: boolean
   notify_on_error: boolean
+  in_app_on_complete: boolean
+  in_app_on_error: boolean
   email_override: string | null
 }
 
+export type InboxNotification = {
+  notification_id: string
+  type: string
+  severity: 'info' | 'success' | 'warning' | 'error'
+  title: string
+  message: string | null
+  action_url: string | null
+  source_type: string | null
+  source_id: string | null
+  read_at: string | null
+  dismissed_at: string | null
+  created_at: string
+}
+
 export const notificationsApi = {
+  inbox: async (params?: { unread_only?: boolean; cursor?: string | null }) => {
+    const response = await apiClient.get<{
+      ok: boolean
+      items: InboxNotification[]
+      unread_count: number
+      next_cursor: string | null
+    }>('/api/notifications', { params: { limit: 10, ...params } })
+    return response.data
+  },
+  unreadCount: async (): Promise<number> => {
+    const response = await apiClient.get('/api/notifications/unread-count')
+    return Number(response.data?.unread_count ?? 0)
+  },
+  markRead: async (id: string) => {
+    const response = await apiClient.patch(`/api/notifications/${encodeURIComponent(id)}/read`)
+    return response.data
+  },
+  markAllRead: async (before?: string) => {
+    const response = await apiClient.post('/api/notifications/read-all', { before })
+    return response.data
+  },
+  dismiss: async (id: string) => {
+    const response = await apiClient.patch(`/api/notifications/${encodeURIComponent(id)}/dismiss`)
+    return response.data
+  },
+  dismissAll: async (before?: string) => {
+    const response = await apiClient.post('/api/notifications/dismiss-all', { before })
+    return response.data
+  },
   // GET /api/user/notifications
   getPrefs: async (): Promise<{ prefs: NotificationPrefs; smtp_configured: boolean }> => {
     const response = await apiClient.get('/api/user/notifications')
@@ -1422,6 +1540,10 @@ export const channelProfilesApi = {
     multilingual_enabled?: boolean
     multilingual_strategy?: string
     target_languages?: string[]
+    background_music_mode?: 'inherit' | 'none' | 'platform' | 'upload'
+    background_music_track_id?: string | null
+    background_music_asset_id?: string | null
+    background_music_volume_db?: number | null
   }) => {
     const response = await apiClient.post(`/api/channel-profiles/${encodeURIComponent(slug)}`, fields)
     return response.data as { ok: boolean; profile: Record<string, any> }
