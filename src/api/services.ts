@@ -849,6 +849,14 @@ export const shortsApi = {
     return r.data
   },
 
+  retryUpload: async (
+    jobId: string,
+    payload: { channel_slug?: string; privacy_status?: 'private' | 'unlisted' | 'public' },
+  ): Promise<{ ok: boolean; youtube_id: string; youtube_url: string; already_uploaded?: boolean }> => {
+    const r = await apiClient.post(`/api/shorts/jobs/${encodeURIComponent(jobId)}/upload`, payload)
+    return r.data
+  },
+
   // POST /api/shorts/pipeline-run { topic, aspect_ratio?, platforms? }
   pipelineRun: async (payload: {
     topic: string
@@ -2250,7 +2258,7 @@ export const characterApi = {
 // ── Thumbnail API ─────────────────────────────────────────────────────────────
 export const thumbnailApi = {
   // POST /api/thumbnail/generate-bg → { ok, b64, mime }
-  generateBg: async (params: { topic: string; niche?: string; audience?: string }) => {
+  generateBg: async (params: { topic: string; niche?: string; audience?: string; concept?: 'hero' | 'reveal' | 'comparison'; aspect?: 'landscape' | 'vertical' }) => {
     const response = await apiClient.post('/api/thumbnail/generate-bg', params)
     return response.data as { ok: boolean; b64: string; mime: string }
   },
@@ -2281,9 +2289,40 @@ export const thumbnailApi = {
   },
 
   // GET /api/pexels/bg?q= → { ok, b64, mime, url }
-  pexelsBg: async (query: string) => {
-    const response = await apiClient.get('/api/pexels/bg', { params: { q: query } })
-    return response.data as { ok: boolean; b64: string; mime: string; url?: string }
+  pexelsBg: async (query: string, orientation: 'landscape' | 'portrait' = 'landscape') => {
+    const response = await apiClient.get('/api/pexels/bg', { params: { q: query, orientation } })
+    return response.data as {
+      ok: boolean
+      b64: string
+      mime: string
+      url?: string
+      credit?: string
+      choices?: Array<{ b64: string; mime: string; url?: string; credit?: string }>
+    }
+  },
+}
+
+export interface ThumbnailLabSample {
+  id: string
+  format: 'long' | 'short'
+  topic: string
+  template: string
+  headline: string
+  subheadline: string
+  dimensions: { width: number; height: number }
+  production_pipeline: boolean
+  images: Record<'original' | 'improved' | 'mobile' | 'safe', string>
+}
+
+export const thumbnailLabApi = {
+  samples: async () => {
+    const response = await apiClient.get('/api/thumbnail-lab/samples')
+    return response.data as { ok: boolean; id: string; samples: ThumbnailLabSample[] }
+  },
+  image: async (path: string) => {
+    const response = await _authFetch(`${_apiBase()}${path}`, {})
+    if (!response.ok) throw new Error('Thumbnail preview unavailable')
+    return URL.createObjectURL(await response.blob())
   },
 }
 

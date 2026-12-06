@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useJob, useJobAction, useChannels } from '@hooks/useJobs'
-import { jobsApi, youtubeApi } from '@api/services'
+import { jobsApi, shortsApi, youtubeApi } from '@api/services'
 import { useToast } from '@components/Toast'
 import { apiErrorMessage } from '@lib/apiError'
 
@@ -208,6 +208,12 @@ export default function JobDetail() {
   const { data: channels = [] } = useChannels()
   const [uploadChannel, setUploadChannel] = useState('')
   const [uploadPrivacy, setUploadPrivacy] = useState<'public' | 'unlisted' | 'private'>('public')
+  const isShort = /\[short\]/i.test(job?.topic || '')
+  const uploadWasReached = Array.isArray(job?.events)
+    && job.events.some((event: any) => String(event?.message || '').toLowerCase().includes('uploading to youtube'))
+  const canRetryShortUpload = isShort && !job?.youtube_id
+    && (job?.status === 'error' || job?.status === 'interrupted')
+    && uploadWasReached
 
   // The job stores the slug; the page should show the channel's name (WildFactBook, not
   // "truthnevershared"). The slug is still what the API receives.
@@ -218,7 +224,19 @@ export default function JobDetail() {
   }
 
   const uploadMutation = useMutation({
-    mutationFn: () => jobsApi.upload({ channel_slug: uploadChannel || undefined, privacy_status: uploadPrivacy, job_id: jobId }),
+    mutationFn: () => {
+      if (canRetryShortUpload && jobId) {
+        return shortsApi.retryUpload(jobId, {
+          channel_slug: uploadChannel || undefined,
+          privacy_status: uploadPrivacy,
+        })
+      }
+      return jobsApi.upload({
+        channel_slug: uploadChannel || undefined,
+        privacy_status: uploadPrivacy,
+        job_id: jobId,
+      })
+    },
     onSuccess: () => {
       toast.success('Uploaded to YouTube!')
       queryClient.invalidateQueries({ queryKey: ['jobs'] })
@@ -296,7 +314,9 @@ export default function JobDetail() {
   // time, or the upload step failed/was skipped for some other reason).
   // A channel being assigned now (job.channel_slug, or one picked here) is
   // enough to upload - we don't gate the option on why it didn't happen.
-  const readyToUpload = job?.status === 'ready' || (job?.status === 'done' && !job?.youtube_id)
+  const readyToUpload = canRetryShortUpload
+    || job?.status === 'ready'
+    || (job?.status === 'done' && !job?.youtube_id)
 
   return (
     <div className="app-page min-h-screen">
@@ -533,9 +553,17 @@ export default function JobDetail() {
                   <UploadCloud size={16} strokeWidth={1.5} className="text-[#B45309] flex-shrink-0 mt-0.5" />
                   <div>
                     <p className="text-[13px] font-semibold text-[#0A0A0A] mb-0.5">
-                      {job.status === 'done' ? 'Video not yet uploaded' : 'Video ready for review'}
+                      {canRetryShortUpload
+                        ? 'Video rendered — upload it now'
+                        : job.status === 'done'
+                          ? 'Video not yet uploaded'
+                          : 'Video ready for review'}
                     </p>
-                    <p className="text-[12px] text-[#525252]">Pick a channel and privacy setting, then publish to YouTube.</p>
+                    <p className="text-[12px] text-[#525252]">
+                      {canRetryShortUpload
+                        ? 'The upload was interrupted, but the finished video is still available. Retry without rerendering.'
+                        : 'Pick a channel and privacy setting, then publish to YouTube.'}
+                    </p>
                   </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">

@@ -8,7 +8,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useCreateStore } from '@store/create'
 import { thumbnailApi, youtubeApi } from '@api/services'
 import {
-  DEFAULT_OVERLAY_STYLE, OVERLAY_COLORS, OVERLAY_FONTS, composeThumbnail,
+  OVERLAY_COLORS, OVERLAY_FONTS, composeThumbnail, defaultOverlayForAspect,
   type OverlayStyle,
 } from '@lib/thumbnailOverlay'
 import { useToast } from '@components/Toast'
@@ -20,6 +20,21 @@ type BgMode = 'ai' | 'pexels' | 'upload'
 
 const INPUT_CLS =
   'h-8 px-2 text-[12px] border border-[#E5E5E5] rounded bg-[#FAFAFA] focus:outline-none focus:border-[#A3A3A3]'
+
+function conciseOverlay(value: string, vertical = false): string {
+  const words = value.match(/[A-Za-z0-9'&%+-]+/g) ?? []
+  const numberIndex = words.findIndex((word) => /\d/.test(word))
+  if (numberIndex >= 0) {
+    return `${words.slice(numberIndex, numberIndex + 2).join(' ')}?`
+  }
+  const stop = new Set([
+    'why', 'how', 'what', 'when', 'where', 'is', 'are', 'do', 'does',
+    'a', 'an', 'the', 'we', 'of', 'that', 'and', 'in', 'to', 'with',
+  ])
+  const meaningful = words.filter((word) => !stop.has(word.toLowerCase()))
+  const limit = vertical ? 3 : 4
+  return (meaningful.length ? meaningful : words).slice(0, limit).join(' ')
+}
 
 function FieldLabel({ children }: { children: React.ReactNode }) {
   return (
@@ -203,7 +218,7 @@ export default function ThumbnailPage() {
   const navigate    = useNavigate()
   const toast       = useToast()
   const {
-    seoPackage, selectedTopic, setThumbnailData, setStep, contentType, channelSlug,
+    seoPackage, selectedTopic, setThumbnailData, setStep, contentType, setContentType, channelSlug,
   } = useCreateStore()
 
   const title    = seoPackage?.selectedTitle ?? selectedTopic?.topic ?? ''
@@ -214,14 +229,18 @@ export default function ThumbnailPage() {
   // Background state
   const [bgMode,        setBgMode]        = useState<BgMode>('ai')
   const [dataUrl,       setDataUrl]       = useState<string | null>(null)
+  const [backgrounds,   setBackgrounds]   = useState<string[]>([])
   const [pexelsQuery,   setPexelsQuery]   = useState(topic)
   const [showOverlay,   setShowOverlay]   = useState(true)
 
   // Overlay state. `overlay` is the user's styling; `composed` is the rendered result, which is
   // both the preview and (on Continue) the file the pipeline uploads.
-  const [overlay,       setOverlay]       = useState<OverlayStyle>(() => ({
-    ...DEFAULT_OVERLAY_STYLE, text: title,
-  }))
+  const [overlay,       setOverlay]       = useState<OverlayStyle>(() =>
+    defaultOverlayForAspect(
+      isShort,
+      conciseOverlay(selectedTopic?.thumbnailText || title, isShort),
+    )
+  )
   const [composed,      setComposed]      = useState<string | null>(null)
   const [composeError,  setComposeError]  = useState<string | null>(null)
 
@@ -234,17 +253,36 @@ export default function ThumbnailPage() {
   // ── AI background mutation ─────────────────────────────────────────────────
 
   const aiBgMutation = useMutation({
-    mutationFn: () => thumbnailApi.generateBg({
-      topic,
-      niche:    seoPackage?.tags?.[0],
-      audience: 'general',
-    }),
-    onSuccess: (res) => {
-      if (res?.ok && res.b64) {
-        setDataUrl(`data:${res.mime ?? 'image/jpeg'};base64,${res.b64}`)
-      } else {
+    mutationFn: async () => Promise.all(
+      (['hero', 'reveal', 'comparison'] as const).map((concept) =>
+        thumbnailApi.generateBg({
+          topic,
+          niche: seoPackage?.tags?.[0],
+          audience: 'general',
+          concept,
+          aspect: isShort ? 'vertical' : 'landscape',
+        })
+      )
+    ),
+    onSuccess: (results) => {
+      const generated = results
+        .filter((result) => result?.ok && result.b64)
+        .map((result) => `data:${result.mime ?? 'image/jpeg'};base64,${result.b64}`)
+      if (!generated.length) {
         toast.error('AI background generation failed')
+        return
       }
+      setBackgrounds(generated)
+      setDataUrl(generated[0])
+      setOverlay((current) => ({
+        ...defaultOverlayForAspect(
+          isShort,
+          conciseOverlay(selectedTopic?.thumbnailText || title, isShort),
+        ),
+        ...current,
+        text: conciseOverlay(selectedTopic?.thumbnailText || title, isShort),
+        fontSize: isShort ? current.fontSize || 132 : current.fontSize,
+      }))
     },
     onError: () => toast.error('AI background generation failed'),
   })
@@ -252,10 +290,21 @@ export default function ThumbnailPage() {
   // ── Pexels background mutation ─────────────────────────────────────────────
 
   const pexelsMutation = useMutation({
-    mutationFn: () => thumbnailApi.pexelsBg(pexelsQuery || topic),
+    mutationFn: () => thumbnailApi.pexelsBg(
+      pexelsQuery || topic,
+      isShort ? 'portrait' : 'landscape',
+    ),
     onSuccess: (res) => {
       if (res?.ok && res.b64) {
+        const generated = (res.choices || [res]).map(
+          (item) => `data:${item.mime ?? 'image/jpeg'};base64,${item.b64}`,
+        )
+        setBackgrounds(generated)
         setDataUrl(`data:${res.mime ?? 'image/jpeg'};base64,${res.b64}`)
+        setOverlay(defaultOverlayForAspect(
+          isShort,
+          conciseOverlay(selectedTopic?.thumbnailText || title, isShort),
+        ))
       } else {
         toast.error('No Pexels images found - check your Pexels API key in Settings')
       }
@@ -268,7 +317,10 @@ export default function ThumbnailPage() {
   const handleFile = useCallback((file: File) => {
     if (!file.type.startsWith('image/')) { toast.error('Please upload an image file'); return }
     const reader = new FileReader()
-    reader.onload = (e) => setDataUrl(e.target?.result as string)
+    reader.onload = (e) => {
+      setBackgrounds([])
+      setDataUrl(e.target?.result as string)
+    }
     reader.readAsDataURL(file)
   }, [toast])
 
@@ -358,6 +410,49 @@ export default function ThumbnailPage() {
         </button>
       </div>
 
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5 rounded-lg border border-[#E5E5E5] bg-white p-3">
+        <div>
+          <p className="text-[11px] font-medium text-[#737373]">Thumbnail format</p>
+          <p className="text-[10px] text-[#A3A3A3] mt-0.5">
+            This follows the production type and stays in the same draft.
+          </p>
+        </div>
+        <div className="flex items-center gap-1 rounded-lg border border-[#E5E5E5] bg-[#FAFAFA] p-1">
+          <button
+            type="button"
+            onClick={() => {
+              setContentType('longform')
+              setDataUrl(null)
+              setBackgrounds([])
+              setComposed(null)
+              setOverlay(defaultOverlayForAspect(
+                false,
+                conciseOverlay(selectedTopic?.thumbnailText || title, false),
+              ))
+            }}
+            className={`h-7 px-3 text-[11px] font-medium rounded ${!isShort ? 'bg-[#0A0A0A] text-white' : 'text-[#525252]'}`}
+          >
+            Long-form · 16:9
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setContentType('short')
+              setDataUrl(null)
+              setBackgrounds([])
+              setComposed(null)
+              setOverlay(defaultOverlayForAspect(
+                true,
+                conciseOverlay(selectedTopic?.thumbnailText || title, true),
+              ))
+            }}
+            className={`h-7 px-3 text-[11px] font-medium rounded ${isShort ? 'bg-[#0A0A0A] text-white' : 'text-[#525252]'}`}
+          >
+            Short · 9:16
+          </button>
+        </div>
+      </div>
+
       {/* Topic context */}
       {title && (
         <div className="bg-white border border-[#E5E5E5] rounded-lg px-4 py-3 mb-6">
@@ -365,7 +460,6 @@ export default function ThumbnailPage() {
           <p className="text-[13px] text-[#0A0A0A]">{title}</p>
         </div>
       )}
-
       {/* Mode tabs */}
       <div className="flex items-center gap-2 mb-4">
         <ModeTab
@@ -405,7 +499,7 @@ export default function ThumbnailPage() {
                 ? <Loader2 size={12} strokeWidth={1.5} className="animate-spin" />
                 : <Wand2 size={12} strokeWidth={1.5} />
               }
-              {aiBgMutation.isPending ? 'Generating…' : 'Generate AI Background'}
+              {aiBgMutation.isPending ? 'Generating 3 concepts…' : 'Generate 3 AI Concepts'}
             </button>
             {dataUrl && bgMode === 'ai' && (
               <button
@@ -413,7 +507,7 @@ export default function ThumbnailPage() {
                 disabled={aiBgMutation.isPending}
                 className="flex items-center gap-1.5 h-7 px-3 text-[11px] text-[#525252] border border-[#E5E5E5] rounded hover:bg-[#FAFAFA] transition-colors"
               >
-                <RefreshCw size={11} strokeWidth={1.5} /> Regenerate
+                <RefreshCw size={11} strokeWidth={1.5} /> Regenerate 3 concepts
               </button>
             )}
           </div>
@@ -468,6 +562,37 @@ export default function ThumbnailPage() {
             />
           </div>
         )}
+
+        {backgrounds.length > 0 && (
+          <div className="mt-4 pt-4 border-t border-[#F0F0F0]">
+            <p className="text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-2">
+              Choose a background
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              {backgrounds.map((background, index) => (
+                <button
+                  key={background.slice(-40)}
+                  onClick={() => setDataUrl(background)}
+                  className={[
+                    'rounded border overflow-hidden text-left bg-white',
+                    dataUrl === background ? 'border-[#0A0A0A] ring-1 ring-[#0A0A0A]' : 'border-[#E5E5E5]',
+                  ].join(' ')}
+                >
+                  <img
+                    src={background}
+                    alt={`Thumbnail concept ${index + 1}`}
+                    className={`w-full object-cover ${isShort ? 'aspect-[9/16]' : 'aspect-video'}`}
+                  />
+                  <span className="block px-2 py-1.5 text-[10px]">
+                    {bgMode === 'ai'
+                      ? ['Hero subject', 'Reveal', 'Comparison'][index]
+                      : `Pexels option ${index + 1}`}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Overlay controls */}
@@ -479,6 +604,11 @@ export default function ThumbnailPage() {
           )}
         </div>
         <OverlayControls style={overlay} onChange={patchOverlay} disabled={!dataUrl} />
+        {isShort && overlay.text.trim().split(/\s+/).length > 3 && (
+          <p className="text-[10px] text-[#B45309] mt-2">
+            Short covers work best with 2–3 words. Shorten the overlay before continuing.
+          </p>
+        )}
       </div>
 
       {/* Preview */}

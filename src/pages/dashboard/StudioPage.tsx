@@ -8,6 +8,7 @@ import { studioApi, channelsApi, youtubeApi } from '@api/services'
 import type { Channel } from '@/types/api'
 import { BrandKitPanel } from '@/components/studio/BrandKitPanel'
 import { ThumbnailAbPanel } from '@/components/studio/ThumbnailAbPanel'
+import { ThumbnailLabPanel } from '@/components/studio/ThumbnailLabPanel'
 import { ClipPreview } from '@/components/studio/ClipPreview'
 import { apiErrorMessage } from '@lib/apiError'
 import { useToast } from '@components/Toast'
@@ -67,7 +68,7 @@ interface ImportAnalysis {
   suggested_clips?: Array<{ start: number; end: number; label: string; reason: string }>
 }
 
-type ActiveTab = 'upload' | 'extract' | 'import' | 'brandkit' | 'thumbnailAb'
+type ActiveTab = 'upload' | 'extract' | 'import' | 'brandkit' | 'thumbnailAb' | 'thumbnailLab'
 
 // Tool cards shown above the active tool panel. Declared as data (not five
 // near-identical JSX blocks) so the grid, height and hover styling stay in sync
@@ -84,6 +85,7 @@ const TOOLS: Array<{
   { id: 'import',      icon: Sparkles,   label: 'Import & Clip',     desc: 'Import from URL' },
   { id: 'brandkit',    icon: Paintbrush, label: 'Brand Kit',         desc: 'Channel style preferences' },
   { id: 'thumbnailAb', icon: Image,      label: 'Thumbnail A/B',     desc: 'Variant testing' },
+  { id: 'thumbnailLab', icon: Sparkles,  label: 'Thumbnail Lab',     desc: 'Old vs improved samples' },
 ]
 
 // ── Helper ────────────────────────────────────────────────────────────────────
@@ -1202,6 +1204,8 @@ export default function StudioPage() {
               </div>
             </div>
           )}
+
+          {activeTab === 'thumbnailLab' && <ThumbnailLabPanel />}
 
           {activeTab === 'brandkit' && (
             <div className="max-w-2xl">

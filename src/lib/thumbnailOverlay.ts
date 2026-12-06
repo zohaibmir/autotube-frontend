@@ -80,6 +80,17 @@ export const THUMB_H = 720
 export const THUMB_PADDING = 60
 const MAX_LINES = 3
 
+export function defaultOverlayForAspect(vertical: boolean, text: string): OverlayStyle {
+  return {
+    ...DEFAULT_OVERLAY_STYLE,
+    text,
+    fontSize: vertical ? 150 : 92,
+    strokeWidth: vertical ? 10 : 6,
+    align: vertical ? 'center' : 'left',
+    position: vertical ? 'top' : 'middle',
+  }
+}
+
 export function fontStack(key: OverlayFontKey): string {
   return (OVERLAY_FONTS.find(f => f.key === key) ?? OVERLAY_FONTS[0]).stack
 }
@@ -113,11 +124,7 @@ export function wrapLines(
   }
   if (current) lines.push(current)
 
-  if (lines.length > MAX_LINES) {
-    const kept = lines.slice(0, MAX_LINES)
-    kept[MAX_LINES - 1] = `${kept[MAX_LINES - 1]}…`
-    return kept
-  }
+  if (lines.length > MAX_LINES) return lines.slice(0, MAX_LINES)
   return lines
 }
 
@@ -175,16 +182,17 @@ export async function composeThumbnail(
 
   const text = (style.uppercase ? style.text.toUpperCase() : style.text).trim()
   if (text) {
+    const padding = Math.round(size.w * (THUMB_PADDING / THUMB_W))
     ctx.font = cssFont(style)
     const lines = wrapLines(
       text,
-      size.w - THUMB_PADDING * 2,
+      size.w - padding * 2,
       (candidate) => ctx.measureText(candidate).width,
     )
     const lineHeight = Math.round(style.fontSize * 1.12)
     const blockHeight = lines.length * lineHeight
-    const top = blockTop(style.position, blockHeight, size.h)
-    const x = style.align === 'center' ? size.w / 2 : THUMB_PADDING
+    const top = blockTop(style.position, blockHeight, size.h, padding)
+    const x = style.align === 'center' ? size.w / 2 : padding
 
     if (style.bar) {
       const barPad = Math.round(style.fontSize * 0.35)
