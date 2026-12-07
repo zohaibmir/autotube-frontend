@@ -1373,6 +1373,9 @@ export const musicApi = {
       cost_usd: number
       credits: number
       byok: boolean
+      limit?: number | null
+      used?: number
+      remaining?: number | null
     }
   },
   generate: async (params: { prompt: string; duration_seconds: number; title?: string }) => {

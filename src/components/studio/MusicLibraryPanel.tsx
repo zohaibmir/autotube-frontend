@@ -69,7 +69,11 @@ export function MusicLibraryPanel({ channel }: { channel: string }) {
       })
       setCandidate(result.candidate)
       await refresh()
-      toast.success(`Preview ready · ${quote.byok ? 'using your ElevenLabs key' : `${quote.credits} credits`}`)
+      toast.success(
+        `Preview ready · ${quote.byok
+          ? 'using your ElevenLabs key'
+          : `${quote.credits} credits · ${quote.remaining ?? 0} platform generations left`}`,
+      )
     } catch (error) {
       toast.error(apiErrorMessage(error, 'Music generation failed'))
     } finally {

@@ -510,7 +510,11 @@ export default function VisualsPage() {
                     })
                     setGeneratedMusic(result.candidate)
                     await refetchGenerated()
-                    toast.success(`Preview ready · ${quote.byok ? 'BYOK' : `${quote.credits} credits`}`)
+                    toast.success(
+                      `Preview ready · ${quote.byok
+                        ? 'BYOK'
+                        : `${quote.credits} credits · ${quote.remaining ?? 0} platform generations left`}`,
+                    )
                   } catch (error: any) {
                     toast.error(error?.message || 'Music generation failed')
                   } finally {
