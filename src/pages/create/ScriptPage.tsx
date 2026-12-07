@@ -5,6 +5,7 @@ import { useCreateStore } from '@store/create'
 import { aiApi, voiceApi } from '@api/services'
 import { useToast } from '@components/Toast'
 import ShortsDurationSelect, { useShortsDuration } from '@components/ShortsDurationSelect'
+import ChannelLanguageBadge from '@components/ChannelLanguageBadge'
 
 // ─── Config types ─────────────────────────────────────────────────────────────
 
@@ -224,7 +225,11 @@ Do NOT include timestamps or stage directions. Write as if spoken aloud naturall
     try {
       // /api/ai/claude is NOT a streaming endpoint - it returns a single JSON
       // body `{ text, stop_reason }` once the full completion is ready.
-      const response = await aiApi.claude(buildPrompt())
+      const response = await aiApi.claude(
+        buildPrompt(),
+        4096,
+        { channel_slug: channelSlug || undefined },
+      )
       if (!response.ok) {
         let detail = `API error (${response.status})`
         try {
@@ -261,7 +266,7 @@ Do NOT include timestamps or stage directions. Write as if spoken aloud naturall
     if (!script.trim()) return
     setScoring(true)
     try {
-      const result = await aiApi.score(script)
+      const result = await aiApi.score(script, channelSlug || undefined)
       setRetentionScore(result.score ?? result)
     } catch (err: any) {
       if (err?.response) {
@@ -304,6 +309,7 @@ Do NOT include timestamps or stage directions. Write as if spoken aloud naturall
       <div className="mb-5 flex items-start justify-between">
         <div>
           <h1 className="text-[18px] font-semibold text-[#0A0A0A]">Script</h1>
+          <div className="mt-1"><ChannelLanguageBadge channelSlug={channelSlug || undefined} /></div>
           {topicText && (
             <p className="text-[13px] text-[#525252] mt-0.5 max-w-lg truncate" title={topicText}>
               {topicText}

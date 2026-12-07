@@ -291,9 +291,14 @@ export const channelsApi = {
   // Scoped to the caller's own channels by default -- for admins too. `all` is the explicit
   // deployment-wide view an admin can ask for (the Admin page's job filter uses it); the server ignores
   // it for everyone else.
-  list: async (all = false) => {
+  list: async (all = false, strategy = false) => {
+    const params = {
+      ...(all ? { all: true } : {}),
+      ...(strategy ? { strategy: true } : {}),
+    }
     const response = await apiClient.get<{ ok: boolean; channels: Channel[]; scope?: string }>(
-      '/api/channels', all ? { params: { all: true } } : undefined,
+      '/api/channels',
+      Object.keys(params).length ? { params } : undefined,
     )
     return response.data.channels ?? []
   },
@@ -1440,23 +1445,23 @@ export const aiApi = {
   // match the backend's ClaudeRequest model exactly (`prompt`/`tokens`), not
   // `messages`/`max_tokens` - a mismatch here previously caused every script
   // generation call to fail with a 422.
-  claude: async (prompt: string, tokens = 4096) => {
+  claude: async (prompt: string, tokens = 4096, context?: { channel_slug?: string }) => {
     return _authFetch(`${_apiBase()}/api/ai/claude`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt, tokens }),
+      body: JSON.stringify({ prompt, tokens, ...context }),
     })
   },
 
   // POST /api/ai/seo
-  seo: async (params: { topic: string; script?: string; region?: string; category?: string }) => {
+  seo: async (params: { topic: string; script?: string; region?: string; category?: string; channel_slug?: string }) => {
     const response = await apiClient.post('/api/ai/seo', params)
     return response.data
   },
 
   // POST /api/ai/score - retention score for a script
-  score: async (script: string) => {
-    const response = await apiClient.post('/api/ai/score', { script })
+  score: async (script: string, channelSlug?: string) => {
+    const response = await apiClient.post('/api/ai/score', { script, channel_slug: channelSlug || undefined })
     return response.data
   },
 }
@@ -1573,6 +1578,8 @@ export const channelProfilesApi = {
 
   // POST /api/channel-profiles/{slug} (partial save — only sent fields are updated)
   update: async (slug: string, fields: {
+    niche?: string
+    audience?: string
     shorts_duration_seconds?: number
     shorts_min_duration_seconds?: number | null
     shorts_max_duration_seconds?: number | null
@@ -1584,6 +1591,7 @@ export const channelProfilesApi = {
     // YouTube category id for future uploads. Null clears the per-channel choice and falls back to the
     // platform default, which is why it is sent explicitly rather than omitted.
     category_id?: string | null
+    language?: string
     // Multilingual dubbing. `target_languages` is the FULL ordered list and the
     // FIRST entry is the primary language -- `resolve_multilingual_config()`
     // treats languages[0] as primary and generates a variant for every later
@@ -2303,7 +2311,7 @@ export const characterApi = {
 // ── Thumbnail API ─────────────────────────────────────────────────────────────
 export const thumbnailApi = {
   // POST /api/thumbnail/generate-bg → { ok, b64, mime }
-  generateBg: async (params: { topic: string; niche?: string; audience?: string; concept?: 'hero' | 'reveal' | 'comparison'; aspect?: 'landscape' | 'vertical' }) => {
+  generateBg: async (params: { topic: string; niche?: string; audience?: string; concept?: 'hero' | 'reveal' | 'comparison'; aspect?: 'landscape' | 'vertical'; channel_slug?: string }) => {
     const response = await apiClient.post('/api/thumbnail/generate-bg', params)
     return response.data as { ok: boolean; b64: string; mime: string }
   },

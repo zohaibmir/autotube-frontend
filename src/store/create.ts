@@ -32,6 +32,9 @@ export interface SeoPackage {
   tags: string[]
   uploadTimingHint: string
   chapters: { time: string; label: string }[]
+  thumbnailText?: string
+  thumbnailTextEnglish?: string
+  thumbnailTextBilingual?: string
 }
 
 export interface CreateState {
@@ -105,7 +108,28 @@ export const useCreateStore = create<CreateState>()(
       musicVolumeDb: null,
 
       setStep:           (step)    => set({ step }),
-      setChannel:        (slug)    => set({ channelSlug: slug, shortsDurationSeconds: null }),
+      setChannel: (slug) => set((state) => {
+        if (slug === state.channelSlug) return state
+        return {
+          channelSlug: slug,
+          step: 1,
+          scriptContent: '',
+          voiceId: '',
+          shortsDurationSeconds: null,
+          retentionScore: null,
+          seoPackage: null,
+          thumbnailData: null,
+          visualSource: 'stock',
+          visualCustomVideoPath: null,
+          artStyle: null,
+          imageProvider: '',
+          bgMusicPath: null,
+          musicMode: 'inherit',
+          musicTrackId: null,
+          musicAssetId: null,
+          musicVolumeDb: null,
+        }
+      }),
       setContentType:    (type)    => set({ contentType: type }),
       // Picking a topic must also clear any leftover script/SEO/thumbnail/
       // retention data from a PREVIOUS topic's draft - otherwise a stale

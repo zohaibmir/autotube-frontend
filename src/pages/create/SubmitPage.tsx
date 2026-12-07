@@ -6,6 +6,7 @@ import { useCreateStore } from '@store/create'
 import { queueApi, jobsApi, shortsApi, billingApi, type MusicSelection } from '@api/services'
 import { useToast } from '@components/Toast'
 import ShortsDurationSelect, { useShortsDuration } from '@components/ShortsDurationSelect'
+import ChannelLanguageBadge from '@components/ChannelLanguageBadge'
 
 export default function SubmitPage() {
   const navigate  = useNavigate()
@@ -289,6 +290,7 @@ export default function SubmitPage() {
     <div className="max-w-[700px] mx-auto px-6 py-8">
       <div className="mb-6">
         <h1 className="text-[18px] font-semibold text-[#0A0A0A]">Submit</h1>
+        <div className="mt-1"><ChannelLanguageBadge channelSlug={channelSlug || undefined} /></div>
         <p className="text-[13px] text-[#525252] mt-0.5">Review and launch your video.</p>
       </div>
 

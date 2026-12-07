@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronRight, Copy, CheckCheck, Loader2, RefreshCw, X, Plus } from 'lucide-react'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useCreateStore } from '@store/create'
-import { aiApi } from '@api/services'
+import { aiApi, channelOpsApi, channelProfilesApi } from '@api/services'
 import { useToast } from '@components/Toast'
+import ChannelLanguageBadge from '@components/ChannelLanguageBadge'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -15,6 +16,9 @@ interface SeoResult {
   tags:             string[]
   uploadTimingHint: string
   chapters:         { time: string; label: string }[]
+  thumbnailText?: string
+  thumbnailTextEnglish?: string
+  thumbnailTextBilingual?: string
 }
 
 const REGIONS   = ['Global', 'US', 'UK', 'CA', 'AU', 'IN', 'PK', 'AE']
@@ -45,6 +49,7 @@ export default function SeoPage() {
     scriptContent,
     setSeoPackage,
     setStep,
+    channelSlug,
   } = useCreateStore()
 
   const [region,    setRegion]    = useState('Global')
@@ -52,6 +57,25 @@ export default function SeoPage() {
   const [result,    setResult]    = useState<SeoResult | null>(null)
   const [newTag,    setNewTag]    = useState('')
   const [copied,    setCopied]    = useState<Record<string, boolean>>({})
+  const { data: profileData } = useQuery({
+    queryKey: ['channel-profile', channelSlug],
+    queryFn: () => channelProfilesApi.get(channelSlug),
+    enabled: Boolean(channelSlug),
+    staleTime: 60_000,
+  })
+  const { data: categoryData } = useQuery({
+    queryKey: ['video-categories', channelSlug],
+    queryFn: () => channelOpsApi.videoCategories(channelSlug || undefined),
+    enabled: Boolean(channelSlug),
+    staleTime: 60 * 60 * 1000,
+  })
+  const savedCategoryId = String(profileData?.profile?.category_id ?? '')
+  const savedCategory = categoryData?.categories.find(
+    (item) => item.id === savedCategoryId,
+  )?.title
+  useEffect(() => {
+    if (savedCategory) setCategory(savedCategory)
+  }, [savedCategory])
 
   const copy = (key: string, text: string) => {
     navigator.clipboard.writeText(text)
@@ -70,6 +94,7 @@ export default function SeoPage() {
         script:   scriptContent || undefined,
         region:   region !== 'Global' ? region : undefined,
         category,
+        channel_slug: channelSlug || undefined,
       })
       return data as SeoResult
     },
@@ -107,12 +132,21 @@ export default function SeoPage() {
       <div className="mb-5 flex items-start justify-between">
         <div>
           <h1 className="text-[18px] font-semibold text-[#0A0A0A]">SEO</h1>
+          <div className="mt-1"><ChannelLanguageBadge channelSlug={channelSlug || undefined} /></div>
           {selectedTopic && (
             <p className="text-[13px] text-[#525252] mt-0.5 max-w-lg truncate" title={selectedTopic.topic}>
               {selectedTopic.topic}
             </p>
           )}
         </div>
+
+        {channelSlug && (
+          <div className="mb-4 flex flex-wrap gap-x-4 gap-y-1 rounded-lg border border-[#E5E5E5] bg-[#FAFAFA] px-4 py-3 text-[11px] text-[#525252]">
+            <span><strong className="font-medium text-[#0A0A0A]">Niche:</strong> {String(profileData?.profile?.niche || 'Not configured')}</span>
+            <span><strong className="font-medium text-[#0A0A0A]">Audience:</strong> {String(profileData?.profile?.audience || 'Not configured')}</span>
+            <span><strong className="font-medium text-[#0A0A0A]">YouTube category:</strong> {savedCategory || 'Platform default'}</span>
+          </div>
+        )}
         {result && (
           <button
             onClick={handleContinue}
@@ -145,6 +179,9 @@ export default function SeoPage() {
             onChange={(e) => setCategory(e.target.value)}
             className="h-7 pl-2 pr-6 text-[12px] bg-[#FAFAFA] border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors appearance-none"
           >
+            {savedCategory && !CATEGORIES.includes(savedCategory) && (
+              <option>{savedCategory}</option>
+            )}
             {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
           </select>
         </div>

@@ -15,6 +15,7 @@ import { apiErrorMessage } from '@lib/apiError'
 import { useToast } from '@components/Toast'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { clsx } from 'clsx'
+import ChannelLanguageBadge from '@components/ChannelLanguageBadge'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -889,6 +890,9 @@ export default function StudioPage() {
                 <option value="">Select a connected channel</option>
                 {channels.map(channel => <option key={channel.slug} value={channel.slug}>{channel.name || channel.slug}</option>)}
               </select>
+              <div className="mt-2">
+                <ChannelLanguageBadge channelSlug={selectedChannel || undefined} />
+              </div>
               {channelsError && <p role="alert" className="text-sm text-red-700 mt-2">{apiErrorMessage(channelsError, 'Could not load channels.')}</p>}
               {!selectedChannel && <p className="text-xs text-amber-800 mt-2">Select a channel before saving brand settings or publishing. <Link className="underline" to="/app/channels">Manage channels</Link></p>}
             </div>

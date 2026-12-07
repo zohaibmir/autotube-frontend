@@ -13,16 +13,27 @@ import {
 } from '@lib/thumbnailOverlay'
 import { useToast } from '@components/Toast'
 import { apiErrorMessage } from '@lib/apiError'
+import ChannelLanguageBadge from '@components/ChannelLanguageBadge'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 type BgMode = 'ai' | 'pexels' | 'upload'
+type OverlayLanguageMode = 'channel' | 'english' | 'bilingual'
 
 const INPUT_CLS =
   'h-8 px-2 text-[12px] border border-[#E5E5E5] rounded bg-[#FAFAFA] focus:outline-none focus:border-[#A3A3A3]'
 
 function conciseOverlay(value: string, vertical = false): string {
-  const words = value.match(/[A-Za-z0-9'&%+-]+/g) ?? []
+  const bilingual = value.split(/\s*[·|]\s*/).filter(Boolean)
+  if (bilingual.length > 1) {
+    const perSide = vertical ? 2 : 3
+    return bilingual
+      .slice(0, 2)
+      .map((side) => (side.match(/[\p{L}\p{N}'&%+.-]+/gu) ?? []).slice(0, perSide).join(' '))
+      .filter(Boolean)
+      .join(' · ')
+  }
+  const words = value.match(/[\p{L}\p{N}'&%+.-]+/gu) ?? []
   const numberIndex = words.findIndex((word) => /\d/.test(word))
   if (numberIndex >= 0) {
     return `${words.slice(numberIndex, numberIndex + 2).join(' ')}?`
@@ -232,13 +243,24 @@ export default function ThumbnailPage() {
   const [backgrounds,   setBackgrounds]   = useState<string[]>([])
   const [pexelsQuery,   setPexelsQuery]   = useState(topic)
   const [showOverlay,   setShowOverlay]   = useState(true)
+  const [overlayLanguage, setOverlayLanguage] = useState<OverlayLanguageMode>('channel')
+
+  const overlayCopy = (mode: OverlayLanguageMode) => {
+    if (mode === 'english') {
+      return seoPackage?.thumbnailTextEnglish || selectedTopic?.topic || title
+    }
+    if (mode === 'bilingual') {
+      return seoPackage?.thumbnailTextBilingual || title
+    }
+    return seoPackage?.thumbnailText || title || selectedTopic?.thumbnailText || ''
+  }
 
   // Overlay state. `overlay` is the user's styling; `composed` is the rendered result, which is
   // both the preview and (on Continue) the file the pipeline uploads.
   const [overlay,       setOverlay]       = useState<OverlayStyle>(() =>
     defaultOverlayForAspect(
       isShort,
-      conciseOverlay(selectedTopic?.thumbnailText || title, isShort),
+      conciseOverlay(overlayCopy('channel'), isShort),
     )
   )
   const [composed,      setComposed]      = useState<string | null>(null)
@@ -250,6 +272,14 @@ export default function ThumbnailPage() {
 
   const fileRef = useRef<HTMLInputElement>(null)
 
+  const chooseOverlayLanguage = (mode: OverlayLanguageMode) => {
+    setOverlayLanguage(mode)
+    setOverlay((current) => ({
+      ...current,
+      text: conciseOverlay(overlayCopy(mode), isShort),
+    }))
+  }
+
   // ── AI background mutation ─────────────────────────────────────────────────
 
   const aiBgMutation = useMutation({
@@ -258,9 +288,9 @@ export default function ThumbnailPage() {
         thumbnailApi.generateBg({
           topic,
           niche: seoPackage?.tags?.[0],
-          audience: 'general',
           concept,
           aspect: isShort ? 'vertical' : 'landscape',
+          channel_slug: channelSlug || undefined,
         })
       )
     ),
@@ -277,10 +307,10 @@ export default function ThumbnailPage() {
       setOverlay((current) => ({
         ...defaultOverlayForAspect(
           isShort,
-          conciseOverlay(selectedTopic?.thumbnailText || title, isShort),
+          conciseOverlay(overlayCopy(overlayLanguage), isShort),
         ),
         ...current,
-        text: conciseOverlay(selectedTopic?.thumbnailText || title, isShort),
+        text: conciseOverlay(overlayCopy(overlayLanguage), isShort),
         fontSize: isShort ? current.fontSize || 132 : current.fontSize,
       }))
     },
@@ -303,7 +333,7 @@ export default function ThumbnailPage() {
         setDataUrl(`data:${res.mime ?? 'image/jpeg'};base64,${res.b64}`)
         setOverlay(defaultOverlayForAspect(
           isShort,
-          conciseOverlay(selectedTopic?.thumbnailText || title, isShort),
+          conciseOverlay(overlayCopy(overlayLanguage), isShort),
         ))
       } else {
         toast.error('No Pexels images found - check your Pexels API key in Settings')
@@ -398,6 +428,7 @@ export default function ThumbnailPage() {
       <div className="flex items-center justify-between mb-8">
         <div>
           <h1 className="text-[18px] font-semibold text-[#0A0A0A]">Thumbnail</h1>
+          <div className="mt-1"><ChannelLanguageBadge channelSlug={channelSlug || undefined} /></div>
           <p className="text-[13px] text-[#525252] mt-0.5">
             Generate or upload a thumbnail for your video
           </p>
@@ -427,7 +458,7 @@ export default function ThumbnailPage() {
               setComposed(null)
               setOverlay(defaultOverlayForAspect(
                 false,
-                conciseOverlay(selectedTopic?.thumbnailText || title, false),
+                conciseOverlay(overlayCopy(overlayLanguage), false),
               ))
             }}
             className={`h-7 px-3 text-[11px] font-medium rounded ${!isShort ? 'bg-[#0A0A0A] text-white' : 'text-[#525252]'}`}
@@ -443,7 +474,7 @@ export default function ThumbnailPage() {
               setComposed(null)
               setOverlay(defaultOverlayForAspect(
                 true,
-                conciseOverlay(selectedTopic?.thumbnailText || title, true),
+                conciseOverlay(overlayCopy(overlayLanguage), true),
               ))
             }}
             className={`h-7 px-3 text-[11px] font-medium rounded ${isShort ? 'bg-[#0A0A0A] text-white' : 'text-[#525252]'}`}
@@ -602,6 +633,25 @@ export default function ThumbnailPage() {
           {!dataUrl && (
             <p className="text-[10px] text-[#A3A3A3]">Generate or upload a background to see it</p>
           )}
+        </div>
+        <div className="flex flex-wrap gap-1.5 mb-4">
+          {([
+            ['channel', 'Channel language'],
+            ['english', 'English'],
+            ['bilingual', 'Bilingual'],
+          ] as const).map(([mode, label]) => (
+            <button
+              key={mode}
+              onClick={() => chooseOverlayLanguage(mode)}
+              className={`h-7 px-3 text-[11px] font-medium rounded border transition-colors ${
+                overlayLanguage === mode
+                  ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
+                  : 'bg-white text-[#525252] border-[#E5E5E5] hover:border-[#D4D4D4]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
         <OverlayControls style={overlay} onChange={patchOverlay} disabled={!dataUrl} />
         {isShort && overlay.text.trim().split(/\s+/).length > 3 && (

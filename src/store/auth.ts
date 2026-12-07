@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { tokenStore, StoredUser } from '@lib/tokenStore'
 import { User } from '@/types/api'
 import apiClient from '@api/client'
+import { useCreateStore } from '@store/create'
 
 interface AuthStore {
   user: User | null
@@ -54,6 +55,7 @@ export const useAuthStore = create<AuthStore>((set) => ({
     try {
       const { data } = await apiClient.post('/api/auth/login', { email, password })
       const user = _toUser(data.user)
+      useCreateStore.getState().reset()
       tokenStore.set(data.access_token, data.refresh_token, user as StoredUser)
       set({ user })
       await _refreshFromMe(set, { created_at: user.created_at })
@@ -68,6 +70,7 @@ export const useAuthStore = create<AuthStore>((set) => ({
       const { data } = await apiClient.post('/api/auth/signup', { email, password, name })
       if (data.access_token) {
         const user = _toUser(data.user, { plan: 'free' })
+        useCreateStore.getState().reset()
         tokenStore.set(data.access_token, data.refresh_token, user as StoredUser)
         set({ user })
         await _refreshFromMe(set, { created_at: user.created_at, plan: 'free' })
@@ -98,6 +101,7 @@ export const useAuthStore = create<AuthStore>((set) => ({
 
   logout: async () => {
     try { await apiClient.post('/api/auth/logout') } catch { /* best effort */ }
+    useCreateStore.getState().reset()
     tokenStore.clear()
     set({ user: null })
   },

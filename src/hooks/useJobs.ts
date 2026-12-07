@@ -123,13 +123,35 @@ export function useJobAction() {
 }
 
 // ── Channels (NewJob Step 1 + Channels page) ─────────────────────────────────
-export function useChannels(all = false) {
+export function useChannels(all = false, strategy = false) {
+  const cacheKey = `vidora_channels_${all ? 'all' : 'mine'}_${strategy ? 'strategy' : 'full'}`
+  let cached: any[] | undefined
+  try {
+    const raw = localStorage.getItem(cacheKey)
+    const parsed = raw ? JSON.parse(raw) : null
+    if (parsed && Array.isArray(parsed.channels)) cached = parsed.channels
+  } catch {
+    cached = undefined
+  }
   return useQuery({
     // Keyed by scope so the two views never share a cache entry. Invalidations elsewhere use the
     // ['channels'] prefix, which matches both variants -- that is deliberate, so a mutation refreshes
     // whichever view is on screen.
-    queryKey: ['channels', { all }],
-    queryFn: () => channelsApi.list(all),
+    queryKey: ['channels', { all, strategy }],
+    queryFn: async () => {
+      const channels = await channelsApi.list(all, strategy)
+      try {
+        localStorage.setItem(cacheKey, JSON.stringify({
+          channels,
+          updatedAt: Date.now(),
+        }))
+      } catch {
+        // A full private-browsing cache must never block channel loading.
+      }
+      return channels
+    },
+    initialData: cached,
+    initialDataUpdatedAt: 0,
     staleTime: 60_000,
   })
 }

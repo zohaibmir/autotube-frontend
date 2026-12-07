@@ -1,10 +1,11 @@
-import React, { useState, useRef, useCallback } from 'react'
+import React, { useState, useRef, useCallback, useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Film, Sparkles, Loader2, Upload, Trash2,
   Mic, Bot, ExternalLink, CheckCircle, AlertCircle, ArrowLeft,
 } from 'lucide-react'
 import { customStudioApi, studioApi, channelsApi } from '@api/services'
+import ChannelLanguageBadge from '@components/ChannelLanguageBadge'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -181,6 +182,12 @@ export default function CustomStudioPage() {
 
   const clips: UploadedClip[] = clipsData?.clips ?? []
   const channels: any[] = channelsData ?? []
+  useEffect(() => {
+    if (!channelSlug && channels.length > 0) {
+      const preferred = channels.find((channel: any) => channel.is_default) ?? channels[0]
+      setChannelSlug(preferred?.slug ?? '')
+    }
+  }, [channels, channelSlug])
 
   // ── File upload ────────────────────────────────────────────────────────────
 
@@ -596,6 +603,9 @@ export default function CustomStudioPage() {
                   <option key={c.slug} value={c.slug}>{c.name ?? c.slug}</option>
                 ))}
               </select>
+              <div className="mt-1.5">
+                <ChannelLanguageBadge channelSlug={channelSlug || undefined} />
+              </div>
             </div>
 
             {/* Summary */}

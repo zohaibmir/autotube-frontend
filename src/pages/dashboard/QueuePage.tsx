@@ -115,6 +115,7 @@ function QueueRow({
   const isRemoving = removing === item.id
   const isRunning  = runningId === item.id
   const isShort    = isShortItem(item)
+  const language   = String(parsePayload(item.payload).language ?? '').trim()
 
   // Show the channel's display name, not its slug. "truthnevershared" is the live slug behind
   // WildFactBook (the channel was renamed), so the raw slug read as a channel that no longer exists.
@@ -181,6 +182,15 @@ function QueueRow({
       <span className="flex-1 text-[13px] text-[#0A0A0A] truncate" title={item.topic}>
         {item.topic}
       </span>
+
+      {language && (
+        <span
+          title={`Generation language: ${language}`}
+          className="flex-shrink-0 text-[9px] font-bold tracking-widest uppercase bg-[#EFF6FF] text-[#2563EB] border border-[#BFDBFE] px-1.5 py-0.5 rounded"
+        >
+          {language}
+        </span>
+      )}
 
       {/* Scheduled time, when set */}
       {item.scheduled && (

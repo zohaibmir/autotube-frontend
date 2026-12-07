@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Sparkles, TrendingUp, Leaf, Newspaper, Pen, ChevronRight, Bookmark, BookmarkCheck, AlertCircle, RefreshCw, ListPlus, Check } from 'lucide-react'
+import { Sparkles, TrendingUp, Leaf, Newspaper, Pen, ChevronRight, Bookmark, BookmarkCheck, AlertCircle, RefreshCw, ListPlus, Check, Target, Users, Lightbulb } from 'lucide-react'
 import { useMutation } from '@tanstack/react-query'
 import { useCreateStore, type TopicIdea } from '@store/create'
 import { useChannels } from '@hooks/useJobs'
@@ -8,6 +8,7 @@ import { aiApi, queueApi } from '@api/services'
 import { useToast } from '@components/Toast'
 import { apiErrorMessage } from '@lib/apiError'
 import { useAuthStore } from '@store/auth'
+import ChannelLanguageBadge from '@components/ChannelLanguageBadge'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -157,7 +158,7 @@ export default function IdeasPage() {
   const toast     = useToast()
   const user      = useAuthStore((s) => s.user)
   const { selectTopic, setChannel, channelSlug, contentType, setContentType, setStep, step, selectedTopic, reset } = useCreateStore()
-  const { data: channels = [] } = useChannels()
+  const { data: channels = [], isLoading: channelsLoading } = useChannels(false, true)
 
   const [topicType,   setTopicType]   = useState<TopicType>('viral')
   const [recency,     setRecency]     = useState<RecencyOption>('7d')
@@ -166,8 +167,15 @@ export default function IdeasPage() {
   const [bookmarks,   setBookmarks]   = useState<Set<string>>(new Set())
   const [queued,      setQueued]      = useState<Set<string>>(new Set())
   const [customTopic, setCustomTopic] = useState('')
+  const [creativeBrief, setCreativeBrief] = useState('')
+  const [ideaCount, setIdeaCount] = useState(9)
+  const [goal, setGoal] = useState('grow')
   const [draftDismissed, setDraftDismissed] = useState(false)
   const defaultChannelApplied = useRef(false)
+  const selectedChannel = channels.find((item: any) => item.slug === channelSlug) as any
+  const profile = selectedChannel
+  const niche = String(profile?.niche ?? '').trim()
+  const audience = String(profile?.audience ?? '').trim()
 
   // A draft exists if the wizard previously advanced past Ideas and wasn't reset/submitted.
   const hasDraft = !draftDismissed && step > 1 && !!selectedTopic
@@ -225,7 +233,15 @@ export default function IdeasPage() {
         channel_slug:  channelSlug || undefined,
         recency,
         content_type:  contentType,
-        count:         9,
+        count:         ideaCount,
+        niche: niche || undefined,
+        audience: audience || undefined,
+        prompt: [
+          creativeBrief.trim(),
+          goal === 'authority' ? 'Prioritize credibility, expertise and evergreen search value.'
+            : goal === 'retention' ? 'Prioritize curiosity loops, strong retention and satisfying payoffs.'
+              : 'Prioritize audience growth, broad discovery and shareability.',
+        ].filter(Boolean).join('\n'),
       })
       // Normalise API response shape (backend may return {topics: [...]} or just [...])
       const raw: any[] = Array.isArray(result) ? result : (result.topics ?? [])
@@ -330,9 +346,9 @@ export default function IdeasPage() {
         </div>
       )}
 
-      {/* Config bar */}
-      <div className="flex flex-wrap items-center gap-3 mb-5 p-4 bg-white border border-[#E5E5E5] rounded-lg">
-        {/* Channel selector */}
+      {/* Strategy workspace */}
+      <div className="mb-5 p-5 bg-white border border-[#E5E5E5] rounded-xl space-y-4">
+        <div className="flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-2">
           <label htmlFor="ideas-channel" className="text-[11px] font-medium text-[#A3A3A3] uppercase tracking-widest">Channel</label>
           <select
@@ -346,6 +362,10 @@ export default function IdeasPage() {
               <option key={ch.slug} value={ch.slug}>{ch.name ?? ch.slug}</option>
             ))}
           </select>
+          <ChannelLanguageBadge
+            channelSlug={channelSlug || undefined}
+            language={selectedChannel?.language}
+          />
         </div>
 
         <div className="w-px h-5 bg-[#E5E5E5]" />
@@ -384,6 +404,79 @@ export default function IdeasPage() {
               {r.label}
             </button>
           ))}
+        </div>
+        </div>
+
+        <div className="grid gap-3 lg:grid-cols-[1.1fr_1fr_auto]">
+          <div className="rounded-lg border border-[#E5E5E5] bg-[#FAFAFA] px-3.5 py-3">
+            <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-widest text-[#737373] mb-1.5">
+              <Target size={11} /> Channel strategy
+            </div>
+            <div className="space-y-1 text-[12px] text-[#404040]">
+              <p><strong className="font-medium">Niche:</strong> {channelsLoading ? 'Loading…' : (niche || 'Not configured')}</p>
+              <p className="inline-flex items-center gap-1"><Users size={11} /> {channelsLoading ? 'Loading…' : (audience || 'Audience not configured')}</p>
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="ideas-brief" className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-widest text-[#737373] mb-1.5">
+              <Lightbulb size={11} /> Creative brief
+              <span className="normal-case font-normal tracking-normal text-[#A3A3A3]">(optional)</span>
+            </label>
+            <input
+              id="ideas-brief"
+              value={creativeBrief}
+              onChange={(event) => setCreativeBrief(event.target.value)}
+              placeholder="e.g. beginner-friendly, compare three solutions, avoid politics"
+              className="w-full h-9 px-3 text-[12px] bg-[#FAFAFA] border border-[#E5E5E5] rounded focus:outline-none focus:border-[#A3A3A3]"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="idea-count" className="block text-[10px] font-medium uppercase tracking-widest text-[#737373] mb-1.5">Ideas</label>
+            <select
+              id="idea-count"
+              value={ideaCount}
+              onChange={(event) => setIdeaCount(Number(event.target.value))}
+              className="h-9 px-3 text-[12px] bg-[#FAFAFA] border border-[#E5E5E5] rounded"
+            >
+              {[3, 6, 9, 12].map((count) => <option key={count} value={count}>{count}</option>)}
+            </select>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-medium uppercase tracking-widest text-[#A3A3A3] mr-1">Optimize for</span>
+            {[
+              ['grow', 'Growth'],
+              ['retention', 'Retention'],
+              ['authority', 'Authority'],
+            ].map(([value, label]) => (
+              <button
+                key={value}
+                onClick={() => setGoal(value)}
+                className={`h-7 px-3 text-[11px] font-medium rounded border ${
+                  goal === value
+                    ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
+                    : 'bg-white text-[#525252] border-[#E5E5E5]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <button
+            onClick={() => {
+              if (topicType === 'custom') setTopicType('viral')
+              generateMutation.mutate()
+            }}
+            disabled={generateMutation.isPending || !channelSlug}
+            className="inline-flex items-center gap-1.5 h-9 px-4 bg-[#0A0A0A] text-white text-[12px] font-medium rounded hover:bg-[#262626] disabled:opacity-40"
+          >
+            <Sparkles size={13} strokeWidth={1.5} />
+            {generateMutation.isPending ? 'Generating…' : 'Generate strategy ideas'}
+          </button>
         </div>
       </div>
 
@@ -469,17 +562,10 @@ export default function IdeasPage() {
       {!generateMutation.isPending && ideas.length === 0 && (
         <div className="flex flex-col items-center justify-center py-20 text-center">
           <Sparkles size={32} strokeWidth={1} className="text-[#D4D4D4] mb-4" />
-          <p className="text-[15px] font-semibold text-[#0A0A0A] mb-1">Generate topic ideas</p>
-          <p className="text-[13px] text-[#525252] mb-6 max-w-xs">
-            Pick a category above and click to generate AI-scored topic ideas for your channel.
+          <p className="text-[15px] font-semibold text-[#0A0A0A] mb-1">Build your next content batch</p>
+          <p className="text-[13px] text-[#525252] max-w-sm">
+            Confirm the channel strategy, add a creative brief if needed, choose a goal, then generate.
           </p>
-          <button
-            onClick={() => generateMutation.mutate()}
-            className="h-9 px-5 bg-[#0A0A0A] text-white text-[13px] font-medium rounded hover:bg-[#262626] transition-colors flex items-center gap-2"
-          >
-            <Sparkles size={13} strokeWidth={1.5} />
-            Generate Ideas
-          </button>
         </div>
       )}
 
