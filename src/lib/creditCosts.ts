@@ -121,9 +121,9 @@ export const ANIMATED_EPISODE = {
   segments: 24,
   defaultCoverage: 0.3,
   /** `episode_quote(24)` -- the recommended ~30% coverage. */
-  defaultCredits: 110,
-  /** `episode_quote(24, 1.0)` -- every scene animated. */
-  fullCredits: 296,
+  defaultCredits: 226,
+  /*  * `episode_quote(24, 1.0)` -- every scene animated with Kling 4.0 Flash at 720p. */
+  fullCredits: 642,
 } as const
 
 /** How many of a unit a plan's monthly allowance buys. */

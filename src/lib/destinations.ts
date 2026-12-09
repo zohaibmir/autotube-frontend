@@ -26,7 +26,7 @@
  * ('Instagram Reels' -> 'instagram'), which is what the guard matches on. See the
  * long-form names in `Settings.tsx::SOCIAL_PLATFORMS` for the same vocabulary.
  */
-export const DESTINATIONS = [
+export const SUPPORTED_DESTINATIONS = [
   'YouTube',
   'YouTube Shorts',
   'Instagram Reels',
@@ -36,8 +36,18 @@ export const DESTINATIONS = [
   'Reddit',
 ] as const
 
+/**
+ * Destinations supported by the first public launch promise. Optional social
+ * integrations remain implemented, but are not advertised until production
+ * credentials and smoke tests exist.
+ */
+export const LAUNCH_DESTINATIONS = ['YouTube', 'YouTube Shorts'] as const
+
+/** Backward-compatible capability list. New public copy should use LAUNCH_DESTINATIONS. */
+export const DESTINATIONS = SUPPORTED_DESTINATIONS
+
 /** Platform keys derived from the labels, so the two cannot disagree. */
-export const DESTINATION_KEYS: string[] = DESTINATIONS.map(
+export const DESTINATION_KEYS: string[] = SUPPORTED_DESTINATIONS.map(
   (destination) => destination.split(' ')[0].toLowerCase()
 )
 
@@ -45,4 +55,4 @@ export const DESTINATION_KEYS: string[] = DESTINATIONS.map(
  * Rendered as "One pipeline · N destinations" beside the hero band and as the
  * hero stat. Derived, so adding a destination updates every count at once.
  */
-export const DESTINATION_COUNT = DESTINATIONS.length
+export const DESTINATION_COUNT = LAUNCH_DESTINATIONS.length

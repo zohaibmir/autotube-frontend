@@ -134,7 +134,14 @@ test('every public page has unique metadata, one H1, and valid local links in ra
       }
     }
     const knownPaths = new Set([...publicRoutes.map((route) => route.path), '/login', '/signup', '/forgot-password', '/reset-password'])
-    for (const href of links) expect(knownPaths.has(href) || href.startsWith('/app/'), `Broken internal link: ${href}`).toBe(true)
+    for (const href of links) {
+      const isStaticAsset = href.startsWith('/videos/') || href.startsWith('/art-styles/')
+      if (isStaticAsset) {
+        expect((await request.get(href)).status(), `Missing static asset: ${href}`).toBe(200)
+      } else {
+        expect(knownPaths.has(href) || href.startsWith('/app/'), `Broken internal link: ${href}`).toBe(true)
+      }
+    }
     const image = await request.get('/og-image.png')
     expect(image.status()).toBe(200)
     expect(image.headers()['content-type']).toContain('image/png')

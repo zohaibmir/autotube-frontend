@@ -17,9 +17,9 @@ const categories = [
   {
     category: 'Getting started',
     faqs: [
-      { q: 'How do I create my first video?', a: "Sign up free, connect your YouTube channel, click 'New Job', enter a topic, and submit. The pipeline runs automatically - you'll get notified when it's ready." },
+      { q: 'How do I create my first video?', a: "Sign up free, choose or create a channel profile, start New Video, review the generated assets, and submit the production. Connect YouTube when you are ready to publish." },
       { q: 'Do I need any technical knowledge?', a: 'None at all. The workflow is entirely point-and-click. If you can use a web browser, you can use this platform.' },
-      { q: 'How long does a video take to generate?', a: 'Most videos are ready in 3–8 minutes. A 60-second Short takes ~2–3 minutes; a 10-minute video takes 6–10 minutes.' },
+      { q: 'How long does a video take to generate?', a: 'It depends on duration, visuals, provider availability, and render capacity. The Jobs page reports the current stage and an actual failure if a provider or render step cannot complete; render time is not guaranteed.' },
     ],
   },
   {
@@ -27,14 +27,14 @@ const categories = [
     faqs: [
       { q: 'Will my audience know it was AI-generated?', a: "Two separate questions. On quality, our target is a production that stands up next to a manually made video. On disclosure, the content must be labelled: YouTube requires realistic synthetic content to be flagged, and if your audience is in the EU the AI Act requires a clear disclosure. We set YouTube's 'altered or synthetic content' flag on upload by default, so that part is done for you - but keep it accurate, and add an on-screen or description note where the content is realistic." },
       { q: 'Can I customise the script before it renders?', a: "Yes. Every job has a review step where you can modify the script, change the title, or swap out visuals before rendering starts." },
-      { q: 'What languages are supported?', a: '80+ languages for voiceover and script, including English, Spanish, Portuguese, French, German, Arabic, Hindi, Urdu, Bengali, Indonesian, Japanese, Korean, Mandarin, and Cantonese. Scripts are generated natively in your chosen language.' },
+      { q: 'What languages are supported?', a: 'The app lists the currently available script and voice languages. Choose the channel language before review so narration, captions, metadata, and upload language remain consistent.' },
     ],
   },
   {
     category: 'Platforms & distribution',
     faqs: [
-      { q: 'Which platforms can I publish to?', a: "YouTube (long-form and Shorts), Instagram Reels, TikTok, Facebook Reels, Telegram channels, and Reddit (as a link post to the subreddits you choose). X (Twitter) and Pinterest are next on the roadmap." },
-      { q: 'Can I schedule when my video publishes?', a: 'Yes. Every job has a "Publish at" option - pick any future date and time and the video will upload and go public automatically.' },
+      { q: 'Which platforms can I publish to?', a: 'The supported launch destinations are YouTube long-form and YouTube Shorts. Additional social integrations may be available after you connect and verify each platform; they are not required for the core workflow.' },
+      { q: 'Can I schedule when my video publishes?', a: 'Scheduled publishing is available for jobs with a connected YouTube channel. Review the destination, timezone, visibility, and channel authorization before enabling the schedule.' },
       { q: 'Can I manage multiple YouTube channels?', a: `Yes. Free, Own Keys and Starter: ${channelCount('starter')}, Pro: ${channelCount('pro')}, Studio: ${channelCount('studio')}, Agency: ${channelCount('agency').toLowerCase()} - each with independent settings, voices, and branding.` },
     ],
   },
@@ -55,7 +55,7 @@ const categories = [
     category: 'Security & privacy',
     faqs: [
       { q: 'Is my YouTube data safe?', a: "We use OAuth 2.0 with minimal scopes - only permissions needed to upload on your behalf. We never store your YouTube password." },
-      { q: 'Do you train AI on my videos?', a: 'No. Your content is never used to train our models. We use third-party foundation models under data processing agreements that prohibit training on customer data.' },
+      { q: 'Do you train AI on my videos?', a: 'Vidora does not use customer content to train its own models. Provider behavior is governed by the current provider terms and selected data policies described in our Privacy Policy and provider settings.' },
     ],
   },
 ]

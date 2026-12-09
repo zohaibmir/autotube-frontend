@@ -3,11 +3,15 @@ import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Sparkles, ChevronRight, Loader2, Check, X, Plus, Trash2, Lock,
-  ExternalLink, AlertCircle, Music2, Mic, User, Image,
+  ExternalLink, AlertCircle, Music2, Mic, User, Image, Download,
   ChevronDown, ChevronUp, Wand2,
 } from 'lucide-react'
-import { kidsApi, characterApi, channelsApi, billingApi } from '@api/services'
+import {
+  kidsApi, characterApi, channelsApi, billingApi, voiceApi,
+  type AnimationProviderReadiness, type AnimationQualityReport,
+} from '@api/services'
 import { apiErrorMessage } from '@lib/apiError'
+import { useAuthStore } from '@store/auth'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -39,7 +43,11 @@ interface GenData {
   youtube_url?: string
   error?: string
   character_profile_name?: string
+  character_profile_names?: string[]
+  quality_report?: AnimationQualityReport
   channel?: string
+  visibility?: 'private' | 'unlisted' | 'public'
+  publish_error?: string
 }
 
 /** Server-computed price for an animated episode (POST /animated/quote). */
@@ -47,6 +55,7 @@ type AnimationResolution = '720p' | '1080p'
 const ANIMATION_RESOLUTIONS: AnimationResolution[] = ['720p', '1080p']
 
 interface EpisodeQuote {
+  video_provider?: 'kling' | 'minimax'
   segments: number
   clips: number
   generated_seconds: number
@@ -94,6 +103,7 @@ interface CharProfile {
   world_lock?: string
   character_lock?: string
   continuity_notes?: string
+  voice_assignments?: Record<string, string>
   image_data_url?: string
   is_active?: boolean
 }
@@ -181,10 +191,16 @@ function SetupForm({
   channels,
   onSubmit,
   loading,
+  readiness,
+  checkingProvider,
+  onCheckProvider,
 }: {
   channels: any[]
   onSubmit: (form: SetupValues) => void
   loading: boolean
+  readiness?: AnimationProviderReadiness
+  checkingProvider: boolean
+  onCheckProvider: () => void
 }) {
   const [form, setForm] = useState<SetupValues>({
     title: '', style: 'bright kids-friendly animation',
@@ -194,8 +210,19 @@ function SetupForm({
   const set = (k: keyof SetupValues) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setForm(prev => ({ ...prev, [k]: e.target.value }))
 
+  useEffect(() => {
+    if (form.channel || channels.length === 0) return
+    const preferred = channels.find(channel => channel.is_default) ?? channels[0]
+    if (preferred?.slug) setForm(current => ({ ...current, channel: preferred.slug }))
+  }, [channels, form.channel])
+
   return (
     <div className="space-y-4">
+      <ProviderReadinessCard
+        readiness={readiness}
+        checking={checkingProvider}
+        onCheck={onCheckProvider}
+      />
       <div className="grid grid-cols-2 gap-4">
         {/* Title */}
         <div className="col-span-2">
@@ -214,11 +241,33 @@ function SetupForm({
         {/* Style */}
         <div>
           <label className="block text-[11px] font-medium text-[#525252] mb-1">Animation style</label>
+          <div className="grid grid-cols-2 gap-2 mb-2">
+            {[
+              ['bright kids-friendly animation', 'Storybook'],
+              ['cinematic 3D animated film', 'Cinematic 3D'],
+              ['soft watercolor animated illustration', 'Watercolor'],
+              ['bold comic animation with clean shapes', 'Comic'],
+            ].map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setForm(current => ({ ...current, style: value }))}
+                className={cn(
+                  'h-8 px-2.5 rounded-md border text-[11px] text-left transition-colors',
+                  form.style === value
+                    ? 'border-[#0A0A0A] bg-[#F5F5F5] text-[#0A0A0A]'
+                    : 'border-[#E5E5E5] bg-white text-[#525252] hover:border-[#A3A3A3]',
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <input
             type="text"
             value={form.style}
             onChange={set('style')}
-            placeholder="bright kids-friendly animation"
+            placeholder="Custom style (optional)"
             className="w-full h-9 px-3 text-[13px] text-[#0A0A0A] bg-white border border-[#E5E5E5] rounded-md focus:outline-none focus:border-[#0A0A0A] transition-colors placeholder-[#A3A3A3]"
           />
         </div>
@@ -284,7 +333,7 @@ function SetupForm({
         <p className="text-[11px] text-[#A3A3A3]">AI will generate song lyrics + {'>'}24 animation segments</p>
         <button
           onClick={() => form.title.trim() && onSubmit(form)}
-          disabled={loading || !form.title.trim()}
+          disabled={loading || !form.title.trim() || readiness?.ready === false}
           className="flex items-center gap-2 h-9 px-5 bg-[#0A0A0A] text-white text-[13px] font-medium rounded-md hover:bg-[#262626] disabled:opacity-40 transition-colors"
         >
           {loading
@@ -304,6 +353,50 @@ interface SetupValues {
   outline: string
   channel: string
   audioMode: string
+}
+
+function ProviderReadinessCard({
+  readiness,
+  checking,
+  onCheck,
+}: {
+  readiness?: AnimationProviderReadiness
+  checking: boolean
+  onCheck: () => void
+}) {
+  const ready = readiness?.ready === true
+  return (
+    <div className={cn(
+      'rounded-md border px-3 py-2.5',
+      ready ? 'border-emerald-200 bg-emerald-50' : 'border-amber-200 bg-amber-50',
+    )}>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className={cn('text-[12px] font-medium', ready ? 'text-emerald-800' : 'text-amber-900')}>
+            {readiness
+              ? `${readiness.provider === 'kling' ? 'Kling' : 'MiniMax'} · ${readiness.model} · ${readiness.resolution}`
+              : 'Checking animation provider…'}
+          </p>
+          <p className={cn('text-[11px] mt-1', ready ? 'text-emerald-700' : 'text-amber-800')}>
+            {readiness
+              ? `${readiness.funding === 'byok' ? 'Your provider key' : 'Vidora credits'} — ${readiness.message}`
+              : 'We select the best available provider for your account.'}
+          </p>
+          {readiness && !ready && (
+            <p className="text-[11px] text-amber-900 mt-1">{readiness.action}</p>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={onCheck}
+          disabled={checking}
+          className="shrink-0 h-7 px-2.5 rounded border border-current text-[10px] font-medium disabled:opacity-50"
+        >
+          {checking ? 'Checking…' : 'Check provider'}
+        </button>
+      </div>
+    </div>
+  )
 }
 
 // ── Loading Card ──────────────────────────────────────────────────────────────
@@ -328,10 +421,10 @@ function LoadingCard({ message, onCancel }: { message: string; onCancel?: () => 
 // Every video model bills per SECOND generated, so generating a unique clip for
 // every scene of a 3-minute episode is ~$12.60. Lower coverage renders faster.
 const COVERAGE_PRESETS = [
-  { label: 'Every scene', ratio: 1.0 },
-  { label: 'Most scenes', ratio: 0.5 },
-  { label: 'Key scenes', ratio: 0.3 },
-  { label: 'Minimal', ratio: 0.15 },
+  { label: 'Efficient', detail: 'Key moments', ratio: 0.15 },
+  { label: 'Recommended', detail: 'Balanced', ratio: 0.3 },
+  { label: 'More motion', detail: 'More clips', ratio: 0.5 },
+  { label: 'Every scene', detail: 'Maximum detail', ratio: 1.0 },
 ]
 
 function ReviewCard({
@@ -373,6 +466,7 @@ function ReviewCard({
   const [busyScene, setBusyScene] = useState<number | null>(null)
   const [savedScene, setSavedScene] = useState<number | null>(null)
   const [sceneError, setSceneError] = useState<string | null>(null)
+  const [quality, setQuality] = useState<AnimationQualityReport | undefined>(genData.quality_report)
 
   // Coverage lives in the parent so the dial and the pre-render confirm share a
   // single source. The clip count and the price come back from the server's
@@ -408,6 +502,14 @@ function ReviewCard({
   // crash instead of "you need N credits, you have M".
   const sceneErrorText = (e: any) => apiErrorMessage(e, 'Something went wrong')
 
+  useEffect(() => {
+    let cancelled = false
+    kidsApi.quality(genId)
+      .then(report => { if (!cancelled) setQuality(report) })
+      .catch(e => { if (!cancelled) setSceneError(sceneErrorText(e)) })
+    return () => { cancelled = true }
+  }, [genId])
+
   const replaceScene = (scene: SceneSegment) =>
     setSegments(prev =>
       prev.map(s => (s.segment_number === scene.segment_number ? scene : s)))
@@ -429,6 +531,7 @@ function ReviewCard({
         speaker: patch.speaker,
       })
       replaceScene(res.scene)
+      setQuality(res.quality)
       flashSaved(seg.segment_number)
     } catch (e) {
       setSceneError(sceneErrorText(e))
@@ -443,6 +546,7 @@ function ReviewCard({
     try {
       const res = await kidsApi.rerollScene({ genId, sceneIndex: seg.segment_number })
       replaceScene(res.scene)
+      setQuality(res.quality)
       flashSaved(seg.segment_number)
     } catch (e) {
       setSceneError(sceneErrorText(e))
@@ -461,6 +565,7 @@ function ReviewCard({
     try {
       const res = await kidsApi.reorderScenes({ genId, order })
       setSegments(res.segments)
+      setQuality(res.quality)
     } catch (e) {
       setSceneError(sceneErrorText(e))
     } finally {
@@ -476,13 +581,27 @@ function ReviewCard({
   return (
     <div className="space-y-4">
       {/* Character profile used */}
-      {genData.character_profile_name && (
+      {(genData.character_profile_names?.length || genData.character_profile_name) && (
         <div className="flex items-center gap-2 px-3 py-2 bg-purple-50 border border-purple-100 rounded-md">
           <User size={12} strokeWidth={1.5} className="text-purple-600" />
           <p className="text-[11px] text-purple-700 font-medium">
-            Character profile applied: <span className="font-semibold">{genData.character_profile_name}</span>
+            Active character cast applied:{' '}
+            <span className="font-semibold">
+              {(genData.character_profile_names?.length
+                ? genData.character_profile_names
+                : [genData.character_profile_name]).filter(Boolean).join(', ')}
+            </span>
           </p>
         </div>
+      )}
+
+      {quality && (
+        <QualitySummaryCard
+          quality={quality}
+          provider={quote?.video_provider}
+          resolution={quote?.resolution ?? resolution}
+          credits={quote?.credits ?? creditsCost ?? null}
+        />
       )}
 
       {/* Song / Narration prompt */}
@@ -650,9 +769,9 @@ function ReviewCard({
           {cannotAfford ? (
             <>This animation needs <strong>{creditsCost} credits</strong> and you have <strong>{creditsRemaining}</strong>. <Link to="/app/billing" className="underline font-medium hover:opacity-80">Upgrade or top up</Link> to render it.</>
           ) : creditsRemaining != null && creditsCost != null ? (
-            <>Approving will generate audio (Suno/Mureka) and animation (Kling AI) and use <strong>{creditsCost} credits</strong> of your <strong>{creditsRemaining}</strong>. Review carefully before proceeding.</>
+            <>Rendering uses <strong>{creditsCost} credits</strong> from your <strong>{creditsRemaining}</strong>. It creates a private preview and does not publish anything.</>
           ) : (
-            <>Approving will generate audio (Suno/Mureka) and animation (Kling AI) - this consumes API credits. Review carefully before proceeding.</>
+            <>This creates a private preview and consumes animation credits. Nothing is published automatically.</>
           )}
         </p>
       </div>
@@ -664,7 +783,7 @@ function ReviewCard({
         <div className="border border-[#E5E5E5] rounded-md p-3 space-y-2">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <p className="text-[11px] font-medium text-[#525252] uppercase tracking-wide">
-              Animation coverage
+              Animation quality
             </p>
             <span className="text-[10px] text-[#525252]">
               {coverageClips} of {segments.length} scenes
@@ -683,7 +802,8 @@ function ReviewCard({
                     : 'border-[#E5E5E5] text-[#525252] hover:border-[#D4D4D4]'
                 }`}
               >
-                {p.label}
+                <span>{p.label}</span>
+                <span className="block text-[9px] opacity-70">{p.detail}</span>
               </button>
             ))}
           </div>
@@ -736,16 +856,76 @@ function ReviewCard({
         </button>
         <button
           onClick={() => onApprove(coverage)}
-          disabled={approving || cannotAfford}
+          disabled={approving || cannotAfford || quality?.ready === false}
           className="flex items-center gap-2 h-9 px-5 bg-[#0A0A0A] text-white text-[13px] font-medium rounded-md hover:bg-[#262626] disabled:opacity-40 transition-colors"
         >
           {approving
             ? <Loader2 size={13} strokeWidth={1.5} className="animate-spin" />
             : <Check size={13} strokeWidth={1.5} />
           }
-          Approve & Create Video
+          Approve & Render Private Preview
         </button>
       </div>
+    </div>
+  )
+}
+
+function QualitySummaryCard({
+  quality,
+  provider,
+  resolution,
+  credits,
+}: {
+  quality: AnimationQualityReport
+  provider?: string
+  resolution: AnimationResolution
+  credits: number | null
+}) {
+  const duration = Math.round(quality.duration_seconds)
+  const minutes = Math.floor(duration / 60)
+  const seconds = duration % 60
+  return (
+    <div className={cn(
+      'rounded-md border p-3',
+      quality.ready ? 'border-emerald-200 bg-emerald-50' : 'border-red-200 bg-red-50',
+    )}>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className={cn('text-[12px] font-semibold', quality.ready ? 'text-emerald-900' : 'text-red-900')}>
+            {quality.ready ? 'Storyboard ready for approval' : 'Fix the storyboard before rendering'}
+          </p>
+          <p className="text-[11px] text-[#525252] mt-1">
+            {quality.scene_count} scenes · {minutes}:{String(seconds).padStart(2, '0')} ·{' '}
+            {provider ? `${provider === 'kling' ? 'Kling' : 'MiniMax'} at ${resolution}` : resolution}
+            {credits != null ? ` · ${credits} credits` : ''}
+          </p>
+          <p className="text-[11px] text-[#737373] mt-1">{quality.summary}</p>
+        </div>
+        <span className={cn(
+          'rounded-full px-2 py-1 text-[10px] font-semibold',
+          quality.ready ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800',
+        )}>
+          {quality.score}/100
+        </span>
+      </div>
+      {(quality.blockers.length > 0 || quality.warnings.length > 0) && (
+        <div className="mt-3 space-y-1.5">
+          {[...quality.blockers, ...quality.warnings].slice(0, 5).map((issue, index) => (
+            <div
+              key={`${issue.code}-${issue.scene ?? index}`}
+              className={cn(
+                'rounded px-2.5 py-2 text-[10px]',
+                quality.blockers.includes(issue)
+                  ? 'bg-red-100 text-red-800'
+                  : 'bg-amber-100 text-amber-800',
+              )}
+            >
+              <strong>{issue.scene ? `Scene ${issue.scene}: ` : ''}{issue.message}</strong>
+              <span className="ml-1">{issue.action}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -805,13 +985,19 @@ function MediaProgressCard({ genData }: { genData: GenData }) {
 
 function PublishForm({
   genData,
+  genId,
   channels,
   onPublish,
+  onPublishLater,
+  onAudioRemixed,
   publishing,
 }: {
   genData: GenData
+  genId: string
   channels: any[]
   onPublish: (form: PublishValues) => void
+  onPublishLater: () => void
+  onAudioRemixed: (generation: GenData) => void
   publishing: boolean
 }) {
   const result = genData.result ?? {}
@@ -819,8 +1005,29 @@ function PublishForm({
     title: genData.title ?? result.title ?? '',
     description: result.description ?? '',
     tags: result.tags ?? '',
-    channel: genData.result?.channel ?? '',
+    channel: genData.channel ?? genData.result?.channel ?? '',
+    visibility: genData.visibility ?? 'private',
   })
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [previewError, setPreviewError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    let objectUrl: string | null = null
+    kidsApi.preview(genId)
+      .then((blob) => {
+        if (!active) return
+        objectUrl = URL.createObjectURL(blob)
+        setPreviewUrl(objectUrl)
+      })
+      .catch(() => {
+        if (active) setPreviewError('Preview could not be loaded.')
+      })
+    return () => {
+      active = false
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [genId, genData.result?.video?.path])
 
   const set = (k: keyof PublishValues) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setForm(prev => ({ ...prev, [k]: e.target.value }))
@@ -830,9 +1037,41 @@ function PublishForm({
       <div className="flex items-start gap-2 px-3 py-2.5 bg-green-50 border border-green-100 rounded-md">
         <Check size={12} strokeWidth={1.5} className="text-green-600 mt-0.5 flex-shrink-0" />
         <p className="text-[11px] text-green-700 font-medium">
-          Video generated successfully. Review the metadata below and upload to YouTube.
+          Your private video preview is ready. Review it now and publish later when you are ready.
         </p>
       </div>
+
+      {previewUrl ? (
+        <div className="rounded-lg overflow-hidden bg-black">
+          <video
+            src={previewUrl}
+            controls
+            playsInline
+            preload="metadata"
+            className="w-full max-h-[420px]"
+          />
+        </div>
+      ) : (
+        <div className="h-28 flex items-center justify-center border border-[#E5E5E5] rounded-md bg-[#FAFAFA]">
+          {previewError
+            ? <span className="text-[11px] text-red-600">{previewError}</span>
+            : <Loader2 size={16} className="animate-spin text-[#A3A3A3]" />}
+        </div>
+      )}
+
+      {genData.publish_error && (
+        <div className="flex items-start gap-2 px-3 py-2.5 bg-red-50 border border-red-100 rounded-md">
+          <AlertCircle size={12} className="text-red-500 mt-0.5" />
+          <p className="text-[11px] text-red-700">
+            Publishing failed, but the video is still ready and no credits were charged again. {genData.publish_error}
+          </p>
+        </div>
+      )}
+
+      <AudioRemixPanel
+        genId={genId}
+        onRemixed={onAudioRemixed}
+      />
 
       <div>
         <label className="block text-[11px] font-medium text-[#525252] mb-1">YouTube Title</label>
@@ -876,9 +1115,40 @@ function PublishForm({
             {channels.map(c => <option key={c.slug} value={c.slug}>{c.name ?? c.slug}</option>)}
           </select>
         </div>
+        <div>
+          <label htmlFor="kids-review-visibility" className="block text-[11px] font-medium text-[#525252] mb-1">YouTube visibility</label>
+          <select
+            id="kids-review-visibility"
+            value={form.visibility}
+            onChange={set('visibility')}
+            className="w-full h-9 px-3 text-[13px] text-[#0A0A0A] bg-white border border-[#E5E5E5] rounded-md focus:outline-none focus:border-[#0A0A0A] transition-colors"
+          >
+            <option value="private">Private — recommended for review</option>
+            <option value="unlisted">Unlisted</option>
+            <option value="public">Public</option>
+          </select>
+        </div>
       </div>
 
-      <div className="flex items-center justify-end pt-1">
+      <div className="flex items-center justify-between gap-3 pt-1">
+        <div className="flex items-center gap-2">
+          {previewUrl && (
+            <a
+              href={previewUrl}
+              download
+              className="flex items-center gap-2 h-9 px-4 border border-[#E5E5E5] text-[#525252] text-[12px] font-medium rounded-md hover:border-[#A3A3A3] transition-colors"
+            >
+              <Download size={13} strokeWidth={1.5} /> Download
+            </a>
+          )}
+          <button
+            type="button"
+            onClick={onPublishLater}
+            className="h-9 px-3 text-[12px] font-medium text-[#525252] hover:text-[#0A0A0A] transition-colors"
+          >
+            Publish later
+          </button>
+        </div>
         <button
           onClick={() => onPublish(form)}
           disabled={publishing || !form.title.trim()}
@@ -888,7 +1158,154 @@ function PublishForm({
             ? <Loader2 size={13} strokeWidth={1.5} className="animate-spin" />
             : <ChevronRight size={13} strokeWidth={1.5} />
           }
-          Upload to YouTube
+          Publish to YouTube
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function AudioRemixPanel({
+  genId,
+  onRemixed,
+}: {
+  genId: string
+  onRemixed: (generation: GenData) => void
+}) {
+  const [mode, setMode] = useState<'voice' | 'music'>('voice')
+  const [voiceId, setVoiceId] = useState('')
+  const [musicPrompt, setMusicPrompt] = useState('Warm, playful instrumental story music with a gentle uplifting ending')
+  const [quote, setQuote] = useState<{ credits: number; duration_seconds: number } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [previewing, setPreviewing] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const { data: voices } = useQuery({
+    queryKey: ['voices-for-animation-remix'],
+    queryFn: () => voiceApi.list(),
+    staleTime: 300_000,
+  })
+  const voiceOptions = (voices?.groups ?? []).flatMap(group =>
+    group.voices.map(voice => ({ ...voice, group: group.label })),
+  )
+
+  useEffect(() => {
+    let cancelled = false
+    kidsApi.audioQuote(genId, mode)
+      .then(result => { if (!cancelled) setQuote(result) })
+      .catch(error => { if (!cancelled) setError(apiErrorMessage(error, 'Could not quote audio remix')) })
+    return () => { cancelled = true }
+  }, [genId, mode])
+
+  const previewVoice = async () => {
+    if (!voiceId) return
+    setPreviewing(true)
+    try {
+      const url = await voiceApi.preview(voiceId)
+      const audio = new Audio(url)
+      audio.onended = () => URL.revokeObjectURL(url)
+      await audio.play()
+    } catch {
+      setError('Could not play this voice preview.')
+    } finally {
+      setPreviewing(false)
+    }
+  }
+
+  const remix = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await kidsApi.audioRemix({
+        genId,
+        audioMode: mode,
+        voiceId: mode === 'voice' ? voiceId || undefined : undefined,
+        prompt: mode === 'music' ? musicPrompt : undefined,
+      })
+      onRemixed(result.generation)
+    } catch (remixError: any) {
+      setError(apiErrorMessage(remixError, 'Could not create the audio remix'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="rounded-lg border border-[#E5E5E5] p-4 space-y-3 bg-[#FAFAFA]">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-[12px] font-semibold text-[#0A0A0A]">Try a different soundtrack</p>
+          <p className="text-[10px] text-[#737373] mt-0.5">
+            Reuses the finished animation. No Kling render or visual credits are spent again.
+          </p>
+        </div>
+        {quote && (
+          <span className="shrink-0 rounded-full border border-[#E5E5E5] bg-white px-2 py-1 text-[10px] text-[#525252]">
+            {quote.credits} audio credits
+          </span>
+        )}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        {(['voice', 'music'] as const).map(value => (
+          <button
+            key={value}
+            type="button"
+            onClick={() => setMode(value)}
+            className={cn(
+              'h-8 rounded border text-[11px] font-medium transition-colors',
+              mode === value
+                ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
+                : 'bg-white text-[#525252] border-[#E5E5E5]',
+            )}
+          >
+            {value === 'voice' ? 'Voice narration' : 'Music soundtrack'}
+          </button>
+        ))}
+      </div>
+      {mode === 'voice' ? (
+        <div className="flex gap-2">
+          <select
+            value={voiceId}
+            onChange={event => setVoiceId(event.target.value)}
+            className="min-w-0 flex-1 h-8 px-2 text-[11px] border border-[#E5E5E5] rounded bg-white"
+          >
+            <option value="">Use channel voice</option>
+            {voiceOptions.slice(0, 80).map((voice, index) => (
+              <option key={`${voice.id}-${index}`} value={voice.id}>
+                {voice.name} · {voice.group}{voice.gender ? ` · ${voice.gender}` : ''}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={previewVoice}
+            disabled={!voiceId || previewing}
+            className="h-8 px-3 text-[11px] border border-[#D4D4D4] rounded bg-white disabled:opacity-40"
+          >
+            {previewing ? 'Playing…' : 'Preview voice'}
+          </button>
+        </div>
+      ) : (
+        <textarea
+          value={musicPrompt}
+          onChange={event => setMusicPrompt(event.target.value)}
+          rows={2}
+          placeholder="Describe the music mood…"
+          className="w-full px-3 py-2 text-[11px] border border-[#E5E5E5] rounded bg-white resize-none"
+        />
+      )}
+      {error && <p className="text-[10px] text-red-600">{error}</p>}
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-[10px] text-[#737373]">
+          Previous audio versions are preserved; the newest remix becomes the active preview.
+        </p>
+        <button
+          type="button"
+          onClick={remix}
+          disabled={busy || (mode === 'music' && !musicPrompt.trim())}
+          className="shrink-0 h-8 px-3 bg-[#0A0A0A] text-white text-[11px] rounded disabled:opacity-40 flex items-center gap-1.5"
+        >
+          {busy ? <Loader2 size={11} className="animate-spin" /> : <Wand2 size={11} />}
+          Create remix
         </button>
       </div>
     </div>
@@ -900,6 +1317,7 @@ interface PublishValues {
   description: string
   tags: string
   channel: string
+  visibility: 'private' | 'unlisted' | 'public'
 }
 
 // ── Success Card ──────────────────────────────────────────────────────────────
@@ -1011,15 +1429,19 @@ function CharEditPanel({
   onSave,
   onClose,
   onGenerateImage,
+  onAnalyzeImage,
   saving,
   generatingImage,
+  analyzingImage,
 }: {
   profile: CharProfile | null
   onSave: (data: Partial<CharProfile>) => void
   onClose: () => void
-  onGenerateImage: (characterLock: string, styleLock: string) => void
+  onGenerateImage: (characterLock: string, styleLock: string) => Promise<string | null>
+  onAnalyzeImage: (imageDataUrl: string, characterName: string) => Promise<Record<string, string> | null>
   saving: boolean
   generatingImage: boolean
+  analyzingImage: boolean
 }) {
   const isNew = !profile?.id
   const [form, setForm] = useState({
@@ -1028,6 +1450,9 @@ function CharEditPanel({
     style_lock: profile?.style_lock ?? '',
     world_lock: profile?.world_lock ?? '',
     continuity_notes: profile?.continuity_notes ?? '',
+    voice_id: profile?.voice_assignments?.[profile.profile_name ?? ''] ?? '',
+    reference_image_data_url: '',
+    generated_image_data_url: profile?.image_data_url ?? '',
   })
 
   // Reset form when profile changes
@@ -1038,11 +1463,34 @@ function CharEditPanel({
       style_lock: profile?.style_lock ?? '',
       world_lock: profile?.world_lock ?? '',
       continuity_notes: profile?.continuity_notes ?? '',
+      voice_id: profile?.voice_assignments?.[profile.profile_name ?? ''] ?? '',
+      reference_image_data_url: '',
+      generated_image_data_url: profile?.image_data_url ?? '',
     })
   }, [profile?.id])
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm(prev => ({ ...prev, [k]: e.target.value }))
+
+  const handleReferenceUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    if (!['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(file.type)) {
+      window.alert('Use a JPEG, PNG, GIF, or WebP image.')
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      window.alert('Reference images must be 5 MB or smaller.')
+      return
+    }
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result || ''))
+      reader.onerror = () => reject(reader.error)
+      reader.readAsDataURL(file)
+    })
+    setForm(prev => ({ ...prev, reference_image_data_url: dataUrl }))
+  }
 
   return (
     <aside className="w-[280px] flex-shrink-0 bg-white border-l border-[#E5E5E5] flex flex-col">
@@ -1060,11 +1508,55 @@ function CharEditPanel({
 
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
         {/* Character image preview */}
-        {profile?.image_data_url && (
+        {form.generated_image_data_url || form.reference_image_data_url ? (
           <div className="w-full aspect-square rounded-md overflow-hidden bg-[#F5F5F5]">
-            <img src={profile.image_data_url} alt="Character" className="w-full h-full object-cover" />
+            <img
+              src={form.generated_image_data_url || form.reference_image_data_url}
+              alt={form.generated_image_data_url ? 'Generated character' : 'Uploaded reference'}
+              className="w-full h-full object-cover"
+            />
           </div>
-        )}
+        ) : null}
+        <div>
+          <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-wide mb-1">
+            Reference picture
+          </label>
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/gif,image/webp"
+            onChange={handleReferenceUpload}
+            className="block w-full text-[10px] text-[#525252] file:mr-2 file:rounded file:border-0 file:bg-[#F5F5F5] file:px-2 file:py-1.5"
+          />
+          <div className="flex gap-2 mt-2">
+            <button
+              type="button"
+              onClick={async () => {
+                if (!form.reference_image_data_url) return
+                const locks = await onAnalyzeImage(form.reference_image_data_url, form.profile_name)
+                if (locks) setForm(prev => ({ ...prev, ...locks }))
+              }}
+              disabled={!form.reference_image_data_url || analyzingImage || !form.profile_name.trim()}
+              className="flex-1 flex items-center justify-center gap-1 h-7 border border-[#E5E5E5] rounded text-[10px] text-[#525252] disabled:opacity-40"
+            >
+              {analyzingImage
+                ? <Loader2 size={10} className="animate-spin" />
+                : <Sparkles size={10} />}
+              Analyze reference
+            </button>
+            {form.reference_image_data_url && (
+              <button
+                type="button"
+                onClick={() => setForm(prev => ({ ...prev, reference_image_data_url: '' }))}
+                className="h-7 px-2 border border-[#E5E5E5] rounded text-[10px] text-[#525252]"
+              >
+                Remove
+              </button>
+            )}
+          </div>
+          <p className="text-[9px] text-[#A3A3A3] mt-1">
+            Upload is analysis-only. It fills editable locks and is not saved as the character image.
+          </p>
+        </div>
 
         <div>
           <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-wide mb-1">Name</label>
@@ -1121,10 +1613,25 @@ function CharEditPanel({
           />
         </div>
 
-        {/* Generate image */}
+        <div>
+          <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-wide mb-1">
+            Character voice ID
+          </label>
+          <input
+            value={form.voice_id}
+            onChange={set('voice_id')}
+            placeholder="Optional — uses channel/episode voice when empty"
+            className="w-full h-8 px-2.5 text-[12px] border border-[#E5E5E5] rounded"
+          />
+        </div>
+
+        {/* Generate a reference only when the customer did not upload one. */}
         {form.character_lock && (
           <button
-            onClick={() => onGenerateImage(form.character_lock, form.style_lock)}
+            onClick={async () => {
+              const imageDataUrl = await onGenerateImage(form.character_lock, form.style_lock)
+              if (imageDataUrl) setForm(prev => ({ ...prev, generated_image_data_url: imageDataUrl }))
+            }}
             disabled={generatingImage}
             className="w-full flex items-center justify-center gap-1.5 h-8 border border-[#E5E5E5] text-[11px] text-[#525252] rounded hover:border-[#D4D4D4] disabled:opacity-40 transition-colors"
           >
@@ -1132,14 +1639,22 @@ function CharEditPanel({
               ? <Loader2 size={11} strokeWidth={1.5} className="animate-spin" />
               : <Image size={11} strokeWidth={1.5} />
             }
-            {profile?.image_data_url ? 'Regenerate image' : 'Generate character image'}
+            Generate character image
           </button>
+        )}
+        {form.generated_image_data_url && (
+          <p className="text-[9px] text-[#A3A3A3]">
+            The generated character image will be saved. The uploaded picture is only used as analysis input.
+          </p>
         )}
       </div>
 
       <div className="px-4 py-3 border-t border-[#E5E5E5]">
         <button
-          onClick={() => onSave(form)}
+          onClick={() => onSave({
+            ...form,
+            image_data_url: form.generated_image_data_url,
+          })}
           disabled={saving || !form.profile_name.trim()}
           className="w-full flex items-center justify-center gap-1.5 h-8 bg-[#0A0A0A] text-white text-[12px] font-medium rounded hover:bg-[#262626] disabled:opacity-40 transition-colors"
         >
@@ -1225,6 +1740,7 @@ function AIGenerateModal({
 
 export default function KidsPage() {
   const qc = useQueryClient()
+  const user = useAuthStore(state => state.user)
 
   // ── Tab state ──────────────────────────────────────────────────────────────
   const [tab, setTab] = useState<PageTab>('video')
@@ -1236,6 +1752,16 @@ export default function KidsPage() {
   const [error, setError] = useState<string | null>(null)
   const [approving, setApproving] = useState(false)
   const [publishing, setPublishing] = useState(false)
+  const [savedForLater, setSavedForLater] = useState(false)
+  const animationStorageKey = user?.id ? `vidora.animation.generation.${user.id}` : null
+
+  useEffect(() => {
+    if (!animationStorageKey || genId) return
+    const stored = window.localStorage.getItem(animationStorageKey)
+    if (!stored) return
+    setGenId(stored)
+    setPhase('gen_loading')
+  }, [animationStorageKey, genId])
 
   // ── Characters state ───────────────────────────────────────────────────────
   const [charChannel, setCharChannel] = useState('')
@@ -1243,12 +1769,18 @@ export default function KidsPage() {
   const [showEditPanel, setShowEditPanel] = useState(false)
   const [charSaving, setCharSaving] = useState(false)
   const [charGeneratingImage, setCharGeneratingImage] = useState(false)
+  const [charAnalyzingImage, setCharAnalyzingImage] = useState(false)
   const [showAIModal, setShowAIModal] = useState(false)
   const [aiGenerating, setAIGenerating] = useState(false)
 
   // ── Shared data ────────────────────────────────────────────────────────────
   const { data: channelsData } = useQuery({ queryKey: ['channels'], queryFn: () => channelsApi.list() })
   const channels: any[] = channelsData ?? []
+  useEffect(() => {
+    if (charChannel || channels.length === 0) return
+    const preferred = channels.find(channel => channel.is_default) ?? channels[0]
+    if (preferred?.slug) setCharChannel(preferred.slug)
+  }, [channels, charChannel])
 
   // W8: credit balance + recipe costs for the pre-render confirm in the review
   // step (an animated episode is the most expensive thing a user can click).
@@ -1268,6 +1800,26 @@ export default function KidsPage() {
   const [resolution, setResolution] = useState<AnimationResolution>('720p')
   const [quote, setQuote] = useState<EpisodeQuote | null>(null)
   const episodeCost = quote?.credits ?? null
+  const [checkingProvider, setCheckingProvider] = useState(false)
+  const [providerReadiness, setProviderReadiness] = useState<AnimationProviderReadiness>()
+
+  const checkProvider = useCallback(async (probe = false) => {
+    setCheckingProvider(true)
+    try {
+      const result = await kidsApi.readiness(resolution, probe)
+      setProviderReadiness(result)
+      return result
+    } catch (e: any) {
+      setError(apiErrorMessage(e, 'Could not check the animation provider'))
+      return undefined
+    } finally {
+      setCheckingProvider(false)
+    }
+  }, [resolution])
+
+  useEffect(() => {
+    void checkProvider(false)
+  }, [checkProvider])
 
   useEffect(() => {
     if (phase !== 'review' || !genId) return
@@ -1301,15 +1853,21 @@ export default function KidsPage() {
           clearInterval(interval)
           return
         }
-        if (phase === 'gen_loading' && data.status === 'prompts_ready') {
+        if (data.status === 'prompts_ready') {
           setPhase('review')
           clearInterval(interval)
-        } else if (phase === 'media_loading' && data.status === 'media_ready') {
+        } else if (data.status === 'media_ready') {
           setPhase('publish_form')
           clearInterval(interval)
-        } else if (phase === 'publishing' && data.status === 'published') {
+        } else if (data.status === 'published') {
           setPhase('done')
           clearInterval(interval)
+        } else if (data.status === 'generating_media') {
+          setPhase('media_loading')
+        } else if (data.status === 'interrupted' || data.status === 'failed') {
+          setPhase('setup')
+        } else if (data.status === 'generating') {
+          setPhase('gen_loading')
         }
       } catch (e) {
         // transient - keep polling
@@ -1333,16 +1891,19 @@ export default function KidsPage() {
       })
       if (!res.ok || !res.gen_id) throw new Error(res.error ?? 'No gen_id returned')
       setGenId(res.gen_id)
+      if (animationStorageKey) window.localStorage.setItem(animationStorageKey, res.gen_id)
     } catch (e: any) {
       setError(apiErrorMessage(e, 'Failed to start generation'))
       setPhase('setup')
     }
-  }, [])
+  }, [animationStorageKey])
 
   const handleApprove = useCallback(async (coverageRatio?: number) => {
     if (!genId) return
     setApproving(true)
     try {
+      const provider = await checkProvider(true)
+      if (!provider?.ready) return
       await kidsApi.approve(genId, coverageRatio, resolution)
       setPhase('media_loading')
       // W8: the episode charge happens in the worker; refresh the sidebar chip.
@@ -1352,7 +1913,7 @@ export default function KidsPage() {
     } finally {
       setApproving(false)
     }
-  }, [genId, qc, resolution])
+  }, [checkProvider, genId, qc, resolution])
 
   const handlePublish = useCallback(async (form: PublishValues) => {
     if (!genId) return
@@ -1372,7 +1933,38 @@ export default function KidsPage() {
     setGenId(null)
     setGenData(null)
     setError(null)
+    setSavedForLater(false)
+    if (animationStorageKey) window.localStorage.removeItem(animationStorageKey)
+  }, [animationStorageKey])
+
+  const handlePublishLater = useCallback(() => {
+    setSavedForLater(true)
+    setPhase('setup')
   }, [])
+
+  const handleOpenSavedPreview = useCallback(async () => {
+    if (!genId) return
+    try {
+      const data: GenData = await kidsApi.poll(genId)
+      setGenData(data)
+      setSavedForLater(false)
+      setPhase(data.status === 'published' ? 'done' : 'publish_form')
+    } catch (e: any) {
+      setError(apiErrorMessage(e, 'Could not open the saved preview'))
+    }
+  }, [genId])
+
+  const handleResume = useCallback(async () => {
+    if (!genId) return
+    try {
+      const result = await kidsApi.resume(genId)
+      setGenData(result.generation)
+      setPhase('review')
+      setError(null)
+    } catch (e) {
+      setError(apiErrorMessage(e, 'Could not restore this animation'))
+    }
+  }, [genId])
 
   // ── Handlers - Characters ──────────────────────────────────────────────────
   const handleSaveChar = useCallback(async (data: any) => {
@@ -1380,7 +1972,18 @@ export default function KidsPage() {
     setCharSaving(true)
     try {
       if (isNew) {
-        await characterApi.create({ channelSlug: charChannel, profileName: data.profile_name, ...data })
+        await characterApi.create({
+          channelSlug: charChannel,
+          profileName: data.profile_name,
+          characterLock: data.character_lock,
+          styleLock: data.style_lock,
+          worldLock: data.world_lock,
+          continuityNotes: data.continuity_notes,
+          voiceAssignments: data.voice_id
+            ? { [data.profile_name]: data.voice_id }
+            : {},
+          imageDataUrl: data.image_data_url,
+        })
       } else {
         await characterApi.update((editChar as CharProfile).id, {
           profileName: data.profile_name,
@@ -1388,6 +1991,10 @@ export default function KidsPage() {
           styleLock: data.style_lock,
           worldLock: data.world_lock,
           continuityNotes: data.continuity_notes,
+          voiceAssignments: data.voice_id
+            ? { [data.profile_name]: data.voice_id }
+            : {},
+          imageDataUrl: data.image_data_url,
         })
       }
       refetchChars()
@@ -1432,12 +2039,30 @@ export default function KidsPage() {
         await characterApi.update((editChar as CharProfile).id, { imageDataUrl: res.image_data_url })
         refetchChars()
       }
+      return res.image_data_url ?? null
     } catch (e: any) {
-      setError(e.message)
+      setError(apiErrorMessage(e, 'Could not generate the character image'))
+      return null
     } finally {
       setCharGeneratingImage(false)
     }
   }, [editChar, refetchChars])
+
+  const handleAnalyzeImage = useCallback(async (imageDataUrl: string, characterName: string) => {
+    setCharAnalyzingImage(true)
+    try {
+      const result = await characterApi.analyzeReferenceImage({
+        imageDataUrl,
+        characterName,
+      })
+      return result.locks ?? null
+    } catch (e) {
+      setError(apiErrorMessage(e, 'Could not analyze this reference image'))
+      return null
+    } finally {
+      setCharAnalyzingImage(false)
+    }
+  }, [])
 
   const handleAIGenerate = useCallback(async (params: any) => {
     setAIGenerating(true)
@@ -1450,7 +2075,7 @@ export default function KidsPage() {
         personality: params.personality,
       })
       // Pre-fill the edit panel with AI-generated values
-      const generated = res.profile ?? res
+      const generated = res.profile ?? res.locks ?? res
       setEditChar({
         id: 0,
         channel_slug: charChannel,
@@ -1526,11 +2151,43 @@ export default function KidsPage() {
                 <div className="flex items-start gap-2 mb-4 px-3 py-2.5 bg-red-50 border border-red-100 rounded-md">
                   <AlertCircle size={12} strokeWidth={1.5} className="text-red-500 mt-0.5 flex-shrink-0" />
                   <p className="text-[11px] text-red-700">{error}</p>
+                  {genId && (
+                    <button
+                      type="button"
+                      onClick={handleResume}
+                      className="ml-auto shrink-0 underline font-medium"
+                    >
+                      Restore animation
+                    </button>
+                  )}
                 </div>
               )}
 
               {phase === 'setup' && (
-                <SetupForm channels={channels} onSubmit={handleGenerate} loading={false} />
+                <>
+                  {savedForLater && genData && (
+                    <div className="flex items-center justify-between gap-3 mb-4 px-3 py-2.5 bg-[#F5F5F5] border border-[#E5E5E5] rounded-md">
+                      <p className="text-[11px] text-[#525252]">
+                        <strong className="text-[#0A0A0A]">{genData.title ?? 'Your animation'}</strong> is saved privately and ready to publish later.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleOpenSavedPreview}
+                        className="shrink-0 text-[11px] font-medium underline text-[#0A0A0A]"
+                      >
+                        Open preview
+                      </button>
+                    </div>
+                  )}
+                  <SetupForm
+                    channels={channels}
+                    onSubmit={handleGenerate}
+                    loading={false}
+                    readiness={providerReadiness}
+                    checkingProvider={checkingProvider}
+                    onCheckProvider={() => void checkProvider(true)}
+                  />
+                </>
               )}
 
               {phase === 'gen_loading' && (
@@ -1562,7 +2219,18 @@ export default function KidsPage() {
               )}
 
               {phase === 'publish_form' && genData && (
-                <PublishForm genData={genData} channels={channels} onPublish={handlePublish} publishing={publishing} />
+                <PublishForm
+                  genData={genData}
+                  genId={genId ?? ''}
+                  channels={channels}
+                  onPublish={handlePublish}
+                  onPublishLater={handlePublishLater}
+                  onAudioRemixed={data => {
+                    setGenData(data)
+                    setError(null)
+                  }}
+                  publishing={publishing}
+                />
               )}
 
               {phase === 'publishing' && (
@@ -1589,7 +2257,6 @@ export default function KidsPage() {
                   onChange={e => setCharChannel(e.target.value)}
                   className="h-8 pl-2 pr-6 text-[12px] text-[#525252] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A]"
                 >
-                  <option value="">All channels</option>
                   {channels.map(c => <option key={c.slug} value={c.slug}>{c.name ?? c.slug}</option>)}
                 </select>
                 <span className="text-[11px] text-[#A3A3A3]">{profiles.length} character{profiles.length !== 1 ? 's' : ''}</span>
@@ -1598,6 +2265,7 @@ export default function KidsPage() {
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => setShowAIModal(true)}
+                  disabled={!charChannel}
                   className="flex items-center gap-1.5 h-8 px-3 border border-[#E5E5E5] bg-white text-[12px] text-[#525252] rounded hover:border-[#D4D4D4] transition-colors"
                 >
                   <Wand2 size={12} strokeWidth={1.5} /> AI Generate
@@ -1607,6 +2275,7 @@ export default function KidsPage() {
                     setEditChar({ id: 0, channel_slug: charChannel, profile_name: '' } as CharProfile)
                     setShowEditPanel(true)
                   }}
+                  disabled={!charChannel}
                   className="flex items-center gap-1.5 h-8 px-3 bg-[#0A0A0A] text-white text-[12px] rounded hover:bg-[#262626] transition-colors"
                 >
                   <Plus size={12} strokeWidth={1.5} /> New Character
@@ -1654,8 +2323,10 @@ export default function KidsPage() {
               onSave={handleSaveChar}
               onClose={() => setShowEditPanel(false)}
               onGenerateImage={handleGenerateImage}
+              onAnalyzeImage={handleAnalyzeImage}
               saving={charSaving}
               generatingImage={charGeneratingImage}
+              analyzingImage={charAnalyzingImage}
             />
           )}
         </div>

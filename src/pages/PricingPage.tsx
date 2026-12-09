@@ -67,7 +67,7 @@ const plans: Plan[] = [
       `${OWN_KEYS_RENDER_CAP} renders / month`,
       channelPhrase('own_keys', 'YouTube channel'),
       'Animated episodes on your own Kling or MiniMax key',
-      'Scheduler, analytics & social auto-post',
+      'Scheduler and connected-channel analytics',
       'No platform fee on your own keys',
       'Top up credits to use our keys for a single job',
     ],
@@ -99,7 +99,7 @@ const plans: Plan[] = [
       `~${perMonth('pro', ANIMATED_EPISODE.defaultCredits)} animated episodes / month`,
       'No platform fee on your own keys',
       'Scheduler, queue & content calendar',
-      'Analytics + auto-post to IG, FB, TikTok, Telegram & Reddit',
+      'Analytics, queue, and verified YouTube publishing',
       'Email support',
     ],
   },
@@ -246,7 +246,7 @@ export default function PricingPage() {
           <p className="text-gray-500" style={{ fontSize: 13.5, lineHeight: 1.7, marginTop: 16 }}>
             Month-to-month, or pay yearly and get two months free. Cancel any time. Already pay
             for Claude, OpenAI, Gemini, Kling or ElevenLabs?{' '}
-            <Link to="/app/settings" className="font-semibold text-sky-700 hover:underline">
+            <Link to="/app/settings" className="font-semibold text-sky-700 underline hover:no-underline">
               Connect your own key
             </Link>{' '}
             and you are only charged for the parts of a render that run on ours. Or skip credits
@@ -408,7 +408,7 @@ export default function PricingPage() {
             render that run on ours — for example the voice and music on an animated episode whose
             clips come from your Kling key. Starter adds a {UNIT_CREDITS.byokPlatformFee}-credit
             platform fee per run; Own Keys, Pro, Studio and Agency pay no fee.{' '}
-            <Link to="/guides/api-keys" className="text-sky-700 hover:underline">How to get each API key</Link>.
+            <Link to="/guides/api-keys" className="text-sky-700 underline hover:no-underline">How to get each API key</Link>.
           </p>
         </div>
       </section>
@@ -458,7 +458,7 @@ export default function PricingPage() {
               { q: 'What is a credit?', a: `A credit is one unit of rendering. A vertical Short costs ${UNIT_CREDITS.shortStock}, a long-form video costs ${UNIT_CREDITS.longformStock}, a long-form video with a premium AI voice costs ${UNIT_CREDITS.longformPremium}, and an animated episode is priced by how many scenes you animate — roughly ${ANIMATED_EPISODE.defaultCredits} credits for a ${ANIMATED_EPISODE.minutes}-minute episode, up to ${ANIMATED_EPISODE.fullCredits} if you animate every scene. The exact cost is shown before you start each render, and nothing is deducted if a render fails.` },
               { q: 'What happens when I run out of credits?', a: 'Renders that you cannot afford are blocked before they start, with a message showing the cost and your balance. You can buy a top-up without changing plan, or upgrade — both take effect immediately.' },
               { q: 'Can I use my own API keys?', a: `Yes, on every paid plan. Connect your Claude, OpenAI, Gemini, Kling, MiniMax or ElevenLabs key in Settings. We charge only for the parts of a render that still run on our keys — for example the voice and music on an animated episode whose clips come from your Kling key. Starter adds a ${UNIT_CREDITS.byokPlatformFee}-credit platform fee per run; Pro and above pay none.` },
-              { q: 'What is the Own Keys plan?', a: `$${PLAN_PRICE_USD.own_keys}/mo ($${_usd(PLAN_PRICE_ANNUAL_USD.own_keys / 12)}/mo yearly) for creators who already pay for AI. Your own Claude, OpenAI or Gemini key writes the scripts, and we handle rendering, uploading, scheduling and posting — up to ${OWN_KEYS_RENDER_CAP} renders a month on ${channelPhrase('own_keys')}. No credits are included, but you can buy a top-up to use our keys for a single job.` },
+              { q: 'What is the Own Keys plan?', a: `$${PLAN_PRICE_USD.own_keys}/mo ($${_usd(PLAN_PRICE_ANNUAL_USD.own_keys / 12)}/mo yearly) for creators who already pay for AI. Your own Claude, OpenAI or Gemini key writes the scripts, and Vidora handles the supported rendering, review, YouTube upload, and scheduling workflow — up to ${OWN_KEYS_RENDER_CAP} renders a month on ${channelPhrase('own_keys')}. No credits are included, but you can buy a top-up to use our keys for a single job.` },
               { q: 'Is animation on the Free plan?', a: 'No. Animated episodes need a paid plan — Own Keys (on your own Kling or MiniMax key) or any credit plan from Starter up. Free covers stock-footage Shorts and long-form videos.' },
               { q: 'Do unused credits roll over?', a: `On credit plans, unused credits roll over for one month, then expire. Free accounts get ${FREE_REFILL.monthly} more credits every month, up to a balance of ${FREE_REFILL.cap}.` },
               { q: 'Is there yearly billing?', a: 'Yes. Every paid plan can be billed yearly for the price of ten months. Your credits are still granted monthly, and unused ones roll over the same way.' },

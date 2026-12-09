@@ -9,24 +9,26 @@ import {
 import { useChannels } from '@hooks/useJobs'
 import {
   shortsApi,
+  kidsApi,
+  characterApi,
   youtubeApi,
   type ShortsScenePrompt,
   type ShortsAnimatedJob,
   type ShortsScriptJob,
   type ShortsLibraryItem,
+  type AnimationQualityReport,
 } from '@api/services'
 import { useToast } from '@components/Toast'
 import { useDialog } from '@hooks/useDialog'
 import ShortsDurationSelect, { useShortsDuration } from '@components/ShortsDurationSelect'
 import { apiErrorMessage } from '@lib/apiError'
 import { composeThumbnail, DEFAULT_OVERLAY_STYLE } from '@lib/thumbnailOverlay'
+import { useAuthStore } from '@store/auth'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const ASPECT_OPTIONS = [
   { value: '9:16', label: '9:16  Vertical' },
-  { value: '1:1',  label: '1:1  Square' },
-  { value: '16:9', label: '16:9  Wide' },
 ]
 
 const PLATFORM_OPTIONS = [
@@ -60,6 +62,7 @@ function StatusBadge({ status }: { status: string }) {
     generating: 'bg-[#FFF7ED] text-[#C2410C] border-[#FDBA74]',
     running:    'bg-[#FFF7ED] text-[#C2410C] border-[#FDBA74]',
     ready:      'bg-[#F0FDF4] text-[#16A34A] border-[#BBF7D0]',
+    published:  'bg-[#EEF2FF] text-[#4F46E5] border-[#C7D2FE]',
     done:       'bg-[#F0FDF4] text-[#16A34A] border-[#BBF7D0]',
     failed:     'bg-[#FFF1F2] text-[#BE123C] border-[#FECDD3]',
   }
@@ -71,18 +74,68 @@ function StatusBadge({ status }: { status: string }) {
   )
 }
 
+function PreviewClip({
+  jobId,
+  index,
+  className = '',
+  controls = true,
+  download = false,
+}: {
+  jobId: string
+  index: number
+  className?: string
+  controls?: boolean
+  download?: boolean
+}) {
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    let active = true
+    let objectUrl: string | null = null
+    shortsApi.preview(jobId, index)
+      .then(blob => {
+        if (!active) return
+        objectUrl = URL.createObjectURL(blob)
+        setUrl(objectUrl)
+      })
+      .catch(() => setUrl(null))
+    return () => {
+      active = false
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [jobId, index])
+  if (!url) return <div className={`${className} bg-[#F5F5F5] animate-pulse`} />
+  return (
+    <div className="flex flex-col gap-1 shrink-0">
+      <video src={url} controls={controls} muted={!controls} playsInline preload="metadata" className={className} />
+      {download && (
+        <a href={url} download={`vidora-short-${jobId}-${index + 1}.mp4`} className="text-[10px] text-center text-[#525252] underline">
+          Download
+        </a>
+      )}
+    </div>
+  )
+}
+
 // ─── Distribute modal ─────────────────────────────────────────────────────────
 
 function DistributeModal({
   item,
+  channels,
   onClose,
 }: {
   item: ShortsLibraryItem
+  channels: Array<{ slug: string; name?: string }>
   onClose: () => void
 }) {
   const toast = useToast()
   const [platforms, setPlatforms] = useState<string[]>(['youtube'])
   const [title, setTitle]         = useState('')
+  const [description, setDescription] = useState('')
+  const [tags, setTags] = useState('Shorts')
+  const [channel, setChannel] = useState(item.channel_slug ?? '')
+  const [visibility, setVisibility] = useState<'private' | 'unlisted' | 'public'>(
+    item.visibility ?? 'private',
+  )
   const [busy, setBusy]           = useState(false)
   const dialogRef = useDialog(onClose)
 
@@ -94,15 +147,19 @@ function DistributeModal({
     setBusy(true)
     try {
       const res = await shortsApi.distribute({
-        paths: item.clips,
+        jobId: item.job_id,
         platforms,
         title: title.trim() || `Short: ${item.job_id}`,
+        description: description.trim(),
+        tags: tags.split(',').map(value => value.trim()).filter(Boolean),
+        channelSlug: channel || undefined,
+        visibility,
       })
       if (res.ok) {
-        toast.success(`Distributed ${item.clips.length} clip(s) to ${platforms.join(', ')}`)
+        toast.success(`Published ${item.clips.length} clip(s) to ${platforms.join(', ')}`)
         onClose()
       } else {
-        toast.error('Distribution failed')
+        toast.error(res.error || 'Publication failed; the preview is still available')
       }
     } catch { toast.error('Distribution failed') }
     finally { setBusy(false) }
@@ -127,6 +184,36 @@ function DistributeModal({
             placeholder={`Short: ${item.job_id}`}
             className="w-full h-8 px-3 text-[12px] border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors placeholder:text-[#D4D4D4]"
           />
+        </div>
+        <div className="mb-4">
+          <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Description</label>
+          <textarea
+            value={description}
+            onChange={e => setDescription(e.target.value)}
+            rows={3}
+            className="w-full px-3 py-2 text-[12px] border border-[#E5E5E5] rounded resize-none focus:outline-none focus:border-[#0A0A0A]"
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-3 mb-4">
+          <div>
+            <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Channel</label>
+            <select value={channel} onChange={e => setChannel(e.target.value)} className="w-full h-8 px-2 text-[11px] border border-[#E5E5E5] rounded bg-white">
+              <option value="">Default channel</option>
+              {channels.map(value => <option key={value.slug} value={value.slug}>{value.name ?? value.slug}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Visibility</label>
+            <select value={visibility} onChange={e => setVisibility(e.target.value as typeof visibility)} className="w-full h-8 px-2 text-[11px] border border-[#E5E5E5] rounded bg-white">
+              <option value="private">Private</option>
+              <option value="unlisted">Unlisted</option>
+              <option value="public">Public</option>
+            </select>
+          </div>
+        </div>
+        <div className="mb-5">
+          <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Tags</label>
+          <input value={tags} onChange={e => setTags(e.target.value)} className="w-full h-8 px-3 text-[12px] border border-[#E5E5E5] rounded" />
         </div>
 
         <div className="mb-5">
@@ -182,17 +269,13 @@ function LibraryCard({
     <div className="border border-[#E5E5E5] rounded-lg bg-white overflow-hidden">
       {/* Clip previews */}
       <div className="flex gap-1.5 p-2.5 bg-[#F5F5F5] overflow-x-auto">
-        {item.clips.slice(0, 3).map((clip, i) => (
-          <video
+        {item.clips.slice(0, 3).map((_, i) => (
+          <PreviewClip
             key={i}
-            src={clip}
-            muted
-            playsInline
-            preload="metadata"
+            jobId={item.job_id}
+            index={i}
+            controls={false}
             className="h-24 w-14 object-cover rounded border border-[#E5E5E5] shrink-0 cursor-pointer"
-            onMouseEnter={e => (e.currentTarget as HTMLVideoElement).play()}
-            onMouseLeave={e => { const v = e.currentTarget as HTMLVideoElement; v.pause(); v.currentTime = 0 }}
-            aria-label={`Clip ${i + 1}`}
           />
         ))}
         {item.clips.length > 3 && (
@@ -225,9 +308,11 @@ function LibraryCard({
 function AnimatedJobStrip({
   jobId,
   onDone,
+  onPublishLater,
 }: {
   jobId: string
   onDone: () => void
+  onPublishLater: () => void
 }) {
   const [job, setJob] = useState<ShortsAnimatedJob | null>(null)
   const doneRef = useRef(false)
@@ -239,7 +324,7 @@ function AnimatedJobStrip({
         const data = await shortsApi.status(jobId)
         if (cancelled) return
         setJob(data)
-        if (data.status === 'ready' || data.status === 'failed') {
+        if (data.status === 'ready' || data.status === 'published' || data.status === 'failed') {
           if (!doneRef.current) { doneRef.current = true; onDone() }
           return
         }
@@ -259,7 +344,7 @@ function AnimatedJobStrip({
           <span className="text-[12px] font-medium text-[#0A0A0A]">Job {jobId}</span>
           <StatusBadge status={job.status} />
         </div>
-        {job.status === 'ready' && (
+        {(job.status === 'ready' || job.status === 'published') && (
           <span className="text-[11px] text-[#16A34A] flex items-center gap-1">
             <CheckCircle2 size={11} strokeWidth={1.5} /> {job.paths.length} clips ready
           </span>
@@ -271,7 +356,44 @@ function AnimatedJobStrip({
         )}
       </div>
       {job.status === 'generating' && (
-        <ProgressBar pct={job.progress} phase={job.phase} />
+        <>
+          <ProgressBar pct={job.progress} phase={job.phase} />
+          {(job.reused_scenes ?? 0) > 0 && (
+            <p className="text-[10px] text-emerald-700 mt-1">
+              Reused {job.reused_scenes} completed scene{job.reused_scenes === 1 ? '' : 's'}; only missing clips were regenerated.
+            </p>
+          )}
+        </>
+      )}
+      {(job.status === 'ready' || job.status === 'published') && (
+        <div className="space-y-3">
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {job.paths.map((path, index) => (
+              <PreviewClip
+                key={path}
+                jobId={jobId}
+                index={index}
+                download
+                className="h-40 w-24 bg-black object-contain rounded border border-[#E5E5E5] shrink-0"
+              />
+            ))}
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-[11px] text-[#525252]">
+              {job.status === 'published'
+                ? `Published${job.visibility ? ` as ${job.visibility}` : ''}.`
+                : 'Private preview ready. Review it now or publish later.'}
+            </p>
+            <button
+              type="button"
+              onClick={onPublishLater}
+              className="text-[11px] font-medium underline text-[#525252] hover:text-[#0A0A0A]"
+            >
+              Publish later
+            </button>
+          </div>
+          {job.publish_error && <p className="text-[11px] text-[#BE123C]">{job.publish_error}</p>}
+        </div>
       )}
     </div>
   )
@@ -602,21 +724,91 @@ function ScriptMode({ channels }: { channels: Array<{ slug: string; name?: strin
 
 // ─── Animated Short mode ──────────────────────────────────────────────────────
 
-function AnimatedMode() {
+function AnimatedMode({ channels }: { channels: any[] }) {
   const toast = useToast()
   const queryClient = useQueryClient()
+  const user = useAuthStore(state => state.user)
 
   const [topic,        setTopic]        = useState('')
   const [aspect,       setAspect]       = useState('9:16')
   const [context,      setContext]      = useState('')
   const [scenes,       setScenes]       = useState<ShortsScenePrompt[]>([])
-  const [platforms,    setPlatforms]    = useState<string[]>(['youtube'])
-  const [title,        setTitle]        = useState('')
-  const [description,  setDescription]  = useState('')
-  const [tags,         setTags]         = useState('')
+  const [resolution,   setResolution]   = useState<'720p' | '1080p'>('720p')
+  const [channel,      setChannel]      = useState('')
   const [generatingScenes, setGeneratingScenes] = useState(false)
   const [generatingClips,  setGeneratingClips]  = useState(false)
   const [activeJobs,   setActiveJobs]   = useState<string[]>([])
+  const [quality, setQuality] = useState<AnimationQualityReport | null>(null)
+  const [checkingQuality, setCheckingQuality] = useState(false)
+  const jobsStorageKey = user?.id ? `vidora.animation.shorts.${user.id}` : null
+
+  useEffect(() => {
+    if (!jobsStorageKey) return
+    try {
+      const stored = JSON.parse(window.localStorage.getItem(jobsStorageKey) || '[]')
+      if (Array.isArray(stored)) setActiveJobs(stored.filter(item => typeof item === 'string'))
+    } catch {
+      window.localStorage.removeItem(jobsStorageKey)
+    }
+  }, [jobsStorageKey])
+
+  useEffect(() => {
+    if (jobsStorageKey) window.localStorage.setItem(jobsStorageKey, JSON.stringify(activeJobs))
+  }, [activeJobs, jobsStorageKey])
+  const { data: provider, refetch: checkProvider, isFetching: checkingProvider } = useQuery({
+    queryKey: ['animation-readiness', resolution],
+    queryFn: () => kidsApi.readiness(resolution, false),
+    staleTime: 30_000,
+    retry: false,
+  })
+  const { data: animationQuote } = useQuery({
+    queryKey: ['animated-short-quote', scenes.length, resolution],
+    queryFn: () => shortsApi.animationQuote(scenes.length, resolution),
+    enabled: scenes.length > 0,
+    staleTime: 15_000,
+    retry: false,
+  })
+  const selectedChannel = channel
+    || channels.find(item => item.is_default)?.slug
+    || channels[0]?.slug
+    || ''
+  const { data: activeProfiles = [] } = useQuery({
+    queryKey: ['shorts-character-profiles', selectedChannel],
+    queryFn: () => characterApi.list(selectedChannel),
+    enabled: Boolean(selectedChannel),
+    staleTime: 30_000,
+  })
+  const activeCast = (activeProfiles as any[]).filter(profile => profile.is_active)
+  const continuity = activeCast
+    .flatMap(profile => [
+      profile.character_lock && `Character ${profile.profile_name}: ${profile.character_lock}`,
+      profile.style_lock && `Style: ${profile.style_lock}`,
+      profile.world_lock && `World: ${profile.world_lock}`,
+      profile.continuity_notes && `Continuity: ${profile.continuity_notes}`,
+    ].filter(Boolean))
+    .join('. ')
+  useEffect(() => {
+    if (scenes.length === 0) {
+      setQuality(null)
+      return
+    }
+    let cancelled = false
+    const timer = window.setTimeout(async () => {
+      setCheckingQuality(true)
+      try {
+        const report = await shortsApi.validateScenes(scenes, selectedChannel || undefined)
+        if (!cancelled) setQuality(report)
+      } catch (e) {
+        if (!cancelled) toast.error(apiErrorMessage(e, 'Could not check scene quality'))
+      } finally {
+        if (!cancelled) setCheckingQuality(false)
+      }
+    }, 350)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [scenes, selectedChannel, toast])
   // The queue's Run button starts a Shorts job and then navigates here. This page only knew about jobs
   // started on this page (activeJobs is local state), so that navigation landed on an empty studio with
   // the run invisible. `/app/shorts?job=<id>` now hands the job over and the progress strip renders.
@@ -631,14 +823,15 @@ function AnimatedMode() {
     setSearchParams(next, { replace: true })
   }, [searchParams, setSearchParams])
 
-  const togglePlatform = (p: string) =>
-    setPlatforms(ps => ps.includes(p) ? ps.filter(x => x !== p) : [...ps, p])
-
   const handleGenerateScenes = async () => {
     if (!topic.trim()) { toast.error('Enter a topic first'); return }
     setGeneratingScenes(true)
     try {
-      const res = await shortsApi.scenePrompts({ topic: topic.trim(), context: context.trim() || undefined })
+      const res = await shortsApi.scenePrompts({
+        topic: topic.trim(),
+        context: [context.trim(), continuity].filter(Boolean).join('\n') || undefined,
+        channel_slug: selectedChannel || undefined,
+      })
       if (res.ok && res.prompts?.length) {
         setScenes(res.prompts)
       } else {
@@ -655,8 +848,10 @@ function AnimatedMode() {
     try {
       const res = await shortsApi.generateAnimated({
         topic: topic.trim(),
-        hooks: scenes.map(s => s.prompt),
+        hooks: scenes.map(s => continuity ? `${s.prompt}. ${continuity}` : s.prompt),
         aspect_ratio: aspect,
+        resolution,
+        channel_slug: selectedChannel || undefined,
       })
       if (res.ok && res.job_id) {
         setActiveJobs(j => [...j, res.job_id])
@@ -679,8 +874,13 @@ function AnimatedMode() {
   const removeScene = (i: number) =>
     setScenes(ss => ss.filter((_, idx) => idx !== i))
 
-  const addScene = () =>
-    setScenes(ss => [...ss, { scene: ss.length + 1, prompt: '', duration_sec: 6 }])
+  const addScene = () => {
+    if (scenes.length >= 12) {
+      toast.error('Animated Shorts support up to 12 five-second scenes.')
+      return
+    }
+    setScenes(ss => [...ss, { scene: ss.length + 1, prompt: '', duration_sec: 5 }])
+  }
 
   const handleJobDone = useCallback(() => {
     queryClient.invalidateQueries({ queryKey: ['shorts-library'], exact: false })
@@ -688,8 +888,88 @@ function AnimatedMode() {
 
   return (
     <div className="space-y-4">
+      <div className={`rounded-md border px-3 py-2.5 ${provider?.ready ? 'border-emerald-200 bg-emerald-50' : 'border-amber-200 bg-amber-50'}`}>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-[12px] font-medium text-[#0A0A0A]">
+              {provider
+                ? `${provider.provider === 'kling' ? 'Kling' : 'MiniMax'} · ${provider.model} · ${provider.resolution}`
+                : 'Checking animation provider…'}
+            </p>
+            <p className="text-[11px] text-[#525252] mt-1">
+              {provider
+                ? `${provider.funding === 'byok' ? 'Your provider key' : 'Vidora credits'} — ${provider.message}`
+                : 'The best available provider is selected automatically.'}
+            </p>
+            {provider && !provider.ready && (
+              <p className="text-[11px] text-amber-900 mt-1">{provider.action}</p>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => checkProvider()}
+            disabled={checkingProvider}
+            className="h-7 px-2.5 text-[10px] font-medium border border-[#D4D4D4] rounded bg-white disabled:opacity-50"
+          >
+            {checkingProvider ? 'Checking…' : 'Refresh'}
+          </button>
+        </div>
+      </div>
+
+      {quality && (
+        <div className={`rounded-md border p-3 ${quality.ready ? 'border-emerald-200 bg-emerald-50' : 'border-red-200 bg-red-50'}`}>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className={`text-[12px] font-semibold ${quality.ready ? 'text-emerald-900' : 'text-red-900'}`}>
+                {checkingQuality ? 'Checking scene quality…' : quality.summary}
+              </p>
+              <p className="text-[11px] text-[#525252] mt-1">
+                {quality.scene_count} scenes · {Math.round(quality.duration_seconds)} seconds ·{' '}
+                {quality.characters.length > 0 ? `${quality.characters.join(', ')} locked` : 'No character cast selected'}
+              </p>
+            </div>
+            <span className="rounded-full bg-white/80 border border-current px-2 py-1 text-[10px] font-semibold text-[#525252]">
+              {quality.score}/100
+            </span>
+          </div>
+          {(quality.blockers.length > 0 || quality.warnings.length > 0) && (
+            <div className="mt-2 space-y-1.5">
+              {[...quality.blockers, ...quality.warnings].slice(0, 4).map((issue, i) => (
+                <p key={`${issue.code}-${issue.scene ?? i}`} className="text-[10px] text-[#525252]">
+                  <strong>{issue.scene ? `Scene ${issue.scene}: ` : ''}{issue.message}</strong>{' '}
+                  {issue.action}
+                </p>
+              ))}
+            </div>
+          )}
+
+          {animationQuote && (
+            <div className="rounded-md border border-[#E5E5E5] bg-[#FAFAFA] px-3 py-2.5 flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[12px] font-semibold text-[#0A0A0A]">
+                  {animationQuote.clips} clips · {Math.round(animationQuote.duration_seconds)} seconds
+                </p>
+                <p className="text-[11px] text-[#525252] mt-1">
+                  {animationQuote.video_provider === 'kling' ? 'Kling 4.0' : 'MiniMax H3'} ·{' '}
+                  {animationQuote.resolution} · exact charge: {animationQuote.credits} credits
+                </p>
+              </div>
+              <div className="text-right">
+                <p className={`text-[11px] font-medium ${animationQuote.affordable ? 'text-emerald-700' : 'text-red-700'}`}>
+                  {animationQuote.affordable ? 'Credits available' : 'Not enough credits'}
+                </p>
+                {animationQuote.credits_remaining != null && (
+                  <p className="text-[10px] text-[#737373]">{animationQuote.credits_remaining} available</p>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Topic + Aspect */}
-      <div className="grid grid-cols-1 sm:grid-cols-[1fr_140px] gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-[1fr_160px_140px] gap-3">
         <div>
           <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Topic <span className="text-[#DC2626]">*</span></label>
           <input
@@ -698,6 +978,19 @@ function AnimatedMode() {
             placeholder="e.g. The Power of Compound Interest"
             className="w-full h-8 px-3 text-[12px] border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors placeholder:text-[#D4D4D4]"
           />
+        </div>
+        <div>
+          <label htmlFor="shorts-animation-channel" className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Channel style</label>
+          <select
+            id="shorts-animation-channel"
+            value={selectedChannel}
+            onChange={e => setChannel(e.target.value)}
+            className="w-full h-8 px-2 text-[12px] bg-white border border-[#E5E5E5] rounded"
+          >
+            {channels.map(item => (
+              <option key={item.slug} value={item.slug}>{item.name ?? item.slug}</option>
+            ))}
+          </select>
         </div>
         <div>
           <label htmlFor="shorts-aspect" className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Aspect Ratio</label>
@@ -710,6 +1003,21 @@ function AnimatedMode() {
             {ASPECT_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </div>
+
+        {activeCast.length > 0 ? (
+          <div className="sm:col-span-3 rounded-md border border-purple-200 bg-purple-50 px-3 py-2.5">
+            <p className="text-[11px] font-medium text-purple-800">
+              Character locks applied to every scene: {activeCast.map(profile => profile.profile_name).join(', ')}
+            </p>
+            <p className="text-[10px] text-purple-700 mt-1">
+              Appearance, animation style, world, and continuity notes come from the selected channel.
+            </p>
+          </div>
+        ) : (
+          <div className="sm:col-span-3 rounded-md border border-[#E5E5E5] bg-[#FAFAFA] px-3 py-2.5 text-[11px] text-[#737373]">
+            No active character locks for this channel. Create one in Kids Studio → Characters to keep recurring characters consistent.
+          </div>
+        )}
       </div>
 
       {/* Context hint */}
@@ -757,18 +1065,7 @@ function AnimatedMode() {
                     className="flex-1 h-8 px-2.5 text-[12px] border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors placeholder:text-[#D4D4D4]"
                     aria-label={`Scene ${i + 1} prompt`}
                   />
-                  <div className="flex items-center gap-1 shrink-0">
-                    <input
-                      type="number"
-                      min={2}
-                      max={30}
-                      value={s.duration_sec}
-                      onChange={e => updateScene(i, 'duration_sec', Number(e.target.value))}
-                      className="w-12 h-8 px-2 text-[12px] border border-[#E5E5E5] rounded text-center focus:outline-none focus:border-[#0A0A0A] transition-colors"
-                      aria-label={`Scene ${i + 1} duration`}
-                    />
-                    <span className="text-[10px] text-[#A3A3A3]">s</span>
-                  </div>
+                  <span className="shrink-0 text-[10px] text-[#A3A3A3] mt-2">5s clip</span>
                   <button
                     onClick={() => removeScene(i)}
                     aria-label={`Remove scene ${i + 1}`}
@@ -791,60 +1088,43 @@ function AnimatedMode() {
         </div>
       )}
 
-      {/* Platform checkboxes */}
-      <div>
-        <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-2">Distribute To</label>
-        <div className="flex flex-wrap gap-2">
-          {PLATFORM_OPTIONS.map(p => (
-            <button
-              key={p.id}
-              onClick={() => togglePlatform(p.id)}
-              className={`h-8 px-3 text-[12px] font-medium flex items-center gap-1.5 rounded border transition-colors ${
-                platforms.includes(p.id)
-                  ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
-                  : 'bg-white text-[#525252] border-[#E5E5E5] hover:border-[#525252]'
-              }`}
-            >
-              {p.icon}{p.label}
-            </button>
-          ))}
-        </div>
-        {platforms.length === 0 && (
-          <p className="text-[10px] text-[#D97706] mt-1">Select at least one platform - clips will be generated but not distributed automatically</p>
-        )}
-      </div>
-
-      {/* SEO row */}
-      <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr] gap-3">
+      <div className="grid grid-cols-[1fr_auto] gap-3 items-end">
         <div>
-          <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Title</label>
-          <input value={title} onChange={e => setTitle(e.target.value)} placeholder="AI Animated Short" className="w-full h-8 px-3 text-[12px] border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors placeholder:text-[#D4D4D4]" />
+          <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Quality</label>
+          <select
+            value={resolution}
+            onChange={e => setResolution(e.target.value as '720p' | '1080p')}
+            className="h-8 px-3 text-[12px] bg-white border border-[#E5E5E5] rounded"
+          >
+            <option value="720p">720p · Faster, lower cost</option>
+            <option value="1080p">1080p · Sharper, higher cost</option>
+          </select>
         </div>
-        <div>
-          <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Description</label>
-          <input value={description} onChange={e => setDescription(e.target.value)} placeholder="Short description" className="w-full h-8 px-3 text-[12px] border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors placeholder:text-[#D4D4D4]" />
-        </div>
-        <div>
-          <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Tags</label>
-          <input value={tags} onChange={e => setTags(e.target.value)} placeholder="shorts, animated" className="w-full h-8 px-3 text-[12px] border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors placeholder:text-[#D4D4D4]" />
-        </div>
+        <p className="text-[11px] text-[#737373] max-w-[240px]">
+          Generate clips first. Add metadata and publish after you review the result.
+        </p>
       </div>
 
       {/* Generate Clips button */}
       <button
         onClick={handleGenerateClips}
-        disabled={generatingClips || !topic.trim() || !scenes.length}
+        disabled={generatingClips || checkingQuality || !topic.trim() || !scenes.length || provider?.ready === false || quality?.ready === false || animationQuote?.affordable === false}
         className="h-9 px-5 text-[13px] font-medium bg-[#0A0A0A] text-white rounded hover:bg-[#262626] transition-colors disabled:opacity-40 flex items-center gap-2"
       >
         {generatingClips
           ? <><Loader2 size={13} strokeWidth={1.5} className="animate-spin" /> Starting…</>
-          : <><Clapperboard size={13} strokeWidth={1.5} /> Generate Clips</>
+          : <><Clapperboard size={13} strokeWidth={1.5} /> Generate Preview Clips</>
         }
       </button>
 
       {/* Active jobs */}
       {activeJobs.map(jid => (
-        <AnimatedJobStrip key={jid} jobId={jid} onDone={handleJobDone} />
+        <AnimatedJobStrip
+          key={jid}
+          jobId={jid}
+          onDone={handleJobDone}
+          onPublishLater={() => setActiveJobs(jobs => jobs.filter(job => job !== jid))}
+        />
       ))}
     </div>
   )
@@ -875,14 +1155,14 @@ export default function ShortsPage() {
       <div className="mb-6">
         <h1 className="text-[18px] font-semibold text-[#0A0A0A]">Shorts Studio</h1>
         <p className="text-[13px] text-[#525252] mt-0.5">
-          Create vertical short-form content for YouTube Shorts, TikTok, Instagram Reels, and Facebook.
+          Create a reviewed vertical short, then add metadata and publish when the output is ready.
         </p>
       </div>
 
       {/* ── Mode toggle ───────────────────────────────────────────────────── */}
       <div className="flex gap-1 border border-[#E5E5E5] rounded-lg p-1 mb-6 bg-[#FAFAFA] w-fit">
         {([
-          { id: 'animated', label: '🎬  Animated Short', desc: 'AI visual clips · multi-platform' },
+          { id: 'animated', label: '🎬  Animated Short', desc: 'Review scenes · generate preview clips' },
           { id: 'script',   label: '📜  Script Short',   desc: 'Voice narration · YouTube Shorts' },
         ] as { id: Mode; label: string; desc: string }[]).map(m => (
           <button
@@ -924,7 +1204,7 @@ export default function ShortsPage() {
         <div className="p-5">
           {mode === 'script'
             ? <ScriptMode channels={channels} />
-            : <AnimatedMode />
+            : <AnimatedMode channels={channels} />
           }
         </div>
       </section>
@@ -965,6 +1245,7 @@ export default function ShortsPage() {
       {distributeItem && (
         <DistributeModal
           item={distributeItem}
+          channels={channels}
           onClose={() => setDistributeItem(null)}
         />
       )}

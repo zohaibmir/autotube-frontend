@@ -5,7 +5,7 @@ import SEO, { SITE_NAME, SITE_URL } from '@components/SEO'
 import PipelinePreview from '@components/marketing/PipelinePreview'
 import { ArrowRight, CalendarClock, Check, Film, LineChart, Mic, Share2, Sparkles } from 'lucide-react'
 import { FREE_REFILL, OWN_KEYS_RENDER_CAP, PLAN_CREDITS, PLAN_PRICE_USD, channelPhrase } from '@lib/creditCosts'
-import { DESTINATIONS, DESTINATION_COUNT } from '@lib/destinations'
+import { LAUNCH_DESTINATIONS, DESTINATION_COUNT } from '@lib/destinations'
 import { publisherSchema, websiteSchema } from '@lib/structuredData'
 
 const steps = [
@@ -15,12 +15,12 @@ const steps = [
 ]
 
 const features = [
-  { icon: Sparkles, title: 'AI Script Generation', description: 'Engaging scripts tuned to your niche, tone, and audience - generated in seconds.' },
+  { icon: Sparkles, title: 'AI Script Generation', description: 'Draft scripts tuned to your niche, tone, and audience, with a review step before production.' },
   { icon: Mic, title: 'Narration-First Music Workflow', description: 'Preview 10 licensed platform tracks, set a channel default and choose Low, Balanced or High music for each video.' },
-  { icon: Share2, title: 'Multi-Channel Publishing', description: 'Manage unlimited channels, publish to YouTube, and auto-post vertical cuts to Instagram, TikTok, Facebook, Telegram and Reddit.' },
+  { icon: Share2, title: 'Channel-Aware Publishing', description: 'Publish long-form videos and Shorts to YouTube with channel defaults, metadata review, and explicit visibility control.' },
   { icon: LineChart, title: 'AI Growth Coach', description: 'Not just charts - AI reviews your real retention, traffic sources, and publish timing and tells you exactly what to fix next.' },
-  { icon: CalendarClock, title: 'Queue Management', description: 'Batch-schedule weeks of content in advance. The scheduler handles the rest.' },
-  { icon: Film, title: 'Social Performance Tracking', description: 'Automatically cut vertical Shorts from every video, and track how your posts perform on Instagram, Facebook, TikTok, Telegram and Reddit in one place.' },
+  { icon: CalendarClock, title: 'Queue Management', description: 'Review, schedule, run, and recover batches of content without losing the production settings you approved.' },
+  { icon: Film, title: 'Production and Studio Tools', description: 'Create Shorts, prepare metadata, manage source assets, and reuse completed renders without producing the same job twice.' },
 ]
 
 // 40 -> "40", 8000 -> "8,000". The same formatter PricingPage and Billing use.
@@ -80,7 +80,7 @@ export default function HomePage() {
             url: `${SITE_URL}/pricing`,
             description: `${PLAN_CREDITS.free} free credits plus ${FREE_REFILL.monthly} every month; paid plans from $${PLAN_PRICE_USD.own_keys}/mo.`,
           },
-          description: 'AI-powered YouTube automation platform: script, voiceover, visuals, and multi-platform upload handled end-to-end, with retention and growth analytics.',
+          description: 'YouTube production workspace for channel-aware scripts, voiceovers, visuals, thumbnails, review, publishing, queueing, and analytics.',
         }, { '@context': 'https://schema.org', ...publisherSchema() }, websiteSchema()]}
       />
 
@@ -100,7 +100,7 @@ export default function HomePage() {
                 style={{ gap: 7, padding: '5px 12px', fontSize: 12 }}
               >
                 <span className="rounded-full bg-emerald-500" style={{ width: 6, height: 6 }} />
-                Idea in, published video out
+                One workspace, from idea to review
               </p>
 
               <h1
@@ -194,14 +194,14 @@ export default function HomePage() {
             Publishes to
           </p>
           <div className="flex flex-wrap items-center" style={{ gap: '10px 26px' }}>
-            {DESTINATIONS.map((platform) => (
+            {LAUNCH_DESTINATIONS.map((platform) => (
               <span key={platform} className="font-semibold text-navy-600" style={{ fontSize: 15 }}>
                 {platform}
               </span>
             ))}
           </div>
           <p className="md:ml-auto text-gray-500 whitespace-nowrap" style={{ fontSize: 12.5 }}>
-            One pipeline · {DESTINATION_COUNT} destinations
+            Supported launch destinations · {DESTINATION_COUNT}
           </p>
         </div>
       </section>
@@ -214,7 +214,7 @@ export default function HomePage() {
               How it works
             </p>
             <h2 className="font-bold text-navy-600" style={{ fontSize: 'clamp(1.75rem, 3vw, 2.25rem)', lineHeight: 1.2, letterSpacing: '-0.02em' }}>
-              From idea to published in minutes.
+              From idea to review, in one workflow.
             </h2>
             <p className="text-gray-500" style={{ fontSize: 17, marginTop: 12, maxWidth: 520 }}>
               Three steps. No timeline, no editor, no exporting.
@@ -290,9 +290,9 @@ export default function HomePage() {
           style={{ paddingTop: 44, paddingBottom: 44, gap: 28 }}
         >
           {[
-            { value: '80+', label: 'Languages for script and voice' },
-            { value: '300+', label: 'Built-in voices, no add-on cost' },
-            { value: String(DESTINATION_COUNT), label: 'Destinations from one pipeline' },
+            { value: 'Channel-aware', label: 'Language, audience, and production defaults' },
+            { value: 'Review first', label: 'Script, visuals, metadata, and quote' },
+            { value: String(DESTINATION_COUNT), label: 'Supported launch destinations' },
             { value: `${_fmt(PLAN_CREDITS.free)}`, label: 'Free credits to start, no card' },
           ].map((stat) => (
             <div key={stat.label}>

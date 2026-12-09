@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import Logo from '@components/Logo'
-import { DESTINATIONS } from '@lib/destinations'
+import { LAUNCH_DESTINATIONS } from '@lib/destinations'
 import {
   LEGAL_ENTITY_FULL,
   SALES_EMAIL,
@@ -133,7 +133,7 @@ export default function Footer() {
         <div className="border-t border-white/10" style={{ marginTop: 40, paddingTop: 24 }}>
           <p className="site-footer-heading" style={{ marginBottom: 12 }}>Publishes to</p>
           <div className="flex flex-wrap items-center" style={{ gap: '8px 22px' }}>
-            {DESTINATIONS.map((destination) => (
+            {LAUNCH_DESTINATIONS.map((destination) => (
               <span key={destination} className="text-[13px] font-semibold text-white">
                 {destination}
               </span>

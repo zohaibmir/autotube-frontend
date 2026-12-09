@@ -6,36 +6,36 @@ import { ArrowRight } from 'lucide-react'
 
 const pipeline = [
   {
-    step: '01', title: 'Topic & Script', time: '~30 sec',
-    description: 'Enter a topic or keyword. The AI researches top search intent and writes an optimised script matched to your channel voice and audience.',
+    step: '01', title: 'Topic & Script', time: 'Plan and review',
+    description: 'Enter a topic or keyword. Vidora helps research, outline, and draft a script matched to the selected channel voice and audience.',
     details: ['SEO-optimised title & description', 'Hook, body, and CTA structure', 'Audience-specific tone adjustment'],
   },
   {
-    step: '02', title: 'Audio Generation', time: '~60 sec',
-    description: 'A natural voiceover is generated with correct prosody, then mixed with royalty-free background music at the right energy level.',
-    details: ['300+ voice options', 'Auto music bed & mixing', 'Multi-language support (75+ languages)'],
+    step: '02', title: 'Audio Generation', time: 'Voice and music',
+    description: 'Generate narration with the selected channel voice, preview music, and check the audio choices before the render.',
+    details: ['Channel voice defaults', 'Music bed controls', 'Selected-language workflow'],
   },
   {
-    step: '03', title: 'Visual Assembly', time: '~2 min',
-    description: 'Stock footage, AI-generated images, and animated overlays are assembled and synced to your audio. Captions are burned in automatically.',
-    details: ['AI image generation', 'Auto-subtitles (95%+ accuracy)', 'Thumbnail auto-generated'],
+    step: '03', title: 'Visual Assembly', time: 'Produce and inspect',
+    description: 'Approved visuals, narration, captions, and thumbnails are assembled into a reviewable production.',
+    details: ['Visual source selection', 'Caption generation', 'Thumbnail generation'],
   },
   {
-    step: '04', title: 'Publish & Distribute', time: '~30 sec',
-    description: 'Your video is uploaded to YouTube with optimised metadata. Optionally distribute Shorts or Reels to Instagram, TikTok and Facebook, share the link to a Telegram channel, and post it to your subreddits.',
-    details: ['Direct YouTube API upload', 'Scheduled publishing', 'Cross-platform distribution'],
+    step: '04', title: 'Review & Publish', time: 'Private by choice',
+    description: 'Review the finished output, then deliberately upload it to the connected YouTube channel as private or public.',
+    details: ['Explicit publish action', 'Scheduled publishing', 'Upload failure recovery'],
   },
   {
-    step: '05', title: 'Monitor & Iterate', time: 'Ongoing',
-    description: 'Track performance from your dashboard. Views, watch time, CTR, and engagement metrics update in real time.',
-    details: ['Real-time analytics dashboard', 'Automated performance reports', 'AI content recommendations'],
+    step: '05', title: 'Monitor & Iterate', time: 'Measured updates',
+    description: 'Review synchronized performance data, its freshness, and practical next actions for the selected channel.',
+    details: ['Channel analytics', 'Data freshness shown', 'Prioritized recommendations'],
   },
 ]
 
 const faqs = [
-  { q: 'How long does a video take?', a: '3–8 minutes for most videos. A 60-second Short takes ~2–3 min; a 10-minute video takes 6–10 min.' },
+  { q: 'How long does a video take?', a: 'Generation time depends on script length, provider availability, visual source, and render capacity. The Jobs page shows each run’s current stage and result; we do not guarantee a fixed render time.' },
   { q: 'Can I edit the script before it renders?', a: 'Yes. Every job has a review step where you can modify the script, change the title, or swap visuals before rendering starts.' },
-  { q: 'What languages are supported?', a: '80+ languages including English, Spanish, Portuguese, French, German, Arabic, Hindi, Urdu, Bengali, Indonesian, Japanese, Korean, Mandarin, and Cantonese - script and voiceover both.' },
+  { q: 'What languages are supported?', a: 'The app lists the currently available script and voice languages. Select the channel language before review so the script, narration, captions, metadata, and upload language stay aligned.' },
 ]
 
 export default function HowItWorksPage() {
@@ -59,11 +59,11 @@ export default function HowItWorksPage() {
             className="font-bold text-navy-600"
             style={{ fontSize: 'clamp(2.25rem, 4.6vw, 3.25rem)', lineHeight: 1.06, letterSpacing: '-0.03em', maxWidth: 760 }}
           >
-            Five stages. Fully automatic.
+            Five stages. Creator controlled.
           </h1>
           <p className="text-gray-500" style={{ fontSize: 18.5, lineHeight: 1.65, marginTop: 18, maxWidth: 620 }}>
-            From a single topic to a published, SEO-optimised video — the whole pipeline runs
-            without you touching a timeline.
+            From a topic to a reviewed, publishable video, with the important decisions visible
+            and controlled by the creator.
           </p>
           <div className="flex flex-col sm:flex-row" style={{ gap: 12, marginTop: 30 }}>
             <Link to="/signup" className="btn-primary btn-lg">

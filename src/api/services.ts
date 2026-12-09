@@ -755,13 +755,21 @@ export type ShortsScenePrompt = {
 }
 
 export type ShortsAnimatedJob = {
-  status: 'generating' | 'ready' | 'failed' | 'not_found'
+  status: 'generating' | 'ready' | 'published' | 'failed' | 'not_found'
   phase: string
   progress: number
   topic: string
   paths: string[]
   results: Array<{ path: string; uploaded: Record<string, string>; errors: Record<string, string> }>
   error?: string | null
+  provider?: string
+  provider_model?: string
+  provider_resolution?: '720p' | '1080p'
+  provider_funding?: 'byok' | 'platform'
+  reused_scenes?: number
+  channel_slug?: string
+  visibility?: 'private' | 'unlisted' | 'public'
+  publish_error?: string | null
 }
 
 export type ShortsScriptJob = {
@@ -788,18 +796,54 @@ export type ShortsLibraryItem = {
   job_id: string
   clips: string[]
   count: number
+  channel_slug?: string
+  topic?: string
+  status?: 'ready' | 'published'
+  visibility?: 'private' | 'unlisted' | 'public'
 }
 
 export const shortsApi = {
   // POST /api/shorts/scene-prompts
-  scenePrompts: async (payload: { topic: string; context?: string }): Promise<{ ok: boolean; prompts: ShortsScenePrompt[]; model_used?: string; error?: string }> => {
+  scenePrompts: async (payload: { topic: string; context?: string; channel_slug?: string }): Promise<{ ok: boolean; prompts: ShortsScenePrompt[]; model_used?: string; language?: string; error?: string }> => {
     const r = await apiClient.post('/api/shorts/scene-prompts', payload)
     return r.data
   },
 
+  validateScenes: async (scenes: ShortsScenePrompt[], channelSlug?: string): Promise<AnimationQualityReport> => {
+    const r = await apiClient.post('/api/shorts/validate-scenes', {
+      scenes,
+      channel_slug: channelSlug || null,
+      aspect_ratio: '9:16',
+    })
+    return r.data
+  },
+
+  animationQuote: async (scenes: number, resolution = '720p'): Promise<{
+    ok: boolean
+    scenes: number
+    clips: number
+    duration_seconds: number
+    resolution: '720p' | '1080p'
+    video_provider: 'kling' | 'minimax'
+    cost_usd: number
+    credits: number
+    credits_remaining: number | null
+    affordable: boolean
+  }> => {
+    const r = await apiClient.post('/api/shorts/animation-quote', {
+      scenes,
+      resolution,
+    })
+    return r.data
+  },
+
   // POST /api/shorts/generate-animated
-  generateAnimated: async (payload: { topic: string; hooks?: string[]; aspect_ratio?: string }): Promise<{ ok: boolean; job_id: string }> => {
-    const r = await apiClient.post('/api/shorts/generate-animated', payload)
+  generateAnimated: async (payload: { topic: string; hooks?: string[]; aspect_ratio?: string; resolution?: string; channel_slug?: string }): Promise<{ ok: boolean; job_id: string }> => {
+    const r = await apiClient.post('/api/shorts/generate-animated', {
+      ...payload,
+      aspect_ratio: '9:16',
+      clip_duration_seconds: 5,
+    })
     return r.data
   },
 
@@ -809,9 +853,33 @@ export const shortsApi = {
     return r.data
   },
 
+  preview: async (jobId: string, clipIndex: number): Promise<Blob> => {
+    const r = await apiClient.get(
+      `/api/shorts/jobs/${encodeURIComponent(jobId)}/preview/${clipIndex}`,
+      { responseType: 'blob' },
+    )
+    return r.data
+  },
+
   // POST /api/shorts/distribute
-  distribute: async (payload: { paths: string[]; platforms: string[]; title?: string; description?: string; tags?: string[] }): Promise<{ ok: boolean; results: any[] }> => {
-    const r = await apiClient.post('/api/shorts/distribute', payload)
+  distribute: async (payload: {
+    jobId: string
+    platforms: string[]
+    title?: string
+    description?: string
+    tags?: string[]
+    channelSlug?: string
+    visibility?: 'private' | 'unlisted' | 'public'
+  }): Promise<{ ok: boolean; status?: string; results: any[]; error?: string }> => {
+    const r = await apiClient.post('/api/shorts/distribute', {
+      job_id: payload.jobId,
+      platforms: payload.platforms,
+      title: payload.title,
+      description: payload.description,
+      tags: payload.tags,
+      channel_slug: payload.channelSlug,
+      privacy_status: payload.visibility ?? 'private',
+    })
     return r.data
   },
 
@@ -2088,6 +2156,25 @@ export const publicApi = {
 
 // ── Kids / Animated Promo API ─────────────────────────────────────────────────
 export const kidsApi = {
+  readiness: async (resolution: '720p' | '1080p' = '720p', probe = false): Promise<AnimationProviderReadiness> => {
+    const response = await apiClient.get('/api/promo/animated/readiness', {
+      params: { resolution, probe },
+    })
+    return response.data
+  },
+
+  quality: async (genId: string): Promise<AnimationQualityReport> => {
+    const response = await apiClient.post('/api/promo/animated/quality', { gen_id: genId })
+    return response.data
+  },
+
+  resume: async (genId: string) => {
+    const response = await apiClient.post(
+      `/api/promo/animated/generation/${encodeURIComponent(genId)}/resume`,
+    )
+    return response.data
+  },
+
   // POST /api/promo/animated/generate → { ok, gen_id, status }
   generate: async (params: {
     title: string
@@ -2136,6 +2223,7 @@ export const kidsApi = {
     description?: string
     tags?: string
     channel?: string
+    visibility?: 'private' | 'unlisted' | 'public'
   }) => {
     const response = await apiClient.post('/api/promo/animated/publish', {
       gen_id: params.genId,
@@ -2143,6 +2231,44 @@ export const kidsApi = {
       description: params.description ?? '',
       tags: params.tags ?? '',
       channel: params.channel ?? '',
+      visibility: params.visibility ?? 'private',
+    })
+    return response.data
+  },
+
+  preview: async (genId: string): Promise<Blob> => {
+    const response = await apiClient.get(
+      `/api/promo/animated/generation/${encodeURIComponent(genId)}/preview`,
+      { responseType: 'blob' },
+    )
+    return response.data
+  },
+
+  audioQuote: async (genId: string, audioMode: 'voice' | 'music') => {
+    const response = await apiClient.post('/api/promo/animated/audio/quote', {
+      gen_id: genId,
+      audio_mode: audioMode,
+    })
+    return response.data as {
+      ok: boolean
+      audio_mode: 'voice' | 'music'
+      credits: number
+      cost_usd: number
+      duration_seconds: number
+    }
+  },
+
+  audioRemix: async (params: {
+    genId: string
+    audioMode: 'voice' | 'music'
+    voiceId?: string
+    prompt?: string
+  }) => {
+    const response = await apiClient.post('/api/promo/animated/audio/remix', {
+      gen_id: params.genId,
+      audio_mode: params.audioMode,
+      voice_id: params.voiceId || null,
+      prompt: params.prompt || null,
     })
     return response.data
   },
@@ -2206,12 +2332,56 @@ export const kidsApi = {
   },
 }
 
+export type AnimationProviderReadiness = {
+  ok: boolean
+  ready: boolean
+  provider: 'kling' | 'minimax'
+  funding: 'byok' | 'platform'
+  model: string
+  resolution: '720p' | '1080p'
+  status: 'ready' | 'configured' | 'not_configured' | 'auth_failed' | 'insufficient_balance' | 'provider_unreachable' | 'rate_limited' | 'unsupported_model' | 'plan_locked'
+  message: string
+  action: string
+  probe: boolean
+  remaining: number | null
+  balance_checked: boolean
+}
+
+export type AnimationQualityIssue = {
+  code: string
+  scene?: number
+  message: string
+  action: string
+}
+
+export type AnimationQualityReport = {
+  kind: 'episode' | 'short'
+  ready: boolean
+  score: number
+  scene_count: number
+  duration_seconds: number
+  characters: string[]
+  speakers: string[]
+  blockers: AnimationQualityIssue[]
+  warnings: AnimationQualityIssue[]
+  blocked_scenes: number[]
+  scenes: Array<{
+    scene: number
+    duration_seconds: number
+    words: number
+    characters: string[]
+    speaker: string | null
+    issues: string[]
+  }>
+  summary: string
+}
+
 // ── Character Profiles API ────────────────────────────────────────────────────
 export const characterApi = {
   // GET /api/character-profiles?channel= → [CharProfile]
   list: async (channel: string) => {
     const response = await apiClient.get('/api/character-profiles', { params: { channel } })
-    return response.data
+    return response.data.profiles ?? []
   },
 
   // POST /api/character-profiles → CharProfile
@@ -2222,6 +2392,7 @@ export const characterApi = {
     worldLock?: string
     characterLock?: string
     continuityNotes?: string
+    voiceAssignments?: Record<string, string>
     imageDataUrl?: string
     setActive?: boolean
   }) => {
@@ -2232,6 +2403,7 @@ export const characterApi = {
       world_lock: payload.worldLock ?? '',
       character_lock: payload.characterLock ?? '',
       continuity_notes: payload.continuityNotes ?? '',
+      voice_assignments: payload.voiceAssignments ?? {},
       image_data_url: payload.imageDataUrl ?? '',
       set_active: payload.setActive ?? false,
     })
@@ -2245,16 +2417,18 @@ export const characterApi = {
     worldLock?: string
     characterLock?: string
     continuityNotes?: string
+    voiceAssignments?: Record<string, string>
     imageDataUrl?: string
   }) => {
-    const response = await apiClient.post(`/api/character-profiles/${id}`, {
-      profile_name: payload.profileName,
-      style_lock: payload.styleLock,
-      world_lock: payload.worldLock,
-      character_lock: payload.characterLock,
-      continuity_notes: payload.continuityNotes,
-      image_data_url: payload.imageDataUrl,
-    })
+    const body: Record<string, unknown> = {}
+    if (payload.profileName !== undefined) body.profile_name = payload.profileName
+    if (payload.styleLock !== undefined) body.style_lock = payload.styleLock
+    if (payload.worldLock !== undefined) body.world_lock = payload.worldLock
+    if (payload.characterLock !== undefined) body.character_lock = payload.characterLock
+    if (payload.continuityNotes !== undefined) body.continuity_notes = payload.continuityNotes
+    if (payload.voiceAssignments !== undefined) body.voice_assignments = payload.voiceAssignments
+    if (payload.imageDataUrl !== undefined) body.image_data_url = payload.imageDataUrl
+    const response = await apiClient.post(`/api/character-profiles/${id}`, body)
     return response.data
   },
 
@@ -2292,11 +2466,25 @@ export const characterApi = {
     characterName?: string
     profileId?: number
   }) => {
-    const response = await apiClient.post('/api/character-profiles/generate-image', {
-      character_lock: params.characterLock,
-      style_lock: params.styleLock,
-      character_name: params.characterName,
-      profile_id: params.profileId,
+    const payload: Record<string, unknown> = {
+      character_lock: params.characterLock ?? '',
+      style_lock: params.styleLock ?? '',
+      character_name: params.characterName?.trim() || 'Character',
+    }
+    if (params.profileId && params.profileId > 0) payload.profile_id = params.profileId
+    const response = await apiClient.post('/api/character-profiles/generate-image', payload)
+    return response.data
+  },
+
+  analyzeReferenceImage: async (params: {
+    imageDataUrl: string
+    characterName?: string
+    storyContext?: string
+  }) => {
+    const response = await apiClient.post('/api/character-profiles/analyze-reference-image', {
+      image_data_url: params.imageDataUrl,
+      character_name: params.characterName ?? '',
+      story_context: params.storyContext ?? '',
     })
     return response.data
   },

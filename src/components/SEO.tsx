@@ -4,8 +4,8 @@ import { SITE_INDEXABLE, SITE_NAME, SITE_URL } from '@lib/site'
 import { socialImagePath } from '@lib/socialImages'
 
 const DEFAULT_DESCRIPTION =
-  'Vidora turns one topic into a fully produced, multi-platform video - script, voiceover, visuals, and upload - handled by AI. Publish more, edit less.'
-const DEFAULT_OG_TITLE = `${SITE_NAME} - AI YouTube Automation`
+  'Vidora helps creators plan, produce, review, and publish channel-aware YouTube videos and Shorts from one workspace.'
+const DEFAULT_OG_TITLE = `${SITE_NAME} - YouTube Production Workspace`
 
 export interface SEOProps {
   /** Page-specific title. Rendered as "{title} | Vidora" unless noSuffix is set. */

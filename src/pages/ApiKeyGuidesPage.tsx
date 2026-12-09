@@ -101,7 +101,7 @@ export default function ApiKeyGuidesPage() {
                           href={g.consoleUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 font-medium text-sky-700 hover:underline"
+                          className="inline-flex items-center gap-1.5 font-medium text-sky-700 underline hover:no-underline"
                           style={{ fontSize: 13, marginTop: 14 }}
                         >
                           Open the {g.name} console <ExternalLink size={12} />
@@ -119,8 +119,8 @@ export default function ApiKeyGuidesPage() {
           <div className="site-container" style={{ paddingTop: 48, paddingBottom: 72 }}>
             <p className="text-gray-600" style={{ fontSize: 15, lineHeight: 1.7, maxWidth: 660 }}>
               Not sure whether your own keys or our credits work out cheaper? See{' '}
-              <Link to="/pricing" className="text-sky-700 hover:underline">pricing</Link> or read{' '}
-              <Link to="/blog/byok-vs-platform-credits-ai-video-budget" className="text-sky-700 hover:underline">
+              <Link to="/pricing" className="text-sky-700 underline hover:no-underline">pricing</Link> or read{' '}
+              <Link to="/blog/byok-vs-platform-credits-ai-video-budget" className="text-sky-700 underline hover:no-underline">
                 BYOK vs platform credits
               </Link>.
             </p>
