@@ -217,15 +217,9 @@ export default function ChannelsPage() {
             </div>
             <p className="font-semibold text-[#0A0A0A] text-sm mb-1">No channels connected</p>
             <p className="text-xs text-[#A3A3A3] mb-6 max-w-xs mx-auto">
-              Connect a YouTube channel to start creating and publishing videos automatically.
+              Set up your channel identity to create a preview. Connect YouTube when you’re ready to publish.
             </p>
-            <button
-              onClick={handleConnect}
-              disabled={connectMutation.isPending}
-              className="bg-[#0A0A0A] hover:bg-[#262626] text-white px-5 py-2 rounded-md text-sm font-medium inline-flex items-center gap-2 transition-colors disabled:opacity-50"
-            >
-              <Plus size={13} strokeWidth={1.5} /> {connectMutation.isPending ? 'Connecting…' : 'Connect your first channel'}
-            </button>
+            <Link to="/app/create/setup" className="app-button app-button-primary">Set up channel identity</Link>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -317,7 +311,7 @@ export default function ChannelsPage() {
                           disabled={resetAuthMutation.isPending}
                           className="text-xs text-[#BE123C] hover:text-[#9F1239] font-medium inline-flex items-center gap-1 transition-colors disabled:opacity-40 min-h-11"
                         >
-                          <RotateCcw size={11} strokeWidth={1.5} /> Reconnect
+                          <RotateCcw size={11} strokeWidth={1.5} /> {channel.channel_id ? 'Reconnect' : 'Connect to publish'}
                         </button>
                       )}
                       <Link

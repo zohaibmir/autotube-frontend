@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { jobsApi, channelsApi, queueApi, byokApi, aiApi } from '@api/services'
 import { apiErrorMessage } from '@lib/apiError'
+import { useAuthStore } from '@store/auth'
 import { useToast } from '@components/Toast'
 
 // ── Jobs list (JobsList + DashboardHome) ─────────────────────────────────────
@@ -13,8 +14,9 @@ export function useJobs(params?: { search?: string; status?: string }) {
 }
 
 export function useDashboardJobs() {
+  const owner = useAuthStore(state => state.user?.id)
   return useQuery({
-    queryKey: ['jobs', 'dashboard'],
+    queryKey: ['jobs', 'dashboard', owner],
     queryFn: () => jobsApi.dashboard(),
     staleTime: 15_000,
   })
@@ -124,7 +126,8 @@ export function useJobAction() {
 
 // ── Channels (NewJob Step 1 + Channels page) ─────────────────────────────────
 export function useChannels(all = false, strategy = false) {
-  const cacheKey = `vidora_channels_${all ? 'all' : 'mine'}_${strategy ? 'strategy' : 'full'}`
+  const owner = useAuthStore(state => state.user?.id)
+  const cacheKey = `vidora_channels_${owner}_${all ? 'all' : 'mine'}_${strategy ? 'strategy' : 'full'}`
   let cached: any[] | undefined
   try {
     const raw = localStorage.getItem(cacheKey)
@@ -137,7 +140,7 @@ export function useChannels(all = false, strategy = false) {
     // Keyed by scope so the two views never share a cache entry. Invalidations elsewhere use the
     // ['channels'] prefix, which matches both variants -- that is deliberate, so a mutation refreshes
     // whichever view is on screen.
-    queryKey: ['channels', { all, strategy }],
+    queryKey: ['channels', { owner, all, strategy }],
     queryFn: async () => {
       const channels = await channelsApi.list(all, strategy)
       try {

@@ -28,6 +28,7 @@ const CommunityPage     = lazy(() => import('./dashboard/CommunityPage'))
 const ShortsPage        = lazy(() => import('./dashboard/ShortsPage'))
 const SeoGeneratorPage  = lazy(() => import('./dashboard/SeoGeneratorPage'))
 const CreateLayout      = lazy(() => import('./create/CreateLayout'))
+const ChannelIdentityPage = lazy(() => import('./create/ChannelIdentityPage'))
 const IdeasPage         = lazy(() => import('./create/IdeasPage'))
 const ScriptPage        = lazy(() => import('./create/ScriptPage'))
 const VisualsPage       = lazy(() => import('./create/VisualsPage'))
@@ -59,6 +60,7 @@ export default function DashboardPage() {
       <Suspense fallback={<PageSkeleton />}>
         <Routes>
           <Route path="/" element={<DashboardHome />} />
+          <Route path="/dashboard" element={<Navigate to="/app" replace />} />
           <Route path="/jobs" element={<JobsList />} />
           <Route path="/jobs/new" element={<Navigate to="/app/create/ideas" replace />} />
           <Route path="/jobs/:jobId" element={<JobDetail />} />
@@ -82,6 +84,7 @@ export default function DashboardPage() {
           <Route path="/seo-generator" element={<SeoGeneratorPage />} />
           <Route path="/create" element={<CreateLayout />}>
             <Route index element={<IdeasPage />} />
+            <Route path="setup" element={<ChannelIdentityPage />} />
             <Route path="ideas" element={<IdeasPage />} />
             <Route path="script" element={<ScriptPage />} />
             <Route path="visuals" element={<VisualsPage />} />

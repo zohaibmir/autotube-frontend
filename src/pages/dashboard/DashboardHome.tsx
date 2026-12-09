@@ -243,15 +243,12 @@ export default function DashboardHome() {
   // work the platform funds was told to supply a key they did not need. Readiness asks the question the
   // label asks: can *Anthropic* be used, on the account's key or the platform's?
   //
-  // F2: the publish step and the celebration banner were driven by `doneJobs > 0` — a completed *render*
-  // — and the banner said "First video published". Nothing in the system records an upload's privacy
-  // (public / unlisted / private); the strongest evidence available is a job carrying a `youtube_id`,
-  // which means uploaded. So the step and the banner now say "uploaded", and the third rung is not
-  // claimed because it cannot be evidenced.
-  const hasChannel  = (channels as any[]).length > 0
   const anthropicReadiness = providerReadiness['anthropic']
   const hasApiKey   = anthropicReadiness?.usable === true
-  const hasRunJob   = totalJobs > 0
+  const { data: profiles = [], isLoading: profilesLoading } = useChannels(false, true)
+  const identity = profiles.find(ch => ch.default_format && ch.niche && ch.audience && ch.tone && ch.category_id && ch.language)
+  const previewEntry = identity ? `/app/create/ideas?preview=1&channel=${encodeURIComponent(identity.slug)}` : '/app/create/setup'
+  const preview = jobSummary?.preview
   // A render finished. Not the same as a video being on YouTube.
   const hasCreated  = doneJobs > 0
   // The render reached YouTube. `youtube_id` is written when the upload succeeds.
@@ -283,18 +280,11 @@ export default function DashboardHome() {
 
   const checklistSteps: ChecklistStep[] = [
     {
-      id:    'account',
-      label: 'Create your account',
-      sub:   'Welcome to Vidora',
-      done:  true,
-      href:  '/app',
-    },
-    {
-      id:    'channel',
-      label: 'Connect a YouTube channel',
-      sub:   'Required to upload videos automatically',
-      done:  hasChannel,
-      href:  '/app/channels',
+      id:    'identity',
+      label: 'Set up your channel identity',
+      sub:   'Choose your audience and narration defaults',
+      done:  !!identity,
+      href:  '/app/create/setup',
     },
     {
       id:    'apikey',
@@ -307,28 +297,26 @@ export default function DashboardHome() {
     },
     {
       id:    'job',
-      label: 'Start your first pipeline run',
+      label: 'Start your first preview',
       sub:   'Pick a topic and let Vidora build the video',
-      done:  hasRunJob,
-      href:  '/app/create/ideas',
+      done:  !!preview,
+      href:  previewEntry,
     },
     {
-      id:    'publish',
-      // "Publish" overclaimed: the pipeline uploads, and the upload's privacy is not recorded anywhere,
-      // so this step cannot tell a public video from a private one.
-      label: 'Upload your first video to YouTube',
-      sub:   'Your pipeline uploads it automatically when the render finishes',
-      done:  hasUploaded,
-      href:  '/app/jobs',
+      id:    'preview',
+      label: 'Finish your first video',
+      sub:   'Open the completed job to review your render',
+      done:  preview?.status === 'done',
+      href:  preview ? `/app/jobs/${preview.job_id}` : previewEntry,
     },
   ]
 
   const allStepsDone      = checklistSteps.every((s) => s.done)
-  const onboardingReady   = !isLoading && !channelsLoading && !readinessLoading
+  const onboardingReady   = !isLoading && !channelsLoading && !profilesLoading && !readinessLoading
   const showChecklist     = onboardingReady && !checklistDismissed && !allStepsDone
   const showFirstVidBanner = hasCreated && !firstVideoCelebrated
   const disconnectedChannel = (channels as any[]).find(
-    (channel) => ['error', 'missing', 'revoked'].includes(channel.auth_status),
+    (channel) => ['error', 'revoked'].includes(channel.auth_status) || (channel.channel_id && channel.auth_status === 'missing'),
   )
   const staleFleetChannel = fleetChannels.find((channel) => syncAge(channel.last_sync).stale)
   const nextAction = disconnectedChannel
@@ -379,9 +367,6 @@ export default function DashboardHome() {
           <p className="app-page-description">A clear view of production, publishing, and channel activity.</p>
         </div>
         <div className="app-actions">
-          {/* R4: the two intents, side by side. "Create" needs a channel and a provider; "Improve" must not
-              — a public-video score should be reachable without either, which is why it links to the public
-              analyzer rather than to the create wizard. */}
           <Link
             to="/tools/seo-analyzer"
             className="app-button app-button-secondary"
@@ -389,10 +374,10 @@ export default function DashboardHome() {
             <Search size={14} strokeWidth={1.5} /> Improve a video
           </Link>
           <Link
-            to="/app/create/ideas"
+            to={previewEntry}
             className="app-button app-button-primary"
           >
-            <Plus size={14} strokeWidth={1.5} /> New Job
+            <Plus size={14} strokeWidth={1.5} /> Create video preview
           </Link>
         </div>
       </div>

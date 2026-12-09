@@ -21,7 +21,7 @@ export default function SubmitPage() {
   const isShort = contentType === 'short'
   const shortDuration = useShortsDuration(channelSlug, shortsDurationSeconds)
   const [mode, setMode] = useState<'run' | 'queue'>('run')
-  const [shortsCount, setShortsCount] = useState(1)
+  const [shortsCount, setShortsCount] = useState(0)
   const [shortsMode, setShortsMode] = useState<'separate' | 'extract'>('separate')
   const [done, setDone]  = useState(false)
   // Snapshot of isShort at the moment of successful submission - the done
@@ -208,14 +208,14 @@ export default function SubmitPage() {
       <div className="max-w-[600px] mx-auto px-6 py-16 flex flex-col items-center text-center">
         <CheckCircle2 size={40} strokeWidth={1} className="text-[#16A34A] mb-5" />
         <h1 className="text-[20px] font-semibold text-[#0A0A0A] mb-2">
-          {doneWasShort ? 'Short Building' : mode === 'queue' ? 'Added to Queue' : 'Pipeline Running'}
+          {doneWasShort ? 'Short Building' : mode === 'queue' ? 'Added to Queue' : 'Rendering preview'}
         </h1>
         <p className="text-[13px] text-[#525252] max-w-xs mb-8">
           {doneWasShort
             ? 'Your vertical Short has started building and will upload to YouTube Shorts automatically. It will appear in Content when it finishes.'
             : mode === 'queue'
             ? 'Your topic has been added to the queue. It will run on the next scheduled slot.'
-            : 'Your video pipeline has started. It will appear in Content when it finishes.'}
+            : 'Open the job to track rendering and watch your finished preview. You can connect YouTube when you’re ready to publish.'}
         </p>
         <div className="flex gap-3">
           <button
@@ -330,7 +330,7 @@ export default function SubmitPage() {
       {!isShort && (
         <div className="grid grid-cols-2 gap-3 mb-6">
           {([
-            { id: 'run',   icon: <Plus size={16} strokeWidth={1.5} />,         label: 'Run Now',       desc: 'Start the pipeline immediately' },
+            { id: 'run',   icon: <Plus size={16} strokeWidth={1.5} />,         label: 'Render preview', desc: 'Watch your video before choosing whether to publish' },
             { id: 'queue', icon: <ListOrdered size={16} strokeWidth={1.5} />,  label: 'Add to Queue',  desc: 'Queue for next scheduled slot'  },
           ] as const).map((opt) => (
             <button
@@ -481,7 +481,7 @@ export default function SubmitPage() {
       >
         {submitMutation.isPending
           ? <><Loader2 size={14} strokeWidth={1.5} className="animate-spin" /> Submitting…</>
-          : isShort ? 'Build Short' : mode === 'queue' ? 'Add to Queue' : 'Start Pipeline'
+          : isShort ? 'Build Short' : mode === 'queue' ? 'Add to Queue' : 'Render preview'
         }
       </button>
     </div>

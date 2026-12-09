@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams, Link } from 'react-router-dom'
 import { Sparkles, TrendingUp, Leaf, Newspaper, Pen, ChevronRight, Bookmark, BookmarkCheck, AlertCircle, RefreshCw, ListPlus, Check, Target, Users, Lightbulb } from 'lucide-react'
 import { useMutation } from '@tanstack/react-query'
 import { useCreateStore, type TopicIdea } from '@store/create'
@@ -155,9 +155,12 @@ function DetailPanel({ idea, onUse }: { idea: TopicIdea; onUse: () => void }) {
 
 export default function IdeasPage() {
   const navigate  = useNavigate()
+  const [params] = useSearchParams()
+  const previewMode = params.get('preview') === '1'
+  const requestedChannel = params.get('channel')
   const toast     = useToast()
   const user      = useAuthStore((s) => s.user)
-  const { selectTopic, setChannel, channelSlug, contentType, setContentType, setStep, step, selectedTopic, reset } = useCreateStore()
+  const { selectTopic, setChannel, setVoiceId, channelSlug, contentType, setContentType, setStep, step, selectedTopic, reset } = useCreateStore()
   const { data: channels = [], isLoading: channelsLoading } = useChannels(false, true)
 
   const [topicType,   setTopicType]   = useState<TopicType>('viral')
@@ -209,12 +212,13 @@ export default function IdeasPage() {
   useEffect(() => {
     if (!channels.length || defaultChannelApplied.current) return
     defaultChannelApplied.current = true
-    if (selectedTopic) return
-    const defaultChannel = channels.find((channel: any) => channel.is_default) ?? channels[0]
-    if (channelSlug !== (defaultChannel as any).slug) {
-      setChannel((defaultChannel as any).slug)
-    }
-  }, [channels, channelSlug, selectedTopic, setChannel])
+    if (selectedTopic && !previewMode) return
+    const channel = channels.find(ch => ch.slug === requestedChannel)
+      ?? channels.find(ch => ch.is_default) ?? channels[0]
+    setChannel(channel.slug)
+    setContentType(previewMode ? 'longform' : channel.default_format || 'longform')
+    setVoiceId(channel.preview_voice_id || '')
+  }, [channels, requestedChannel, previewMode, selectedTopic, setChannel, setContentType, setVoiceId])
 
   useEffect(() => {
     try {
@@ -305,7 +309,14 @@ export default function IdeasPage() {
       cpmEstimate:   'N/A',
       competition:   'medium',
     }
-    handleUse(idea)
+    if (previewMode) {
+      selectTopic(idea)
+      setContentType('longform')
+      setStep(6)
+      navigate('/app/create/submit')
+    } else {
+      handleUse(idea)
+    }
   }
 
   const toggleBookmark = (id: string) => {
@@ -346,6 +357,9 @@ export default function IdeasPage() {
         </div>
       )}
 
+      <Link to={channelSlug ? `/app/create/setup?channel=${encodeURIComponent(channelSlug)}` : '/app/create/setup'} className="app-button app-button-secondary mb-4">
+        {selectedChannel?.default_format ? 'Edit channel identity' : 'Set up channel identity'}
+      </Link>
       {/* Strategy workspace */}
       <div className="mb-5 p-5 bg-white border border-[#E5E5E5] rounded-xl space-y-4">
         <div className="flex flex-wrap items-center gap-3">
@@ -354,7 +368,12 @@ export default function IdeasPage() {
           <select
             id="ideas-channel"
             value={channelSlug}
-            onChange={(e) => setChannel(e.target.value)}
+            onChange={(e) => {
+              const ch = channels.find(item => item.slug === e.target.value)
+              setChannel(e.target.value)
+              setContentType(previewMode ? 'longform' : ch?.default_format || 'longform')
+              setVoiceId(ch?.preview_voice_id || '')
+            }}
             className="h-7 pl-2 pr-6 text-[12px] bg-[#FAFAFA] border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors appearance-none"
           >
             <option value="">Any channel</option>
@@ -371,7 +390,7 @@ export default function IdeasPage() {
         <div className="w-px h-5 bg-[#E5E5E5]" />
         {/* Content type */}
         <div className="flex items-center gap-1.5">
-          {(['longform', 'short', 'kids'] as const).map((t) => (
+          {(['longform', 'short', 'kids'] as const).filter(t => !previewMode || t === 'longform').map((t) => (
             <button
               key={t}
               onClick={() => t === 'kids' ? navigate('/app/kids') : setContentType(t)}
@@ -471,7 +490,7 @@ export default function IdeasPage() {
               if (topicType === 'custom') setTopicType('viral')
               generateMutation.mutate()
             }}
-            disabled={generateMutation.isPending || !channelSlug}
+            disabled={generateMutation.isPending}
             className="inline-flex items-center gap-1.5 h-9 px-4 bg-[#0A0A0A] text-white text-[12px] font-medium rounded hover:bg-[#262626] disabled:opacity-40"
           >
             <Sparkles size={13} strokeWidth={1.5} />
@@ -483,7 +502,7 @@ export default function IdeasPage() {
       {!channelSlug && channels.length > 0 && (
         <div className="flex items-center gap-2 mb-5 -mt-2 px-3 py-2 bg-[#FFFBEB] border border-[#FDE68A] rounded-lg text-[12px] text-[#92400E]">
           <AlertCircle size={13} strokeWidth={1.5} className="flex-shrink-0" />
-          "Any channel" is selected - this video will not be attributed to a channel and won't auto-upload to YouTube. Pick a channel above to enable auto-upload.
+          Choose a channel to use its creative settings, or enter your own topic below.
         </div>
       )}
 
@@ -519,7 +538,7 @@ export default function IdeasPage() {
       </div>
 
       {/* Custom topic input */}
-      {topicType === 'custom' && (
+      {(previewMode || topicType === 'custom' || (!channelsLoading && !channels.length)) && (
         <div className="mb-6 flex gap-2">
           <input
             type="text"
@@ -535,7 +554,7 @@ export default function IdeasPage() {
             disabled={!customTopic.trim()}
             className="h-9 px-4 bg-[#0A0A0A] text-white text-[12px] font-medium rounded hover:bg-[#262626] transition-colors disabled:opacity-40 flex items-center gap-1.5"
           >
-            <ChevronRight size={13} strokeWidth={1.5} /> Use this
+            <ChevronRight size={13} strokeWidth={1.5} /> {previewMode ? 'Review preview settings' : 'Use this'}
           </button>
         </div>
       )}

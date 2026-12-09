@@ -7,7 +7,7 @@ import {
   ChevronDown, ChevronUp, Wand2,
 } from 'lucide-react'
 import {
-  kidsApi, characterApi, channelsApi, billingApi, voiceApi,
+  kidsApi, characterApi, channelsApi, billingApi, voiceApi, settingsApi,
   type AnimationProviderReadiness, type AnimationQualityReport,
 } from '@api/services'
 import { apiErrorMessage } from '@lib/apiError'
@@ -1280,10 +1280,17 @@ function AudioRemixPanel({
   const [voiceId, setVoiceId] = useState('')
   const [musicPrompt, setMusicPrompt] = useState('Warm, playful instrumental story music with a gentle uplifting ending')
   const [musicSyncMode, setMusicSyncMode] = useState<'trim' | 'loop'>('trim')
+  const [musicProvider, setMusicProvider] = useState<'auto' | 'elevenlabs' | 'suno'>('auto')
   const [quote, setQuote] = useState<{ credits: number; duration_seconds: number } | null>(null)
   const [busy, setBusy] = useState(false)
   const [previewing, setPreviewing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const musicSetting = useQuery({
+    queryKey: ['music-provider'],
+    queryFn: settingsApi.getMusicProvider,
+    enabled: mode === 'music',
+  })
+  const effectiveMusicProvider = musicProvider === 'auto' ? musicSetting.data?.provider : musicProvider
   const { data: voices } = useQuery({
     queryKey: ['voices-for-animation-remix'],
     queryFn: () => voiceApi.list(),
@@ -1326,6 +1333,7 @@ function AudioRemixPanel({
         voiceId: mode === 'voice' ? voiceId || undefined : undefined,
         prompt: mode === 'music' ? musicPrompt : undefined,
         syncMode: mode === 'music' ? musicSyncMode : undefined,
+        musicProvider: mode === 'music' ? musicProvider : undefined,
       })
       onRemixed(result.generation)
     } catch (remixError: any) {
@@ -1446,13 +1454,28 @@ function AudioRemixPanel({
         </div>
       ) : mode === 'music' ? (
         <div className="space-y-2">
+          <select
+            value={musicProvider}
+            onChange={event => setMusicProvider(event.target.value as typeof musicProvider)}
+            className="w-full h-8 px-2 text-[11px] border border-[#E5E5E5] rounded bg-white"
+          >
+            <option value="auto">Account default{musicSetting.data ? ` (${musicSetting.data.provider === 'suno' ? 'Suno' : 'ElevenLabs Music'})` : ''}</option>
+            <option value="elevenlabs">ElevenLabs Music</option>
+            <option value="suno">Suno</option>
+          </select>
           <textarea
             value={musicPrompt}
             onChange={event => setMusicPrompt(event.target.value)}
             rows={2}
-            placeholder="Describe the music mood…"
+            placeholder={effectiveMusicProvider === 'suno' ? 'Enter song lyrics…' : 'Describe the music mood…'}
             className="w-full px-3 py-2 text-[11px] border border-[#E5E5E5] rounded bg-white resize-none"
           />
+          {effectiveMusicProvider === 'suno' && (
+            <p className="text-[10px] text-[#737373]">Suno uses this text as lyrics. Use only material you have the right to use.</p>
+          )}
+          {musicProvider === 'auto' && musicSetting.isError && (
+            <p className="text-[10px] text-red-600">Could not load the account default. Select a provider explicitly.</p>
+          )}
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -1501,7 +1524,7 @@ function AudioRemixPanel({
         <button
           type="button"
           onClick={remix}
-          disabled={busy || (mode === 'music' && !musicPrompt.trim())}
+          disabled={busy || (mode === 'music' && (!musicPrompt.trim() || (musicProvider === 'auto' && !musicSetting.data)))}
           className="shrink-0 h-8 px-3 bg-[#0A0A0A] text-white text-[11px] rounded disabled:opacity-40 flex items-center gap-1.5"
         >
           {busy ? <Loader2 size={11} className="animate-spin" /> : <Wand2 size={11} />}

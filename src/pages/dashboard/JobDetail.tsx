@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import {
   ArrowLeft, CheckCircle, Circle, Loader, XCircle,
@@ -10,6 +10,20 @@ import { useJob, useJobAction, useChannels } from '@hooks/useJobs'
 import { jobsApi, shortsApi, youtubeApi } from '@api/services'
 import { useToast } from '@components/Toast'
 import { apiErrorMessage } from '@lib/apiError'
+
+function RenderPreview({ jobId }: { jobId: string }) {
+  const preview = useMutation({ mutationFn: () => jobsApi.previewUrl(jobId) })
+  return (
+    <section className="bg-white border border-[#E5E5E5] rounded-md p-5 space-y-3">
+      <h2 className="text-sm font-semibold">Video preview</h2>
+      {preview.data && <video className="w-full rounded-md" src={preview.data} controls playsInline onError={() => preview.reset()} />}
+      <button className="text-sm underline" disabled={preview.isPending} onClick={() => preview.mutate()}>
+        {preview.isPending ? 'Opening preview…' : preview.data ? 'Refresh playback link' : 'Watch preview'}
+      </button>
+      {preview.isError && <p role="alert">{apiErrorMessage(preview.error, 'Could not open this preview.')}</p>}
+    </section>
+  )
+}
 
 interface CoverEvent {
   details?: {
@@ -206,6 +220,8 @@ export default function JobDetail() {
   const toast = useToast()
   const queryClient = useQueryClient()
   const { data: channels = [] } = useChannels()
+  const connectedChannels = (channels as Array<{ slug: string; name?: string; has_token?: boolean; auth_status?: string }>)
+    .filter(channel => channel.has_token && !['missing', 'revoked', 'error'].includes(channel.auth_status || ''))
   const [uploadChannel, setUploadChannel] = useState('')
   const [uploadPrivacy, setUploadPrivacy] = useState<'public' | 'unlisted' | 'private'>('public')
   const isShort = /\[short\]/i.test(job?.topic || '')
@@ -227,12 +243,12 @@ export default function JobDetail() {
     mutationFn: () => {
       if (canRetryShortUpload && jobId) {
         return shortsApi.retryUpload(jobId, {
-          channel_slug: uploadChannel || undefined,
+          channel_slug: selectedChannel || undefined,
           privacy_status: uploadPrivacy,
         })
       }
       return jobsApi.upload({
-        channel_slug: uploadChannel || undefined,
+        channel_slug: selectedChannel || undefined,
         privacy_status: uploadPrivacy,
         job_id: jobId,
       })
@@ -304,9 +320,10 @@ export default function JobDetail() {
     setTimeout(() => setCopied(false), 2000)
   }
 
-  useEffect(() => {
-    if (job?.channel_slug && !uploadChannel) setUploadChannel(job.channel_slug)
-  }, [job?.channel_slug, uploadChannel])
+  const preferredChannel = connectedChannels.find(channel => channel.slug === job?.channel_slug)?.slug
+    || connectedChannels[0]?.slug || ''
+  const selectedChannel = connectedChannels.some(channel => channel.slug === uploadChannel)
+    ? uploadChannel : preferredChannel
 
   // Show the manual upload panel whenever there's a built video with no
   // youtube_id yet - either explicitly "ready for review", or a "done" job
@@ -546,8 +563,14 @@ export default function JobDetail() {
               </div>
             )}
 
+            {jobId && !isShort && (job.status === 'ready' || job.status === 'done') && (
+              <RenderPreview key={jobId} jobId={jobId} />
+            )}
+            {readyToUpload && connectedChannels.length === 0 && (
+              <Link className="text-sm underline" to="/app/channels">Connect YouTube to publish this video</Link>
+            )}
             {/* Upload to YouTube - shown once the video is built and awaiting review/publish */}
-            {readyToUpload && (
+            {readyToUpload && connectedChannels.length > 0 && (
               <div className="bg-white border border-[#FDE68A] rounded-md p-5">
                 <div className="flex items-start gap-3 mb-4">
                   <UploadCloud size={16} strokeWidth={1.5} className="text-[#B45309] flex-shrink-0 mt-0.5" />
@@ -571,12 +594,11 @@ export default function JobDetail() {
                     <label htmlFor="upload-channel" className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Channel</label>
                     <select
                       id="upload-channel"
-                      value={uploadChannel}
+                      value={selectedChannel}
                       onChange={(e) => setUploadChannel(e.target.value)}
                       className="w-full h-8 px-2 text-[12px] bg-[#FAFAFA] border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors"
                     >
-                      <option value="">Default channel</option>
-                      {(channels as any[]).map((ch) => (
+                      {connectedChannels.map((ch) => (
                         <option key={ch.slug} value={ch.slug}>{ch.name ?? ch.slug}</option>
                       ))}
                     </select>

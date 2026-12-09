@@ -68,6 +68,13 @@ export interface Job {
 // server), so the TYPE was wrong, not the code -- and the previous tsconfig
 // error (TS5070) was aborting `tsc` before it could report this.
 export interface Channel {
+  niche?: string | null
+  audience?: string | null
+  category_id?: string | null
+  language?: string | null
+  tone?: string | null
+  preview_voice_id?: string | null
+  default_format?: 'longform' | 'short' | null
   slug: string
   name: string
   handle?: string

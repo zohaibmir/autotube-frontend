@@ -710,6 +710,17 @@ function ScriptModelPanel() {
 }
 
 function PreferencesTab() {
+  const toast = useToast()
+  const qc = useQueryClient()
+  const music = useQuery({ queryKey: ['music-provider'], queryFn: settingsApi.getMusicProvider })
+  const saveMusic = useMutation({
+    mutationFn: settingsApi.putMusicProvider,
+    onSuccess: (next) => {
+      qc.setQueryData(['music-provider'], next)
+      toast.success('Music provider saved')
+    },
+    onError: (err) => toast.error(apiErrorMessage(err, 'Could not save music provider')),
+  })
   // This tab's notification toggles duplicate NotificationsTab (which has real
   // API persistence). Route users there instead of silently swallowing changes.
   return (
@@ -717,6 +728,24 @@ function PreferencesTab() {
       <h2 className="text-[15px] font-semibold text-[#0A0A0A] mb-1">Preferences</h2>
       <p className="text-[12px] text-[#525252] mb-5">AI model and notification settings.</p>
       <ScriptModelPanel />
+      <div className="border border-[#E5E5E5] rounded-md bg-white p-5 mb-5">
+        <label htmlFor="music-provider" className="block text-[12px] font-semibold text-[#0A0A0A]">Kids Studio music provider</label>
+        <p className="text-[11px] text-[#737373] mt-1 mb-3">Used for new songs and automatic audio remixes. Suno uses the third-party sunoapi.org service; review its terms and your music rights.</p>
+        {music.isError ? (
+          <p className="text-[11px] text-red-600">Could not load music provider settings.</p>
+        ) : (
+          <select
+            id="music-provider"
+            value={music.data?.provider ?? 'elevenlabs'}
+            disabled={!music.data || saveMusic.isPending}
+            onChange={(event) => saveMusic.mutate(event.target.value as 'elevenlabs' | 'suno')}
+            className="h-9 border border-[#E5E5E5] rounded bg-white px-2 text-[12px]"
+          >
+            <option value="elevenlabs">ElevenLabs Music (default)</option>
+            <option value="suno">Suno (sunoapi.org)</option>
+          </select>
+        )}
+      </div>
       <div className="flex gap-3 bg-[#EFF6FF] border border-[#BFDBFE] rounded-md p-4 mb-4">
         <div>
           <p className="text-[13px] font-semibold text-[#1D4ED8] mb-0.5">Email notifications are in the Notifications tab</p>

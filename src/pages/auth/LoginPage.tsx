@@ -7,7 +7,7 @@ import { useAuthStore } from '@store/auth'
 export default function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
-  const from = (location.state as any)?.from?.pathname || '/app/dashboard'
+  const from = (location.state as any)?.from?.pathname || '/app'
   const login = useAuthStore((s) => s.login)
   const isLoading = useAuthStore((s) => s.isLoading)
 

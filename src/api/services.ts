@@ -172,6 +172,7 @@ export const jobsApi = {
     failed: number
     running: number
     uploaded: number
+    preview?: { job_id: string; status: string } | null
     recent: Job[]
   }> => {
     const response = await apiClient.get('/api/pipeline/dashboard', {
@@ -185,6 +186,12 @@ export const jobsApi = {
       `/api/pipeline/jobs/${encodeURIComponent(jobId)}`,
     )
     return response.data.job
+  },
+  previewUrl: async (jobId: string): Promise<string> => {
+    const { data } = await apiClient.post<{ url: string }>(
+      `/api/pipeline/jobs/${encodeURIComponent(jobId)}/preview-url`,
+    )
+    return apiClient.getUri({ url: data.url })
   },
   cover: async (jobId: string): Promise<string | null> => {
     const response = await apiClient.get<{ ok: boolean; thumbnail_data_url: string | null }>(
@@ -369,6 +376,14 @@ export interface ScriptModelState {
 }
 
 export const settingsApi = {
+  getMusicProvider: async () => {
+    const response = await apiClient.get<{ provider: 'elevenlabs' | 'suno' }>('/api/settings/music-provider')
+    return response.data
+  },
+  putMusicProvider: async (provider: 'elevenlabs' | 'suno') => {
+    const response = await apiClient.put<{ provider: 'elevenlabs' | 'suno' }>('/api/settings/music-provider', { provider })
+    return response.data
+  },
   getScriptModel: async () => {
     const response = await apiClient.get<ScriptModelState>('/api/settings/script-model')
     return response.data
@@ -1676,6 +1691,10 @@ export const channelProfilesApi = {
 
   // POST /api/channel-profiles/{slug} (partial save — only sent fields are updated)
   update: async (slug: string, fields: {
+    channel_name?: string
+    tone?: string
+    preview_voice_id?: string
+    default_format?: 'longform' | 'short'
     niche?: string
     audience?: string
     shorts_duration_seconds?: number
@@ -2310,6 +2329,7 @@ export const kidsApi = {
     voiceId?: string
     prompt?: string
     syncMode?: 'trim' | 'loop'
+    musicProvider?: 'auto' | 'elevenlabs' | 'suno'
   }) => {
     const response = await apiClient.post('/api/promo/animated/audio/remix', {
       gen_id: params.genId,
@@ -2317,6 +2337,7 @@ export const kidsApi = {
       voice_id: params.voiceId || null,
       prompt: params.prompt || null,
       sync_mode: params.syncMode || 'trim',
+      music_provider: params.musicProvider || 'auto',
     })
     return response.data
   },

@@ -1,3 +1,4 @@
+import { channelCategories } from '@lib/channelCategories'
 import React, { useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import {
@@ -20,22 +21,7 @@ import { CTR_COLUMN_NOTE, ctrAsOf, ctrTooltip, fmtCtr } from '@lib/ctrReading'
 // The subset of YouTube's category list a creator actually picks between. Ids are the API's lookup keys —
 // the name is only a label — so the id is what gets stored. "Platform default" is an explicit option
 // rather than a hidden fallback.
-const _YT_CATEGORIES = [
-  { id: '24', label: 'Entertainment' },
-  { id: '27', label: 'Education' },
-  { id: '28', label: 'Science & Technology' },
-  { id: '15', label: 'Pets & Animals' },
-  { id: '22', label: 'People & Blogs' },
-  { id: '23', label: 'Comedy' },
-  { id: '10', label: 'Music' },
-  { id: '20', label: 'Gaming' },
-  { id: '26', label: 'Howto & Style' },
-  { id: '1', label: 'Film & Animation' },
-  { id: '17', label: 'Sports' },
-  { id: '19', label: 'Travel & Events' },
-  { id: '29', label: 'Nonprofits & Activism' },
-  { id: '25', label: 'News & Politics' },
-]
+
 
 function SectionCard({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -88,7 +74,7 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
     staleTime: 60 * 60 * 1000,
   })
   const ytCategories = categoryData?.categories
-    ?? _YT_CATEGORIES.map((c) => ({ id: c.id, title: c.label }))
+    ?? channelCategories.map((c) => ({ id: c.id, title: c.label }))
 
   const [visualSource, setVisualSource] = useState<string>('stock')
   const [niche, setNiche] = useState('')
@@ -2641,7 +2627,10 @@ export default function ChannelDetailPage() {
              312px Branding panel and left a 472px hole under Branding; stacking the three short panels
              opposite the tall one gives 784 against ~800. */
           <div className="grid gap-5 xl:grid-cols-2 items-start">
-            <VideoDefaultsPanel key={slug} slug={slug} />
+            <div className="space-y-5">
+              <Link className="app-button app-button-secondary" to={`/app/create/setup?channel=${encodeURIComponent(slug)}`}>Edit channel identity</Link>
+              <VideoDefaultsPanel key={slug} slug={slug} />
+            </div>
             <div className="space-y-5">
               <BrandingPanel slug={slug} channel={channel} />
               <OAuthDiagnosticsPanel />
