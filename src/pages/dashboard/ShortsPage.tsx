@@ -106,7 +106,19 @@ function PreviewClip({
   if (!url) return <div className={`${className} bg-[#F5F5F5] animate-pulse`} />
   return (
     <div className="flex flex-col gap-1 shrink-0">
-      <video src={url} controls={controls} muted={!controls} playsInline preload="metadata" className={className} />
+      <video
+        src={url}
+        controls={controls}
+        muted={!controls}
+        playsInline
+        preload={controls ? 'metadata' : 'auto'}
+        onLoadedData={event => {
+          if (!controls && event.currentTarget.duration > 0.1) {
+            event.currentTarget.currentTime = 0.1
+          }
+        }}
+        className={className}
+      />
       {download && (
         <a href={url} download={`vidora-short-${jobId}-${index + 1}.mp4`} className="text-[10px] text-center text-[#525252] underline">
           Download
@@ -261,9 +273,11 @@ function DistributeModal({
 function LibraryCard({
   item,
   onDistribute,
+  onAudio,
 }: {
   item: ShortsLibraryItem
   onDistribute: (item: ShortsLibraryItem) => void
+  onAudio: (item: ShortsLibraryItem) => void
 }) {
   return (
     <div className="border border-[#E5E5E5] rounded-lg bg-white overflow-hidden">
@@ -274,12 +288,12 @@ function LibraryCard({
             key={i}
             jobId={item.job_id}
             index={i}
-            controls={false}
-            className="h-24 w-14 object-cover rounded border border-[#E5E5E5] shrink-0 cursor-pointer"
+            controls
+            className="h-36 w-20 object-cover rounded border border-[#E5E5E5] shrink-0 cursor-pointer"
           />
         ))}
         {item.clips.length > 3 && (
-          <div className="h-24 w-14 flex items-center justify-center bg-[#E5E5E5] rounded text-[10px] text-[#525252] font-medium shrink-0">
+          <div className="h-36 w-20 flex items-center justify-center bg-[#E5E5E5] rounded text-[10px] text-[#525252] font-medium shrink-0">
             +{item.clips.length - 3}
           </div>
         )}
@@ -291,13 +305,139 @@ function LibraryCard({
           <span className="text-[11px] font-medium text-[#0A0A0A]">{item.clips.length} clip{item.clips.length !== 1 ? 's' : ''}</span>
           <span className="text-[10px] text-[#A3A3A3] ml-2 font-mono">{item.job_id}</span>
         </div>
-        <button
-          onClick={() => onDistribute(item)}
-          className="h-6 px-2.5 text-[10px] font-medium flex items-center gap-1 border border-[#E5E5E5] rounded text-[#525252] hover:border-[#0A0A0A] hover:text-[#0A0A0A] transition-colors"
-        >
-          <Upload size={9} strokeWidth={1.5} />
-          Distribute
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => onAudio(item)}
+            className="h-6 px-2.5 text-[10px] font-medium flex items-center gap-1 border border-[#E5E5E5] rounded text-[#525252] hover:border-[#0A0A0A] hover:text-[#0A0A0A] transition-colors"
+          >
+            <Play size={9} strokeWidth={1.5} />
+            Change audio
+          </button>
+          <button
+            onClick={() => onDistribute(item)}
+            className="h-6 px-2.5 text-[10px] font-medium flex items-center gap-1 border border-[#E5E5E5] rounded text-[#525252] hover:border-[#0A0A0A] hover:text-[#0A0A0A] transition-colors"
+          >
+            <Upload size={9} strokeWidth={1.5} />
+            Distribute
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function AudioRemixModal({
+  item,
+  onClose,
+}: {
+  item: ShortsLibraryItem
+  onClose: () => void
+}) {
+  const toast = useToast()
+  const [mode, setMode] = useState<'voice' | 'music' | 'native'>('voice')
+  const [script, setScript] = useState('')
+  const [prompt, setPrompt] = useState('Warm playful kids music with a gentle, clear ending')
+  const [voiceId, setVoiceId] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const dialogRef = useDialog(onClose)
+
+  useEffect(() => () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl)
+  }, [previewUrl])
+
+  const create = async () => {
+    setBusy(true)
+    try {
+      const result = await shortsApi.audioRemix(item.job_id, {
+        audio_mode: mode,
+        script: mode === 'voice' ? script : undefined,
+        prompt: mode === 'music' ? prompt : undefined,
+        voice_id: mode === 'voice' ? voiceId || undefined : undefined,
+      })
+      const blob = await shortsApi.audioPreview(item.job_id, result.version.id)
+      if (previewUrl) URL.revokeObjectURL(previewUrl)
+      setPreviewUrl(URL.createObjectURL(blob))
+      toast.success(`${mode === 'native' ? 'Kling audio restored' : 'Audio version created'} without rerendering video`)
+    } catch (error) {
+      toast.error(apiErrorMessage(error, 'Could not change this Short audio'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Change Short audio"
+    >
+      <div ref={dialogRef} tabIndex={-1} className="bg-white rounded-xl border border-[#E5E5E5] w-full max-w-md p-5 shadow-xl">
+        <div className="flex items-start justify-between gap-3 mb-4">
+          <div>
+            <h3 className="text-[15px] font-semibold text-[#0A0A0A]">Change audio</h3>
+            <p className="text-[11px] text-[#A3A3A3] mt-1">Reuses the finished video. Kling is not rerendered.</p>
+          </div>
+          <button type="button" onClick={onClose} className="text-[11px] text-[#525252]">Close</button>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 mb-3">
+          {(['voice', 'music', 'native'] as const).map(value => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setMode(value)}
+              className={`h-8 rounded border text-[11px] ${mode === value ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]' : 'bg-white border-[#E5E5E5] text-[#525252]'}`}
+            >
+              {value === 'voice' ? 'Voiceover' : value === 'music' ? 'Music' : 'Kling original'}
+            </button>
+          ))}
+        </div>
+
+        {mode === 'voice' && (
+          <div className="space-y-2">
+            <textarea
+              value={script}
+              onChange={event => setScript(event.target.value)}
+              rows={4}
+              placeholder="Paste the exact narration for this finished Short…"
+              className="w-full px-3 py-2 text-[12px] border border-[#E5E5E5] rounded resize-none"
+            />
+            <input
+              value={voiceId}
+              onChange={event => setVoiceId(event.target.value)}
+              placeholder="Optional voice ID; blank uses channel/episode voice"
+              className="w-full h-8 px-3 text-[11px] border border-[#E5E5E5] rounded"
+            />
+          </div>
+        )}
+        {mode === 'music' && (
+          <textarea
+            value={prompt}
+            onChange={event => setPrompt(event.target.value)}
+            rows={3}
+            className="w-full px-3 py-2 text-[12px] border border-[#E5E5E5] rounded resize-none"
+          />
+        )}
+        {mode === 'native' && (
+          <p className="text-[11px] text-[#525252] border border-[#E5E5E5] bg-[#FAFAFA] rounded p-3">
+            Restore the exact original audio already returned with this Kling/Minimax clip.
+          </p>
+        )}
+
+        {previewUrl && <video src={previewUrl} controls playsInline className="w-full max-h-64 mt-3 rounded bg-black" />}
+
+        <div className="mt-4 flex justify-end">
+          <button
+            type="button"
+            onClick={create}
+            disabled={busy || (mode === 'voice' && !script.trim()) || (mode === 'music' && !prompt.trim())}
+            className="h-8 px-4 text-[11px] font-medium rounded bg-[#0A0A0A] text-white disabled:opacity-40"
+          >
+            {busy ? 'Creating…' : previewUrl ? 'Create another version' : 'Create audio version'}
+          </button>
+        </div>
       </div>
     </div>
   )
@@ -740,6 +880,7 @@ function AnimatedMode({ channels }: { channels: any[] }) {
   const [activeJobs,   setActiveJobs]   = useState<string[]>([])
   const [quality, setQuality] = useState<AnimationQualityReport | null>(null)
   const [checkingQuality, setCheckingQuality] = useState(false)
+  const [targetSceneCount, setTargetSceneCount] = useState<2 | 4 | 6 | 12>(2)
   const jobsStorageKey = user?.id ? `vidora.animation.shorts.${user.id}` : null
 
   useEffect(() => {
@@ -761,17 +902,17 @@ function AnimatedMode({ channels }: { channels: any[] }) {
     staleTime: 30_000,
     retry: false,
   })
-  const { data: animationQuote } = useQuery({
-    queryKey: ['animated-short-quote', scenes.length, resolution],
-    queryFn: () => shortsApi.animationQuote(scenes.length, resolution),
-    enabled: scenes.length > 0,
-    staleTime: 15_000,
-    retry: false,
-  })
   const selectedChannel = channel
     || channels.find(item => item.is_default)?.slug
     || channels[0]?.slug
     || ''
+  const { data: animationQuote } = useQuery({
+    queryKey: ['animated-short-quote', scenes.length, resolution, selectedChannel],
+    queryFn: () => shortsApi.animationQuote(scenes.length, resolution, selectedChannel || undefined),
+    enabled: scenes.length > 0,
+    staleTime: 15_000,
+    retry: false,
+  })
   const { data: activeProfiles = [] } = useQuery({
     queryKey: ['shorts-character-profiles', selectedChannel],
     queryFn: () => characterApi.list(selectedChannel),
@@ -831,6 +972,7 @@ function AnimatedMode({ channels }: { channels: any[] }) {
         topic: topic.trim(),
         context: [context.trim(), continuity].filter(Boolean).join('\n') || undefined,
         channel_slug: selectedChannel || undefined,
+        scene_count: targetSceneCount,
       })
       if (res.ok && res.prompts?.length) {
         setScenes(res.prompts)
@@ -843,6 +985,7 @@ function AnimatedMode({ channels }: { channels: any[] }) {
 
   const handleGenerateClips = async () => {
     if (!topic.trim()) { toast.error('Enter a topic'); return }
+    if (!selectedChannel) { toast.error('Choose a channel before generating character-based scenes'); return }
     if (!scenes.length) { toast.error('Generate or add at least one scene first'); return }
     setGeneratingClips(true)
     try {
@@ -951,15 +1094,28 @@ function AnimatedMode({ channels }: { channels: any[] }) {
                   {animationQuote.clips} clips · {Math.round(animationQuote.duration_seconds)} seconds
                 </p>
                 <p className="text-[11px] text-[#525252] mt-1">
-                  {animationQuote.video_provider === 'kling' ? 'Kling 4.0' : 'MiniMax H3'} ·{' '}
-                  {animationQuote.resolution} · exact charge: {animationQuote.credits} credits
+                  {animationQuote.video_provider === 'kling'
+                    ? (animationQuote.video_model === 'kling-4.0'
+                        ? 'Kling 4.0 character reference'
+                        : 'Kling 4.0 Flash')
+                    : 'MiniMax H3'} ·{' '}
+                  {animationQuote.resolution} · Vidora charge: {animationQuote.credits} credits
                 </p>
+                {animationQuote.byok_providers?.includes(animationQuote.video_provider) && (
+                  <p className="text-[10px] text-[#737373] mt-1">
+                    Your {animationQuote.video_provider === 'kling' ? 'Kling' : 'MiniMax'} package pays
+                    about ${animationQuote.cost_usd.toFixed(2)}; Vidora does not debit the video charge.
+                  </p>
+                )}
               </div>
               <div className="text-right">
                 <p className={`text-[11px] font-medium ${animationQuote.affordable ? 'text-emerald-700' : 'text-red-700'}`}>
-                  {animationQuote.affordable ? 'Credits available' : 'Not enough credits'}
+                  {animationQuote.byok_providers?.includes(animationQuote.video_provider)
+                    ? 'Provider package selected'
+                    : (animationQuote.affordable ? 'Credits available' : 'Not enough credits')}
                 </p>
-                {animationQuote.credits_remaining != null && (
+                {animationQuote.credits_remaining != null
+                  && !animationQuote.byok_providers?.includes(animationQuote.video_provider) && (
                   <p className="text-[10px] text-[#737373]">{animationQuote.credits_remaining} available</p>
                 )}
               </div>
@@ -985,8 +1141,10 @@ function AnimatedMode({ channels }: { channels: any[] }) {
             id="shorts-animation-channel"
             value={selectedChannel}
             onChange={e => setChannel(e.target.value)}
+            disabled={channels.length === 0}
             className="w-full h-8 px-2 text-[12px] bg-white border border-[#E5E5E5] rounded"
           >
+            {channels.length === 0 && <option value="">Loading channels…</option>}
             {channels.map(item => (
               <option key={item.slug} value={item.slug}>{item.name ?? item.slug}</option>
             ))}
@@ -1004,7 +1162,11 @@ function AnimatedMode({ channels }: { channels: any[] }) {
           </select>
         </div>
 
-        {activeCast.length > 0 ? (
+        {channels.length === 0 ? (
+          <div className="sm:col-span-3 rounded-md border border-[#E5E5E5] bg-[#FAFAFA] px-3 py-2.5 text-[11px] text-[#737373]">
+            Loading the selected channel and its active characters…
+          </div>
+        ) : activeCast.length > 0 ? (
           <div className="sm:col-span-3 rounded-md border border-purple-200 bg-purple-50 px-3 py-2.5">
             <p className="text-[11px] font-medium text-purple-800">
               Character locks applied to every scene: {activeCast.map(profile => profile.profile_name).join(', ')}
@@ -1032,6 +1194,32 @@ function AnimatedMode({ channels }: { channels: any[] }) {
       </div>
 
       {/* Scene generator */}
+      <div>
+        <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">
+          Short length
+        </label>
+        <div className="grid grid-cols-4 gap-2">
+          {([
+            [2, '10 sec'],
+            [4, '20 sec'],
+            [6, '30 sec'],
+            [12, '60 sec'],
+          ] as const).map(([count, label]) => (
+            <button
+              key={count}
+              type="button"
+              onClick={() => setTargetSceneCount(count)}
+              className={`h-9 rounded border text-[11px] font-medium ${
+                targetSceneCount === count
+                  ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
+                  : 'bg-white text-[#525252] border-[#E5E5E5]'
+              }`}
+            >
+              {label} · {count} scenes
+            </button>
+          ))}
+        </div>
+      </div>
       <div className="flex items-center gap-2">
         <button
           onClick={handleGenerateScenes}
@@ -1108,7 +1296,7 @@ function AnimatedMode({ channels }: { channels: any[] }) {
       {/* Generate Clips button */}
       <button
         onClick={handleGenerateClips}
-        disabled={generatingClips || checkingQuality || !topic.trim() || !scenes.length || provider?.ready === false || quality?.ready === false || animationQuote?.affordable === false}
+        disabled={generatingClips || checkingQuality || !selectedChannel || !topic.trim() || !scenes.length || provider?.ready === false || quality?.ready === false || animationQuote?.affordable === false}
         className="h-9 px-5 text-[13px] font-medium bg-[#0A0A0A] text-white rounded hover:bg-[#262626] transition-colors disabled:opacity-40 flex items-center gap-2"
       >
         {generatingClips
@@ -1138,6 +1326,7 @@ export default function ShortsPage() {
   const { data: channels = [] } = useChannels()
   const [mode, setMode] = useState<Mode>('animated')
   const [distributeItem, setDistributeItem] = useState<ShortsLibraryItem | null>(null)
+  const [audioItem, setAudioItem] = useState<ShortsLibraryItem | null>(null)
 
   const { data: libraryData, isLoading: libraryLoading, refetch: refetchLibrary } = useQuery({
     queryKey: ['shorts-library'],
@@ -1235,7 +1424,12 @@ export default function ShortsPage() {
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             {library.map(item => (
-              <LibraryCard key={item.job_id} item={item} onDistribute={setDistributeItem} />
+              <LibraryCard
+                key={item.job_id}
+                item={item}
+                onDistribute={setDistributeItem}
+                onAudio={setAudioItem}
+              />
             ))}
           </div>
         )}
@@ -1247,6 +1441,15 @@ export default function ShortsPage() {
           item={distributeItem}
           channels={channels}
           onClose={() => setDistributeItem(null)}
+        />
+      )}
+      {audioItem && (
+        <AudioRemixModal
+          item={audioItem}
+          onClose={() => {
+            setAudioItem(null)
+            void refetchLibrary()
+          }}
         />
       )}
     </div>

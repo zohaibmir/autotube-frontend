@@ -46,6 +46,8 @@ interface GenData {
   character_profile_names?: string[]
   quality_report?: AnimationQualityReport
   channel?: string
+  audio_mode?: string
+  target_duration_seconds?: number
   visibility?: 'private' | 'unlisted' | 'public'
   publish_error?: string
 }
@@ -56,8 +58,10 @@ const ANIMATION_RESOLUTIONS: AnimationResolution[] = ['720p', '1080p']
 
 interface EpisodeQuote {
   video_provider?: 'kling' | 'minimax'
+  video_model?: string
   segments: number
   clips: number
+  picks?: number[]
   generated_seconds: number
   cost_usd: number
   /** What THIS user pays, given their own keys and plan. */
@@ -86,6 +90,7 @@ interface EpisodeQuote {
 const DEFAULT_COVERAGE = 0.3
 
 interface SceneSegment {
+  continue_from_previous?: boolean
   segment_number: number
   narration: string
   visual_keyword: string
@@ -204,7 +209,7 @@ function SetupForm({
 }) {
   const [form, setForm] = useState<SetupValues>({
     title: '', style: 'bright kids-friendly animation',
-    outline: '', channel: '', audioMode: 'music',
+    outline: '', channel: '', audioMode: 'music', targetDuration: 120,
   })
 
   const set = (k: keyof SetupValues) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
@@ -291,8 +296,10 @@ function SetupForm({
           <label className="block text-[11px] font-medium text-[#525252] mb-1">Audio type</label>
           <div className="flex gap-2">
             {[
-              { value: 'music', icon: Music2, label: 'Song', desc: 'AI-generated music via Suno / Mureka' },
-              { value: 'voice', icon: Mic,    label: 'Narration', desc: 'TTS voice narration (ElevenLabs / Edge TTS)' },
+              { value: 'music', icon: Music2, label: 'Song / Music', desc: 'Create a soundtrack, then compare versions after preview' },
+              { value: 'voice', icon: Mic,    label: 'Narrator', desc: 'One scene-locked voice across the story' },
+              { value: 'dialogue', icon: User, label: 'Character dialogue', desc: 'Ayra and Arham speak using their saved character voice IDs' },
+              { value: 'native', icon: Sparkles, label: 'Kling sound', desc: 'Keep Kling-native expressions, dialogue, ambience, and music' },
             ].map(opt => (
               <button
                 key={opt.value}
@@ -327,10 +334,46 @@ function SetupForm({
             className="w-full px-3 py-2 text-[13px] text-[#0A0A0A] bg-white border border-[#E5E5E5] rounded-md focus:outline-none focus:border-[#0A0A0A] transition-colors placeholder-[#A3A3A3] resize-none"
           />
         </div>
+
+        <div className="col-span-2">
+          <label htmlFor="kids-target-duration" className="block text-[11px] font-medium text-[#525252] mb-1">
+            Video length
+          </label>
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+            {[
+              { seconds: 10, label: '10 sec', note: '2 scenes' },
+              { seconds: 20, label: '20 sec', note: '4 scenes' },
+              { seconds: 30, label: '30 sec', note: '6 scenes' },
+              { seconds: 60, label: '1 min', note: '12 scenes' },
+              { seconds: 120, label: '2 min', note: '24 scenes' },
+              { seconds: 180, label: '3 min', note: '36 scenes' },
+            ].map(option => (
+              <button
+                key={option.seconds}
+                type="button"
+                onClick={() => setForm(current => ({ ...current, targetDuration: option.seconds }))}
+                className={cn(
+                  'h-11 rounded-md border px-2 text-center transition-colors',
+                  form.targetDuration === option.seconds
+                    ? 'border-[#0A0A0A] bg-[#F5F5F5]'
+                    : 'border-[#E5E5E5] bg-white hover:border-[#A3A3A3]',
+                )}
+              >
+                <span className="block text-[11px] font-medium text-[#0A0A0A]">{option.label}</span>
+                <span className="block text-[9px] text-[#737373]">{option.note}</span>
+              </button>
+            ))}
+          </div>
+          <p className="text-[10px] text-[#737373] mt-1.5">
+            Short rhyme previews are cheaper and let you validate voices and character continuity before a full episode.
+          </p>
+        </div>
       </div>
 
       <div className="flex items-center justify-between pt-1">
-        <p className="text-[11px] text-[#A3A3A3]">AI will generate song lyrics + {'>'}24 animation segments</p>
+        <p className="text-[11px] text-[#A3A3A3]">
+          AI will generate {form.targetDuration / 5} exact 5-second animation scenes
+        </p>
         <button
           onClick={() => form.title.trim() && onSubmit(form)}
           disabled={loading || !form.title.trim() || readiness?.ready === false}
@@ -353,6 +396,7 @@ interface SetupValues {
   outline: string
   channel: string
   audioMode: string
+  targetDuration: number
 }
 
 function ProviderReadinessCard({
@@ -528,6 +572,7 @@ function ReviewCard({
         sceneIndex: seg.segment_number,
         narration: patch.narration,
         visualKeyword: patch.visual_keyword,
+        continueFromPrevious: patch.continue_from_previous,
         speaker: patch.speaker,
       })
       replaceScene(res.scene)
@@ -599,6 +644,9 @@ function ReviewCard({
         <QualitySummaryCard
           quality={quality}
           provider={quote?.video_provider}
+          providerModel={quote?.video_model}
+          providerCost={quote?.cost_usd}
+          byokProviders={quote?.byok_providers}
           resolution={quote?.resolution ?? resolution}
           credits={quote?.credits ?? creditsCost ?? null}
         />
@@ -608,7 +656,13 @@ function ReviewCard({
       <div>
         <div className="flex items-center justify-between mb-1.5">
           <p className="text-[11px] font-medium text-[#525252] uppercase tracking-wide">
-            Song / Narration Script
+            {genData.audio_mode === 'dialogue'
+              ? 'Character Dialogue'
+              : genData.audio_mode === 'voice'
+                ? 'Narration Script'
+                : genData.audio_mode === 'native'
+                  ? 'Kling Native Audio Direction'
+                  : 'Song / Music Prompt'}
           </p>
           <span className="text-[10px] text-[#A3A3A3]">{segments.length} animation segments</span>
         </div>
@@ -619,7 +673,13 @@ function ReviewCard({
           className="w-full px-3 py-2 text-[12px] text-[#0A0A0A] bg-[#FAFAFA] border border-[#E5E5E5] rounded-md resize-none font-mono leading-relaxed"
         />
         <p className="text-[10px] text-[#A3A3A3] mt-1">
-          This script will be sent to Suno/Mureka for AI music generation. Read-only - regenerate to change.
+          {genData.audio_mode === 'voice'
+            ? 'Narration is synchronized one line per scene. Read-only - edit individual scene lines below.'
+            : genData.audio_mode === 'dialogue'
+              ? 'Each scene names the speaking character and uses their saved voice ID.'
+              : genData.audio_mode === 'native'
+                ? 'Kling generates dialogue, expressions, ambience, and music. The original provider video is retained.'
+            : 'This creates a soundtrack. Kling native sound and Vidora music can both be auditioned after rendering.'}
         </p>
       </div>
 
@@ -631,7 +691,7 @@ function ReviewCard({
           </div>
           <div className="p-3 space-y-2 text-[12px]">
             {kp.animation_style && (
-              <div className="flex gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <span className="text-[#A3A3A3] w-20 flex-shrink-0">Style</span>
                 <span className="text-[#0A0A0A]">{kp.animation_style}</span>
               </div>
@@ -728,6 +788,17 @@ function ReviewCard({
                             {speakers.map(s => <option key={s} value={s} />)}
                           </datalist>
                         </div>
+                        {i > 0 && quote?.video_provider === 'kling' &&
+                          ['kling-4.0', 'kling-4.0-flash'].includes(quote.video_model ?? '') && (
+                            <label className="flex items-center gap-2 text-[11px] text-[#525252]">
+                              <input type="checkbox" checked={!!seg.continue_from_previous}
+                                disabled={busyScene !== null || !quote.picks?.includes(i)}
+                                onChange={e => saveScene(seg, { continue_from_previous: e.target.checked })} />
+                              {quote.picks?.includes(i)
+                                ? 'Continue from the previous shot’s final frame'
+                                : 'Held shot at this coverage'}
+                            </label>
+                          )}
                         <textarea
                           value={seg.narration}
                           onChange={e => setSegments(prev => prev.map(s =>
@@ -795,7 +866,7 @@ function ReviewCard({
               <button
                 key={p.label}
                 onClick={() => onCoverageChange(p.ratio)}
-                disabled={busyScene !== null || approving}
+                disabled={busyScene !== null || approving || (genData.audio_mode === 'native' && p.ratio !== 1)}
                 className={`h-8 text-[10px] rounded border transition-colors disabled:opacity-40 ${
                   coverage === p.ratio
                     ? 'border-[#0A0A0A] bg-[#0A0A0A] text-white'
@@ -829,8 +900,10 @@ function ReviewCard({
             })}
           </div>
           <p className="text-[10px] text-[#A3A3A3]">
-            You pay for the scenes you animate. 1080p clips cost more to generate than 720p. A scene without its own clip holds the
-            previous one, so the video still spans the full runtime.
+            {genData.audio_mode === 'native'
+              ? 'Every scene gets its own clip so each spoken line stays with its action.'
+              : 'Scenes without their own clip hold the previous one for the full scene duration.'}
+            {' '}1080p clips cost more to generate than 720p.
             {quote && quote.byok_providers.length > 0 && (
               <> Runs on your own {quote.byok_providers.join(', ')} key
                 {quote.byok_providers.length > 1 ? 's' : ''}; the{' '}
@@ -873,13 +946,19 @@ function ReviewCard({
 function QualitySummaryCard({
   quality,
   provider,
+  providerModel,
   resolution,
   credits,
+  providerCost,
+  byokProviders,
 }: {
   quality: AnimationQualityReport
   provider?: string
+  providerModel?: string
   resolution: AnimationResolution
   credits: number | null
+  providerCost?: number
+  byokProviders?: string[]
 }) {
   const duration = Math.round(quality.duration_seconds)
   const minutes = Math.floor(duration / 60)
@@ -896,9 +975,21 @@ function QualitySummaryCard({
           </p>
           <p className="text-[11px] text-[#525252] mt-1">
             {quality.scene_count} scenes · {minutes}:{String(seconds).padStart(2, '0')} ·{' '}
-            {provider ? `${provider === 'kling' ? 'Kling' : 'MiniMax'} at ${resolution}` : resolution}
+            {provider
+              ? `${provider === 'kling'
+                  ? (providerModel === 'kling-4.0' ? 'Kling 4.0 character reference' : 'Kling Flash')
+                  : 'MiniMax'} at ${resolution}`
+              : resolution}
             {credits != null ? ` · ${credits} credits` : ''}
           </p>
+          {provider
+            && byokProviders?.includes(provider)
+            && providerCost != null && (
+              <p className="text-[10px] text-[#737373] mt-1">
+                Your {provider === 'kling' ? 'Kling' : 'MiniMax'} package pays about $
+                {providerCost.toFixed(2)}; the Vidora credit line above is the platform-only fee.
+              </p>
+            )}
           <p className="text-[11px] text-[#737373] mt-1">{quality.summary}</p>
         </div>
         <span className={cn(
@@ -1070,6 +1161,12 @@ function PublishForm({
 
       <AudioRemixPanel
         genId={genId}
+        versions={(genData.result?.audio_versions ?? []) as Array<{
+          id: string
+          audio_mode: 'voice' | 'dialogue' | 'music' | 'native'
+          created_at?: string
+          audio?: { provider?: string }
+        }>}
         onRemixed={onAudioRemixed}
       />
 
@@ -1167,14 +1264,22 @@ function PublishForm({
 
 function AudioRemixPanel({
   genId,
+  versions,
   onRemixed,
 }: {
   genId: string
+  versions: Array<{
+    id: string
+    audio_mode: 'voice' | 'dialogue' | 'music' | 'native'
+    created_at?: string
+    audio?: { provider?: string }
+  }>
   onRemixed: (generation: GenData) => void
 }) {
-  const [mode, setMode] = useState<'voice' | 'music'>('voice')
+  const [mode, setMode] = useState<'voice' | 'dialogue' | 'music' | 'native'>('voice')
   const [voiceId, setVoiceId] = useState('')
   const [musicPrompt, setMusicPrompt] = useState('Warm, playful instrumental story music with a gentle uplifting ending')
+  const [musicSyncMode, setMusicSyncMode] = useState<'trim' | 'loop'>('trim')
   const [quote, setQuote] = useState<{ credits: number; duration_seconds: number } | null>(null)
   const [busy, setBusy] = useState(false)
   const [previewing, setPreviewing] = useState(false)
@@ -1220,6 +1325,7 @@ function AudioRemixPanel({
         audioMode: mode,
         voiceId: mode === 'voice' ? voiceId || undefined : undefined,
         prompt: mode === 'music' ? musicPrompt : undefined,
+        syncMode: mode === 'music' ? musicSyncMode : undefined,
       })
       onRemixed(result.generation)
     } catch (remixError: any) {
@@ -1233,7 +1339,7 @@ function AudioRemixPanel({
     <div className="rounded-lg border border-[#E5E5E5] p-4 space-y-3 bg-[#FAFAFA]">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-[12px] font-semibold text-[#0A0A0A]">Try a different soundtrack</p>
+          <p className="text-[12px] font-semibold text-[#0A0A0A]">Change video audio</p>
           <p className="text-[10px] text-[#737373] mt-0.5">
             Reuses the finished animation. No Kling render or visual credits are spent again.
           </p>
@@ -1245,7 +1351,7 @@ function AudioRemixPanel({
         )}
       </div>
       <div className="grid grid-cols-2 gap-2">
-        {(['voice', 'music'] as const).map(value => (
+        {(['voice', 'dialogue', 'music', 'native'] as const).map(value => (
           <button
             key={value}
             type="button"
@@ -1257,10 +1363,53 @@ function AudioRemixPanel({
                 : 'bg-white text-[#525252] border-[#E5E5E5]',
             )}
           >
-            {value === 'voice' ? 'Voice narration' : 'Music soundtrack'}
+            {value === 'voice'
+              ? 'Voice narration'
+              : value === 'dialogue'
+                ? 'Character dialogue'
+                : value === 'music'
+                  ? 'Music soundtrack'
+                  : 'Kling native sound'}
           </button>
         ))}
       </div>
+      {versions.length > 0 && (
+        <div className="rounded-md border border-[#E5E5E5] bg-white p-2.5">
+          <p className="text-[10px] font-medium text-[#737373] uppercase tracking-wide mb-2">
+            Saved audio versions
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {versions.map(version => (
+              <button
+                key={version.id}
+                type="button"
+                onClick={async () => {
+                  setBusy(true)
+                  try {
+                    const result = await kidsApi.audioSelect(genId, version.id)
+                    onRemixed(result.generation)
+                  } catch (selectionError: any) {
+                    setError(apiErrorMessage(selectionError, 'Could not select that audio version'))
+                  } finally {
+                    setBusy(false)
+                  }
+                }}
+                className="h-7 px-2.5 rounded border border-[#D4D4D4] text-[10px] text-[#525252] hover:border-[#0A0A0A] disabled:opacity-40"
+                disabled={busy}
+              >
+                {version.audio_mode === 'dialogue'
+                  ? 'Character dialogue'
+                  : version.audio_mode === 'native'
+                    ? 'Kling native sound'
+                    : version.audio_mode === 'music'
+                      ? 'Music soundtrack'
+                      : 'Voice narration'}
+                {version.audio?.provider ? ` · ${version.audio.provider}` : ''}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {mode === 'voice' ? (
         <div className="flex gap-2">
           <select
@@ -1284,14 +1433,65 @@ function AudioRemixPanel({
             {previewing ? 'Playing…' : 'Preview voice'}
           </button>
         </div>
+      ) : mode === 'dialogue' ? (
+        <div className="rounded-md border border-[#D4D4D4] bg-white px-3 py-2.5">
+          <p className="text-[11px] text-[#525252]">
+            Vidora uses each character's saved voice ID on their speaking scenes. If a provider
+            voice is unavailable, only that line falls back to Edge-TTS; the other characters keep
+            their assigned voices.
+          </p>
+          <p className="text-[10px] text-[#A3A3A3] mt-1">
+            Best for natural turn-taking, one character voice per 5-second scene.
+          </p>
+        </div>
+      ) : mode === 'music' ? (
+        <div className="space-y-2">
+          <textarea
+            value={musicPrompt}
+            onChange={event => setMusicPrompt(event.target.value)}
+            rows={2}
+            placeholder="Describe the music mood…"
+            className="w-full px-3 py-2 text-[11px] border border-[#E5E5E5] rounded bg-white resize-none"
+          />
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setMusicSyncMode('trim')}
+              className={cn(
+                'rounded border px-2.5 py-2 text-left',
+                musicSyncMode === 'trim'
+                  ? 'border-[#0A0A0A] bg-white'
+                  : 'border-[#E5E5E5] bg-white',
+              )}
+            >
+              <span className="block text-[10px] font-medium text-[#262626]">Fit music to video</span>
+              <span className="block text-[9px] text-[#737373]">Keep the rendered story length; trim or fade the track.</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMusicSyncMode('loop')}
+              className={cn(
+                'rounded border px-2.5 py-2 text-left',
+                musicSyncMode === 'loop'
+                  ? 'border-[#0A0A0A] bg-white'
+                  : 'border-[#E5E5E5] bg-white',
+              )}
+            >
+              <span className="block text-[10px] font-medium text-[#262626]">Extend video to song</span>
+              <span className="block text-[9px] text-[#737373]">Repeat visuals to the generated music length. Preview for obvious loops.</span>
+            </button>
+          </div>
+        </div>
       ) : (
-        <textarea
-          value={musicPrompt}
-          onChange={event => setMusicPrompt(event.target.value)}
-          rows={2}
-          placeholder="Describe the music mood…"
-          className="w-full px-3 py-2 text-[11px] border border-[#E5E5E5] rounded bg-white resize-none"
-        />
+        <div className="rounded-md border border-[#D4D4D4] bg-white px-3 py-2.5">
+          <p className="text-[11px] text-[#525252]">
+            Use the sound already returned with the Kling clips: ambience, expressions, music, and
+            generated vocal sounds. This variant costs 0 extra credits and does not rerender video.
+          </p>
+          <p className="text-[10px] text-[#A3A3A3] mt-1">
+            Best for expressive mini-clips. Review it first; Vidora scene-locked narration remains safer for precise stories and rhymes.
+          </p>
+        </div>
       )}
       {error && <p className="text-[10px] text-red-600">{error}</p>}
       <div className="flex items-center justify-between gap-3">
@@ -1791,12 +1991,19 @@ export default function KidsPage() {
     retry: false,
   })
   const creditsRemaining = usageData?.credits_remaining ?? null
+  const { data: recentGenerations } = useQuery({
+    queryKey: ['kids-audio-ready-generations'],
+    queryFn: () => kidsApi.generations(),
+    staleTime: 30_000,
+    retry: false,
+  })
 
   // Episode price + animation coverage. BOTH come from the server: the charge is
   // derived from the measured Kling cost, so a hard-coded number here drifts
   // from what the customer actually pays -- the old flat `anime_episode` recipe
   // was 6-13x below the real charge.
-  const [coverage, setCoverage] = useState(DEFAULT_COVERAGE)
+  const [preferredCoverage, setCoverage] = useState(DEFAULT_COVERAGE)
+  const coverage = genData?.audio_mode === 'native' ? 1 : preferredCoverage
   const [resolution, setResolution] = useState<AnimationResolution>('720p')
   const [quote, setQuote] = useState<EpisodeQuote | null>(null)
   const episodeCost = quote?.credits ?? null
@@ -1829,6 +2036,12 @@ export default function KidsPage() {
       .catch(() => { if (!cancelled) setQuote(null) })
     return () => { cancelled = true }
   }, [phase, genId, coverage, resolution])
+
+  useEffect(() => {
+    if (!genData || phase !== 'review') return
+    const sceneCount = genData.kling_prompt?.segments?.length ?? 0
+    if (sceneCount > 0 && sceneCount <= 6) setCoverage(1)
+  }, [genData, phase])
 
   const { data: charData, refetch: refetchChars } = useQuery({
     queryKey: ['character-profiles', charChannel],
@@ -1888,6 +2101,7 @@ export default function KidsPage() {
         outline: form.outline,
         channel: form.channel,
         audioMode: form.audioMode,
+        targetDurationSeconds: form.targetDuration,
       })
       if (!res.ok || !res.gen_id) throw new Error(res.error ?? 'No gen_id returned')
       setGenId(res.gen_id)
@@ -1953,6 +2167,19 @@ export default function KidsPage() {
       setError(apiErrorMessage(e, 'Could not open the saved preview'))
     }
   }, [genId])
+
+  const handleOpenGeneration = useCallback(async (generationId: string) => {
+    try {
+      const data: GenData = await kidsApi.poll(generationId)
+      setGenId(generationId)
+      setGenData(data)
+      setSavedForLater(false)
+      setPhase(data.status === 'published' ? 'done' : 'publish_form')
+      if (animationStorageKey) window.localStorage.setItem(animationStorageKey, generationId)
+    } catch (e: any) {
+      setError(apiErrorMessage(e, 'Could not open this animation'))
+    }
+  }, [animationStorageKey])
 
   const handleResume = useCallback(async () => {
     if (!genId) return
@@ -2107,7 +2334,7 @@ export default function KidsPage() {
             </div>
             <div>
               <h1 className="text-[14px] font-semibold text-[#0A0A0A]">Kids Studio</h1>
-              <p className="text-[11px] text-[#A3A3A3]">Animated video pipeline - Kling + Suno + AI</p>
+              <p className="text-[11px] text-[#A3A3A3]">              Animated video pipeline - Kling + voice, music & AI</p>
             </div>
           </div>
 
@@ -2116,7 +2343,10 @@ export default function KidsPage() {
             {(['video', 'characters'] as PageTab[]).map(t => (
               <button
                 key={t}
-                onClick={() => setTab(t)}
+                onClick={() => {
+                  if (t === 'video' && tab === 'video') handleReset()
+                  setTab(t)
+                }}
                 className={cn(
                   'h-7 px-3 text-[12px] font-medium rounded transition-colors',
                   tab === t ? 'bg-white text-[#0A0A0A] shadow-sm' : 'text-[#A3A3A3] hover:text-[#525252]',
@@ -2165,6 +2395,35 @@ export default function KidsPage() {
 
               {phase === 'setup' && (
                 <>
+                  {(recentGenerations?.generations?.length ?? 0) > 0 && (
+                    <div className="mb-4 rounded-md border border-[#E5E5E5] bg-[#FAFAFA] p-3">
+                      <p className="text-[11px] font-medium text-[#525252] mb-2">
+                        Completed videos · change audio or publish
+                      </p>
+                      <div className="space-y-1.5">
+                        {recentGenerations?.generations.map(generation => (
+                          <button
+                            key={generation.gen_id}
+                            type="button"
+                            onClick={() => void handleOpenGeneration(generation.gen_id)}
+                            className="w-full flex items-center justify-between gap-3 rounded border border-[#E5E5E5] bg-white px-3 py-2 text-left hover:border-[#A3A3A3]"
+                          >
+                            <span className="min-w-0">
+                              <span className="block truncate text-[11px] font-medium text-[#0A0A0A]">
+                                {generation.title || `Animation ${generation.gen_id}`}
+                              </span>
+                              <span className="block text-[10px] text-[#737373]">
+                                Open preview and audio versions
+                              </span>
+                            </span>
+                            <span className="shrink-0 text-[10px] font-medium text-[#525252]">
+                              Change audio
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   {savedForLater && genData && (
                     <div className="flex items-center justify-between gap-3 mb-4 px-3 py-2.5 bg-[#F5F5F5] border border-[#E5E5E5] rounded-md">
                       <p className="text-[11px] text-[#525252]">

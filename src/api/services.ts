@@ -800,11 +800,17 @@ export type ShortsLibraryItem = {
   topic?: string
   status?: 'ready' | 'published'
   visibility?: 'private' | 'unlisted' | 'public'
+  audio_versions?: Array<{
+    id: string
+    audio_mode: 'voice' | 'music' | 'native'
+    audio?: { provider?: string }
+  }>
+  selected_audio_version?: string
 }
 
 export const shortsApi = {
   // POST /api/shorts/scene-prompts
-  scenePrompts: async (payload: { topic: string; context?: string; channel_slug?: string }): Promise<{ ok: boolean; prompts: ShortsScenePrompt[]; model_used?: string; language?: string; error?: string }> => {
+  scenePrompts: async (payload: { topic: string; context?: string; channel_slug?: string; scene_count?: number }): Promise<{ ok: boolean; prompts: ShortsScenePrompt[]; model_used?: string; language?: string; error?: string }> => {
     const r = await apiClient.post('/api/shorts/scene-prompts', payload)
     return r.data
   },
@@ -818,21 +824,24 @@ export const shortsApi = {
     return r.data
   },
 
-  animationQuote: async (scenes: number, resolution = '720p'): Promise<{
+  animationQuote: async (scenes: number, resolution = '720p', channelSlug?: string): Promise<{
     ok: boolean
     scenes: number
     clips: number
     duration_seconds: number
     resolution: '720p' | '1080p'
     video_provider: 'kling' | 'minimax'
+    video_model?: string
     cost_usd: number
     credits: number
     credits_remaining: number | null
     affordable: boolean
+    byok_providers: string[]
   }> => {
     const r = await apiClient.post('/api/shorts/animation-quote', {
       scenes,
       resolution,
+      channel_slug: channelSlug || null,
     })
     return r.data
   },
@@ -856,6 +865,27 @@ export const shortsApi = {
   preview: async (jobId: string, clipIndex: number): Promise<Blob> => {
     const r = await apiClient.get(
       `/api/shorts/jobs/${encodeURIComponent(jobId)}/preview/${clipIndex}`,
+      { responseType: 'blob' },
+    )
+    return r.data
+  },
+
+  audioRemix: async (
+    jobId: string,
+    payload: {
+      audio_mode: 'voice' | 'music' | 'native'
+      script?: string
+      prompt?: string
+      voice_id?: string
+    },
+  ) => {
+    const r = await apiClient.post(`/api/shorts/jobs/${encodeURIComponent(jobId)}/audio-remix`, payload)
+    return r.data
+  },
+
+  audioPreview: async (jobId: string, versionId: string): Promise<Blob> => {
+    const r = await apiClient.get(
+      `/api/shorts/jobs/${encodeURIComponent(jobId)}/audio-preview/${encodeURIComponent(versionId)}`,
       { responseType: 'blob' },
     )
     return r.data
@@ -2183,6 +2213,7 @@ export const kidsApi = {
     channel?: string
     audioMode?: string
     voiceId?: string
+    targetDurationSeconds?: number
   }) => {
     const response = await apiClient.post('/api/promo/animated/generate', {
       title: params.title,
@@ -2191,6 +2222,7 @@ export const kidsApi = {
       channel: params.channel ?? '',
       audio_mode: params.audioMode ?? 'music',
       voice_id: params.voiceId ?? null,
+      target_duration_seconds: params.targetDurationSeconds ?? 120,
     })
     return response.data
   },
@@ -2201,6 +2233,20 @@ export const kidsApi = {
       `/api/promo/animated/generation/${encodeURIComponent(genId)}`,
     )
     return response.data
+  },
+
+  generations: async () => {
+    const response = await apiClient.get('/api/promo/animated/generations')
+    return response.data as {
+      ok: boolean
+      generations: Array<{
+        gen_id: string
+        title?: string
+        status: string
+        audio_mode?: string
+        updated_at?: string
+      }>
+    }
   },
 
   // POST /api/promo/animated/approve → { ok, status }
@@ -2244,14 +2290,14 @@ export const kidsApi = {
     return response.data
   },
 
-  audioQuote: async (genId: string, audioMode: 'voice' | 'music') => {
+  audioQuote: async (genId: string, audioMode: 'voice' | 'dialogue' | 'music' | 'native') => {
     const response = await apiClient.post('/api/promo/animated/audio/quote', {
       gen_id: genId,
       audio_mode: audioMode,
     })
     return response.data as {
       ok: boolean
-      audio_mode: 'voice' | 'music'
+      audio_mode: 'voice' | 'dialogue' | 'music' | 'native'
       credits: number
       cost_usd: number
       duration_seconds: number
@@ -2260,15 +2306,25 @@ export const kidsApi = {
 
   audioRemix: async (params: {
     genId: string
-    audioMode: 'voice' | 'music'
+    audioMode: 'voice' | 'dialogue' | 'music' | 'native'
     voiceId?: string
     prompt?: string
+    syncMode?: 'trim' | 'loop'
   }) => {
     const response = await apiClient.post('/api/promo/animated/audio/remix', {
       gen_id: params.genId,
       audio_mode: params.audioMode,
       voice_id: params.voiceId || null,
       prompt: params.prompt || null,
+      sync_mode: params.syncMode || 'trim',
+    })
+    return response.data
+  },
+
+  audioSelect: async (genId: string, versionId: string) => {
+    const response = await apiClient.post('/api/promo/animated/audio/select', {
+      gen_id: genId,
+      version_id: versionId,
     })
     return response.data
   },
@@ -2279,6 +2335,7 @@ export const kidsApi = {
     sceneIndex: number
     narration?: string
     visualKeyword?: string
+    continueFromPrevious?: boolean
     speaker?: string
   }) => {
     const response = await apiClient.patch('/api/promo/animated/scene', {
@@ -2286,6 +2343,7 @@ export const kidsApi = {
       scene_index: params.sceneIndex,
       narration: params.narration,
       visual_keyword: params.visualKeyword,
+      continue_from_previous: params.continueFromPrevious,
       speaker: params.speaker,
     })
     return response.data
