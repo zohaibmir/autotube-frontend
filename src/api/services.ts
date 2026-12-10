@@ -30,6 +30,8 @@ export interface InsightAction {
   /** 0-based, lower is more important. */
   priority?: number
   status?: string
+  evidence?: string
+  confidence?: number
 }
 
 export interface InsightsResponse {
@@ -961,6 +963,7 @@ export const shortsApi = {
     tts_provider?: 'edge' | 'gtts' | 'elevenlabs'
     captions_enabled?: boolean
     duration_seconds?: number
+    upload_now?: boolean
   }): Promise<{ ok: boolean }> => {
     const r = await apiClient.post('/api/shorts/script/run', payload)
     return r.data
@@ -977,6 +980,14 @@ export const shortsApi = {
     payload: { channel_slug?: string; privacy_status?: 'private' | 'unlisted' | 'public' },
   ): Promise<{ ok: boolean; youtube_id: string; youtube_url: string; already_uploaded?: boolean }> => {
     const r = await apiClient.post(`/api/shorts/jobs/${encodeURIComponent(jobId)}/upload`, payload)
+    return r.data
+  },
+
+  rendered: async (jobId: string): Promise<Blob> => {
+    const r = await apiClient.get(
+      `/api/shorts/jobs/${encodeURIComponent(jobId)}/rendered`,
+      { responseType: 'blob' },
+    )
     return r.data
   },
 
@@ -1123,6 +1134,41 @@ export const socialApi = {
 
 // ── Analytics API ─────────────────────────────────────────────────────────────
 export const analyticsApi = {
+  weeklyPlan: async (channelSlug?: string, lookbackDays = 30) => {
+    const response = await apiClient.get('/api/analytics/weekly-plan', {
+      params: { channel_slug: channelSlug, lookback_days: lookbackDays },
+    })
+    return response.data as {
+      ok: boolean
+      window_days: number
+      sample_size: number
+      freshness: string | null
+      freshness_note: string
+      actions: Array<{
+        action: string
+        evidence: string
+        confidence: 'high' | 'medium' | 'low'
+        sample_size: number
+        source: string
+      }>
+    }
+  },
+  productFunnel: async (days = 90) => {
+    const response = await apiClient.get('/api/analytics/product-funnel', { params: { days } })
+    return response.data as {
+      ok: boolean
+      window_days: number
+      freshness: string
+      methodology: string
+      steps: Array<{
+        name: string
+        count: number
+        eligible: number
+        rate: number | null
+        evidence: string
+      }>
+    }
+  },
   // POST /api/analytics/sync — pull metrics for one channel (writes rows, so it is scoped server-side).
   sync: async (channelSlug?: string, lookbackDays = 30) => {
     const response = await apiClient.post('/api/analytics/sync', {

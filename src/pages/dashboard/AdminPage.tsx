@@ -668,6 +668,12 @@ function AdminDashboard() {
     queryFn: musicApi.catalogue,
     staleTime: 60_000,
   })
+  const funnelQuery = useQuery({
+    queryKey: ['admin-product-funnel'],
+    queryFn: () => analyticsApi.productFunnel(90),
+    staleTime: 5 * 60_000,
+    retry: false,
+  })
 
   // Derived health values
   const byokStatus = byokQuery.data ?? {}
@@ -792,6 +798,42 @@ function AdminDashboard() {
           linkLabel="Manage and preview music"
           linkPath="/app/settings?tab=automation"
         />
+      </div>
+
+      <div className="app-surface mb-6 overflow-hidden">
+        <div className="px-4 py-3 border-b border-[#E5E5E5]">
+          <h2 className="text-[13px] font-semibold text-[#0A0A0A]">Product activation funnel</h2>
+          <p className="text-[11px] text-[#A3A3A3] mt-0.5">
+            Platform product analytics — separate from a creator’s YouTube performance.
+          </p>
+        </div>
+        {funnelQuery.isLoading ? (
+          <div className="px-4 py-6 text-[12px] text-[#A3A3A3]">Calculating durable product milestones…</div>
+        ) : funnelQuery.isError ? (
+          <div className="px-4 py-4 text-[12px] text-[#B45309]">Could not calculate the product funnel.</div>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 divide-x divide-y divide-[#F5F5F5]">
+              {funnelQuery.data?.steps.map((step) => (
+                <div key={step.name} className="p-3" title={step.evidence}>
+                  <p className="text-[9px] font-medium uppercase tracking-widest text-[#A3A3A3]">
+                    {step.name.replace(/_/g, ' ')}
+                  </p>
+                  <p className="text-[18px] font-semibold text-[#0A0A0A] mt-1">
+                    {step.count}
+                    <span className="text-[10px] font-normal text-[#A3A3A3]">/{step.eligible}</span>
+                  </p>
+                  <p className="text-[10px] text-[#525252]">
+                    {step.rate == null ? 'not eligible yet' : `${Math.round(step.rate * 100)}%`}
+                  </p>
+                </div>
+              ))}
+            </div>
+            <p className="px-4 py-3 border-t border-[#F5F5F5] text-[10px] text-[#A3A3A3]">
+              {funnelQuery.data?.methodology}
+            </p>
+          </>
+        )}
       </div>
 
       <div className="mb-2">

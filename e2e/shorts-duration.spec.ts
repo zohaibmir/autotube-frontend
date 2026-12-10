@@ -43,8 +43,11 @@ test('Script Short forwards override instead of the channel default', async ({ p
   }))
   await page.route('**/api/shorts/script/status', route => route.fulfill({ json: { status: 'idle' } }))
   let duration: number | undefined
+  let uploadNow: boolean | undefined
   await page.route('**/api/shorts/script/run', async route => {
-    duration = route.request().postDataJSON().duration_seconds
+    const payload = route.request().postDataJSON()
+    duration = payload.duration_seconds
+    uploadNow = payload.upload_now
     await route.fulfill({ json: { ok: true } })
   })
   await gotoAuthed(page, '/app/shorts')
@@ -54,8 +57,9 @@ test('Script Short forwards override instead of the channel default', async ({ p
   await select.selectOption('60')
   await page.getByPlaceholder('e.g. 3 Facts About the Ocean').fill('Octopus hearts')
   await page.getByPlaceholder('Hook: One specific, truthful surprise.', { exact: false }).fill('Two hearts supply the gills; one supplies the body.')
-  await page.getByRole('button', { name: 'Build & Upload private Short' }).click()
+  await page.getByRole('button', { name: 'Build stock preview · 60s' }).click()
   await expect.poll(() => duration).toBe(60)
+  expect(uploadNow).toBe(false)
 })
 
 test('channel Shorts default is saved and restored on reload', async ({ page }) => {
@@ -66,6 +70,7 @@ test('channel Shorts default is saved and restored on reload', async ({ page }) 
     }
     await route.fulfill({ json: { ok: true, profile: { shorts_duration_seconds: savedDuration } } })
   })
+
   await gotoAuthed(page, '/app/channels/duration-channel/setup')
   const input = page.getByLabel('Default Shorts length', { exact: true })
   await expect(input).toHaveValue('120')
@@ -76,4 +81,36 @@ test('channel Shorts default is saved and restored on reload', async ({ page }) 
   await expect.poll(() => savedDuration).toBe(90)
   await page.reload()
   await expect(input).toHaveValue('90')
+})
+
+test('completed stock preview downloads and uploads without rerendering', async ({ page }) => {
+  let uploads = 0
+  await page.route('**/api/shorts/script/status', (route) => route.fulfill({
+    json: {
+      status: 'done',
+      job_id: 'stock-preview',
+      channel_slug: 'wild',
+      privacy_status: 'private',
+      duration_seconds: 60,
+      message: 'Short preview is ready.',
+    },
+  }))
+  await page.route('**/api/shorts/jobs/stock-preview/rendered', (route) => route.fulfill({
+    body: 'video-preview',
+    contentType: 'video/mp4',
+  }))
+  await page.route('**/api/shorts/jobs/stock-preview/upload', async (route) => {
+    uploads += 1
+    await route.fulfill({ json: {
+      ok: true,
+      youtube_id: 'abcdefghijk',
+      youtube_url: 'https://youtube.com/shorts/abcdefghijk',
+    } })
+  })
+  await gotoAuthed(page, '/app/shorts')
+  await page.getByRole('button', { name: /Script Short.*Voice narration/ }).click()
+  await expect(page.getByRole('link', { name: 'Download preview' })).toBeVisible()
+  await page.getByRole('button', { name: 'Upload private to YouTube' }).click()
+  await expect.poll(() => uploads).toBe(1)
+  await expect(page.getByRole('link', { name: /View on YouTube/ })).toBeVisible()
 })

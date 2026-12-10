@@ -244,7 +244,9 @@ export default function HistoryPanel({
                     onClick={() => handleReAdd(item)}
                     disabled={reAddingId === item.id}
                     title={item.status === 'failed' ? 'Retry with original configuration' : 'Re-add with original configuration'}
-                    aria-label={`${item.status === 'failed' ? 'Retry' : 'Re-add'} ${item.topic}`}
+                    aria-label={item.status === 'failed'
+                      ? `Retry ${item.topic}`
+                      : `Re-add ${item.topic} to queue`}
                     className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[#0A0A0A] bg-[#F5F5F5] hover:bg-[#E5E5E5] border border-[#E5E5E5] transition-colors disabled:opacity-40"
                   >
                     {reAddingId === item.id ? <Loader2 size={11} strokeWidth={1.5} className="animate-spin" /> : <RotateCcw size={11} strokeWidth={1.5} />}

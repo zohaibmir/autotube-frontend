@@ -14,6 +14,30 @@ import { test, expect } from '@playwright/test'
 import { API_URL, BASE_URL, gotoAuthed, captureConsoleErrors, realErrors } from './helpers'
 
 test.describe('Analytics page', () => {
+  test('shows a small evidence-linked weekly action plan', async ({ page }) => {
+    await page.route('**/api/analytics/weekly-plan**', (route) =>
+      route.fulfill({ json: {
+        ok: true,
+        window_days: 30,
+        sample_size: 4,
+        freshness: '2026-12-10T12:00:00Z',
+        freshness_note: 'Newest synced performance row',
+        actions: [{
+          action: 'Test one new cover for the weakest packaged video.',
+          evidence: 'Lowest captured CTR in 4 paired videos: 2.10% from 1,000 impressions.',
+          confidence: 'medium',
+          sample_size: 4,
+          source: 'browser_extension_ctr',
+        }],
+      } }),
+    )
+    await gotoAuthed(page, '/app/analytics')
+    await expect(page.getByText('This week’s action plan')).toBeVisible()
+    await expect(page.getByText('Test one new cover for the weakest packaged video.')).toBeVisible()
+    await expect(page.getByText(/Lowest captured CTR in 4 paired videos/)).toBeVisible()
+    await expect(page.getByText(/n=4/)).toBeVisible()
+  })
+
   test('renders the KPI cards, cost panel and video history without errors', async ({ page }) => {
     const errors = captureConsoleErrors(page)
     await gotoAuthed(page, '/app/analytics')

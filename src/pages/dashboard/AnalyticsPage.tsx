@@ -1182,6 +1182,12 @@ export default function AnalyticsPage() {
     staleTime: 300_000,
     enabled:  channelReady && digestLoaded,
   })
+  const weeklyPlanQuery = useQuery({
+    queryKey: ['analytics-weekly-plan', channelFilter],
+    queryFn: () => analyticsApi.weeklyPlan(channelFilter || undefined),
+    staleTime: 300_000,
+    enabled: channelReady,
+  })
   const bestTimesQuery = useQuery({
     queryKey: ['analytics-best-times', channelFilter],
     queryFn:  () => analyticsApi.bestTimes(channelFilter || undefined),
@@ -1316,6 +1322,55 @@ export default function AnalyticsPage() {
             <RefreshCw size={11} strokeWidth={1.5} className={loading ? 'animate-spin' : ''} />
             Refresh
           </button>
+        </div>
+      </div>
+
+      {/* O8: one small, evidence-linked plan rather than an overloaded metric wall. */}
+      <div className="mb-6 bg-white border border-[#E5E5E5] rounded-lg overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-b border-[#E5E5E5]">
+          <div>
+            <p className="text-[12px] font-semibold text-[#0A0A0A]">This week’s action plan</p>
+            <p className="text-[10px] text-[#A3A3A3] mt-0.5">
+              {weeklyPlanQuery.data?.freshness_note || 'Loading creator evidence…'}
+              {weeklyPlanQuery.data?.freshness
+                ? ` · ${new Date(weeklyPlanQuery.data.freshness).toLocaleString()}`
+                : ''}
+            </p>
+          </div>
+          <span className="text-[10px] text-[#A3A3A3]">
+            {weeklyPlanQuery.data?.sample_size ?? 0} measured videos
+          </span>
+        </div>
+        <div className="divide-y divide-[#F5F5F5]">
+          {weeklyPlanQuery.isLoading ? (
+            <div className="px-5 py-6 text-[12px] text-[#A3A3A3]">Building the plan from synced evidence…</div>
+          ) : weeklyPlanQuery.isError ? (
+            <div className="px-5 py-4 text-[12px] text-[#B45309]">
+              Could not load the weekly plan. Your creator metrics are unchanged.
+            </div>
+          ) : (
+            (weeklyPlanQuery.data?.actions ?? []).map((item, index) => (
+              <div key={`${item.action}-${index}`} className="grid grid-cols-[24px_1fr_auto] gap-3 px-5 py-3">
+                <span className="text-[11px] font-semibold text-[#A3A3A3]">{index + 1}</span>
+                <div>
+                  <p className="text-[12px] font-medium text-[#0A0A0A]">{item.action}</p>
+                  <p className="text-[11px] text-[#525252] mt-0.5">{item.evidence}</p>
+                  <p className="text-[10px] text-[#A3A3A3] mt-1">
+                    Source: {item.source.replace(/_/g, ' ')} · n={item.sample_size}
+                  </p>
+                </div>
+                <span className={`h-fit rounded-full px-2 py-0.5 text-[9px] font-medium uppercase tracking-wide ${
+                  item.confidence === 'high'
+                    ? 'bg-[#F0FDF4] text-[#16A34A]'
+                    : item.confidence === 'medium'
+                      ? 'bg-[#FFFBEB] text-[#B45309]'
+                      : 'bg-[#F5F5F5] text-[#737373]'
+                }`}>
+                  {item.confidence}
+                </span>
+              </div>
+            ))
+          )}
         </div>
       </div>
 
@@ -1835,7 +1890,17 @@ export default function AnalyticsPage() {
                       {insightActions.map((a, i) => (
                         <li key={i} className="text-[12px] text-[#525252] flex gap-2">
                           <span className="text-[#A3A3A3]">–</span>
-                          <span>{a.action}</span>
+                          <span>
+                            {a.action}
+                            {a.evidence && (
+                              <span className="block text-[10px] text-[#A3A3A3] mt-0.5">
+                                Evidence: {a.evidence}
+                                {typeof a.confidence === 'number'
+                                  ? ` · ${Math.round(a.confidence * 100)}% confidence`
+                                  : ''}
+                              </span>
+                            )}
+                          </span>
                         </li>
                       ))}
                     </ul>

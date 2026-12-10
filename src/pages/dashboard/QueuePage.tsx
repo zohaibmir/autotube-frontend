@@ -808,6 +808,14 @@ export default function QueuePage() {
               </select>
             )}
             <button
+              disabled
+              aria-hidden="true"
+              tabIndex={-1}
+              className="flex items-center gap-1.5 h-8 px-3 text-[12px] font-medium rounded border border-[#E5E5E5] text-[#525252] opacity-0 pointer-events-none"
+            >
+              <ListChecks size={13} strokeWidth={1.5} /> Select
+            </button>
+            <button
               ref={bulkButtonRef}
               onClick={() => setShowBulkModal(true)}
               className="flex items-center gap-1.5 h-8 px-3 text-[12px] font-medium border border-[#E5E5E5] text-[#525252] rounded hover:bg-[#F5F5F5] transition-colors"

@@ -12,6 +12,7 @@ import {
   kidsApi,
   characterApi,
   youtubeApi,
+  billingApi,
   type ShortsScenePrompt,
   type ShortsAnimatedJob,
   type ShortsScriptJob,
@@ -565,7 +566,15 @@ function ScriptMode({ channels }: { channels: Array<{ slug: string; name?: strin
   const [coverError, setCoverError] = useState<string | null>(null)
   const [retryingCover, setRetryingCover] = useState(false)
   const [captionsEnabled, setCaptionsEnabled] = useState(true)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [uploading, setUploading] = useState(false)
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const { data: usage } = useQuery({
+    queryKey: ['short-stock-quote'],
+    queryFn: () => billingApi.usage(),
+    staleTime: 30_000,
+    retry: false,
+  })
 
   useEffect(() => { setApproved(false) }, [channel, topic, script, cover, coverText, seoTitle, seoDsc, seoTags, voice, language, captionsEnabled, duration])
 
@@ -617,6 +626,26 @@ function ScriptMode({ channels }: { channels: Array<{ slug: string; name?: strin
     return () => { if (pollRef.current) clearTimeout(pollRef.current) }
   }, [startPolling])
 
+  useEffect(() => {
+    if (!job?.job_id || job.status !== 'done' || job.youtube_id) {
+      setPreviewUrl(null)
+      return
+    }
+    let cancelled = false
+    shortsApi.rendered(job.job_id)
+      .then(blob => {
+        if (!cancelled) setPreviewUrl(URL.createObjectURL(blob))
+      })
+      .catch(error => toast.error(apiErrorMessage(error, 'Could not load Short preview')))
+    return () => {
+      cancelled = true
+    }
+  }, [job?.job_id, job?.status, job?.youtube_id, toast])
+
+  useEffect(() => () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl)
+  }, [previewUrl])
+
   const handleBuild = async () => {
     if (!topic.trim() || !script.trim()) { toast.error('Topic and script are required'); return }
     if (privacy === 'public' && !approved) { toast.error('Confirm public publication first'); return }
@@ -641,15 +670,38 @@ function ScriptMode({ channels }: { channels: Array<{ slug: string; name?: strin
         tts_provider: 'edge',
         captions_enabled: captionsEnabled,
         duration_seconds: shortDuration.seconds,
+        upload_now: false,
       })
       if (res.ok) {
-        toast.success('Short build started')
+        toast.success('Short preview build started')
         startPolling()
       } else {
         toast.error('Failed to start build')
         setBusy(false)
       }
     } catch (error) { toast.error(apiErrorMessage(error, 'Failed to start build')); setBusy(false) }
+  }
+
+  const uploadRendered = async () => {
+    if (!job?.job_id) return
+    setUploading(true)
+    try {
+      const result = await shortsApi.retryUpload(job.job_id, {
+        channel_slug: job.channel_slug,
+        privacy_status: privacy,
+      })
+      setJob(current => current ? {
+        ...current,
+        youtube_id: result.youtube_id,
+        youtube_url: result.youtube_url,
+        privacy_status: privacy,
+      } : current)
+      toast.success('Rendered Short uploaded without rerendering')
+    } catch (error) {
+      toast.error(apiErrorMessage(error, 'Could not upload rendered Short'))
+    } finally {
+      setUploading(false)
+    }
   }
 
   return (
@@ -696,6 +748,12 @@ function ScriptMode({ channels }: { channels: Array<{ slug: string; name?: strin
 
       <ShortsDurationSelect value={duration} onChange={setDuration} channelDefault={shortDuration.channelDefault} />
       {shortDuration.error && <p role="alert" className="text-xs text-red-600">Could not load the channel default. Retry or select an explicit length.</p>}
+      <div className="rounded-md border border-[#E5E5E5] bg-[#FAFAFA] px-3 py-2 text-[11px] text-[#525252]">
+        Stock mode · 9:16 · target {shortDuration.seconds}s
+        {usage?.recipe_costs?.short_stock != null && (
+          <> · estimated cost {Number(usage.recipe_costs.short_stock)} credits</>
+        )}
+      </div>
 
       {/* Topic */}
       <div>
@@ -811,7 +869,7 @@ function ScriptMode({ channels }: { channels: Array<{ slug: string; name?: strin
       >
         {busy
           ? <><Loader2 size={13} strokeWidth={1.5} className="animate-spin" /> Building…</>
-          : <><Play size={13} strokeWidth={1.5} /> Build &amp; Upload {privacy} Short</>
+          : <><Play size={13} strokeWidth={1.5} /> Build stock preview · {shortDuration.seconds}s</>
         }
       </button>
 
@@ -834,6 +892,23 @@ function ScriptMode({ channels }: { channels: Array<{ slug: string; name?: strin
             )}
           </div>
           {job.message && <p className="text-[12px] text-[#525252]">{job.message}</p>}
+          {previewUrl && (
+            <div className="space-y-2">
+              <video src={previewUrl} controls playsInline className="w-full max-w-[280px] aspect-[9/16] rounded bg-black" />
+              <div className="flex flex-wrap gap-2">
+                <a href={previewUrl} download={`vidora-short-${job.job_id}.mp4`} className="border rounded px-3 py-1 text-[11px]">
+                  Download preview
+                </a>
+                <button
+                  onClick={uploadRendered}
+                  disabled={uploading}
+                  className="border rounded px-3 py-1 text-[11px] bg-[#0A0A0A] text-white disabled:opacity-40"
+                >
+                  {uploading ? 'Uploading…' : `Upload ${privacy} to YouTube`}
+                </button>
+              </div>
+            </div>
+          )}
           {job.measured_duration_seconds != null && <p className="text-xs">
             Actual: {job.measured_duration_seconds.toFixed(1)}s / target: {job.duration_seconds}s
           </p>}
@@ -1352,7 +1427,7 @@ export default function ShortsPage() {
       <div className="flex gap-1 border border-[#E5E5E5] rounded-lg p-1 mb-6 bg-[#FAFAFA] w-fit">
         {([
           { id: 'animated', label: '🎬  Animated Short', desc: 'Review scenes · generate preview clips' },
-          { id: 'script',   label: '📜  Script Short',   desc: 'Voice narration · YouTube Shorts' },
+          { id: 'script',   label: '📜  Script Short · Stock', desc: 'Voice narration · stock visuals' },
         ] as { id: Mode; label: string; desc: string }[]).map(m => (
           <button
             key={m.id}
@@ -1377,7 +1452,7 @@ export default function ShortsPage() {
             : <Play size={13} strokeWidth={1.5} className="text-[#0369A1]" />
           }
           <h2 className="text-[13px] font-semibold text-[#0A0A0A]">
-            {mode === 'animated' ? 'Animated Short' : 'Script Short'}
+            {mode === 'animated' ? 'Animated Short' : 'Stock Short'}
           </h2>
           {mode === 'animated' && (
             <span className="ml-auto text-[10px] text-[#A3A3A3]">
@@ -1386,7 +1461,7 @@ export default function ShortsPage() {
           )}
           {mode === 'script' && (
             <span className="ml-auto text-[10px] text-[#A3A3A3]">
-              Voice narration → vertical video → YouTube upload
+              Stock visuals → 9:16 preview → optional upload
             </span>
           )}
         </div>
