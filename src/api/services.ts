@@ -460,6 +460,11 @@ export const queueApi = {
     return response.data
   },
 
+  retryFailed: async (id: string | number) => {
+    const response = await apiClient.post(`/api/queue/history/${id}/retry`)
+    return response.data
+  },
+
   // POST /api/queue/reorder  { ordered_ids: number[] }
   reorder: async (ids: number[]) => {
     const response = await apiClient.post('/api/queue/reorder', { ordered_ids: ids })

@@ -16,6 +16,9 @@ interface HistoryItem {
   scheduled?: string | null
   added_at?: string | null
   topic_key?: string | null
+  retry_count?: number | null
+  job_id?: string | null
+  last_error?: string | null
 }
 
 type Channels = Array<{ slug: string; name?: string }>
@@ -95,11 +98,23 @@ export default function HistoryPanel({
   const handleReAdd = async (item: HistoryItem) => {
     setReAddingId(item.id)
     try {
-      const contentType = isShort(item) ? 'shorts' : 'video'
-      // Force past the dedup guard: re-running a previously-published topic is the explicit intent here.
-      await queueApi.add(item.topic, item.channel_slug || undefined, undefined, contentType, { content_type: contentType }, false)
+      if (item.status === 'failed') {
+        await queueApi.retryFailed(item.id)
+        toast.success('Retry queued with its original configuration')
+      } else {
+        const contentType = isShort(item) ? 'shorts' : 'video'
+        await queueApi.add(
+          item.topic,
+          item.channel_slug || undefined,
+          undefined,
+          contentType,
+          parsePayload(item.payload),
+          false,
+        )
+        toast.success('Re-added with its original configuration')
+      }
       qc.invalidateQueries({ queryKey: ['queue'], exact: false })
-      toast.success('Re-added to queue')
+      qc.invalidateQueries({ queryKey: ['queue-history'], exact: false })
     } catch (err) {
       toast.error(apiErrorMessage(err, 'Could not re-add'))
     } finally {
@@ -210,7 +225,14 @@ export default function HistoryPanel({
                   {short ? <Clapperboard size={9} strokeWidth={2} /> : <Film size={9} strokeWidth={2} />}
                   {short ? 'Short' : 'Video'}
                 </span>
-                <span className="flex-1 text-[13px] text-[#0A0A0A] truncate" title={item.topic}>{item.topic}</span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] text-[#0A0A0A] truncate" title={item.topic}>{item.topic}</p>
+                  {item.status === 'failed' && item.last_error && (
+                    <p className="text-[10px] text-[#DC2626] truncate" title={item.last_error}>
+                      {item.last_error}
+                    </p>
+                  )}
+                </div>
                 {item.channel_slug && (
                   <span className="flex-shrink-0 text-[10px] font-medium text-[#525252] bg-[#F5F5F5] border border-[#E5E5E5] px-2 py-0.5 rounded-sm">
                     {channelName(item.channel_slug)}
@@ -221,12 +243,12 @@ export default function HistoryPanel({
                   <button
                     onClick={() => handleReAdd(item)}
                     disabled={reAddingId === item.id}
-                    title="Re-add to queue"
-                    aria-label={`Re-add ${item.topic} to queue`}
+                    title={item.status === 'failed' ? 'Retry with original configuration' : 'Re-add with original configuration'}
+                    aria-label={`${item.status === 'failed' ? 'Retry' : 'Re-add'} ${item.topic}`}
                     className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[#0A0A0A] bg-[#F5F5F5] hover:bg-[#E5E5E5] border border-[#E5E5E5] transition-colors disabled:opacity-40"
                   >
                     {reAddingId === item.id ? <Loader2 size={11} strokeWidth={1.5} className="animate-spin" /> : <RotateCcw size={11} strokeWidth={1.5} />}
-                    Re-add
+                    {item.status === 'failed' ? 'Retry' : 'Re-add'}
                   </button>
                   <button
                     onClick={() => handleRemove(item.id)}

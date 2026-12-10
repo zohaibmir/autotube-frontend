@@ -659,6 +659,8 @@ export default function QueuePage() {
         toast.info(
           res.existing_status === 'in_queue'
             ? `"${topic}" is already in the queue`
+            : res.existing_status === 'failed'
+              ? `"${topic}" previously failed — retry it from History with its original configuration`
             : `"${topic}" was already produced — use History → Re-add to run it again`,
           5000,
         )
