@@ -1,8 +1,8 @@
-import React, { useState } from 'react'
+import { useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import {
   ArrowLeft, CheckCircle, Circle, Loader, XCircle,
-  RotateCcw, X, ExternalLink, AlertCircle, Clock,
+  RotateCcw, X, ExternalLink, AlertCircle,
   Copy, Check, FastForward, Timer, UploadCloud,
 } from 'lucide-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -10,6 +10,7 @@ import { useJob, useJobAction, useChannels } from '@hooks/useJobs'
 import { jobsApi, shortsApi, youtubeApi } from '@api/services'
 import { useToast } from '@components/Toast'
 import { apiErrorMessage } from '@lib/apiError'
+import { JobLifecycleBadge } from '@components/JobLifecycleBadge'
 
 function RenderPreview({ jobId }: { jobId: string }) {
   const preview = useMutation({ mutationFn: () => jobsApi.previewUrl(jobId) })
@@ -201,15 +202,6 @@ function errorInsight(errorMsg: string): string {
   return 'Review the error below and retry. If it persists, check the server logs.'
 }
 
-const statusConfig: Record<string, { label: string; pill: string; icon: React.ReactNode }> = {
-  running:     { label: 'Running',     pill: 'bg-[#EFF6FF] text-[#2563EB] border border-[#BFDBFE]',  icon: <Loader size={12} strokeWidth={1.5} className="animate-spin" /> },
-  ready:       { label: 'Ready for review', pill: 'bg-[#FFFBEB] text-[#B45309] border border-[#FDE68A]', icon: <UploadCloud size={12} strokeWidth={1.5} /> },
-  uploading:   { label: 'Uploading',   pill: 'bg-[#EFF6FF] text-[#2563EB] border border-[#BFDBFE]',  icon: <Loader size={12} strokeWidth={1.5} className="animate-spin" /> },
-  done:        { label: 'Done',        pill: 'bg-[#F0FDF4] text-[#16A34A] border border-[#BBF7D0]', icon: <CheckCircle size={12} strokeWidth={1.5} /> },
-  error:       { label: 'Error',       pill: 'bg-[#FFF1F2] text-[#BE123C] border border-[#FECDD3]', icon: <XCircle size={12} strokeWidth={1.5} /> },
-  interrupted: { label: 'Interrupted', pill: 'bg-[#FFFBEB] text-[#B45309] border border-[#FDE68A]', icon: <AlertCircle size={12} strokeWidth={1.5} /> },
-  queued:      { label: 'Queued',      pill: 'bg-[#FAFAFA] text-[#525252] border border-[#E5E5E5]', icon: <Clock size={12} strokeWidth={1.5} /> },
-}
 
 // ── Component ─────────────────────────────────────────────────────────────────
 export default function JobDetail() {
@@ -297,7 +289,6 @@ export default function JobDetail() {
         return stageFromProgress(job?.progress)
       })()
 
-  const sc = statusConfig[job?.status] || statusConfig.queued
   const topicLabel = job?.topic?.replace(/^\[Short\]\s*/i, '') || job?.job_id || '—'
   const isLive = job?.status === 'running'
   const ytUrl = job?.youtube_id
@@ -390,9 +381,7 @@ export default function JobDetail() {
                       Live
                     </span>
                   )}
-                  <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${sc.pill}`}>
-                    {sc.icon} {sc.label}
-                  </span>
+                  <JobLifecycleBadge job={job} />
                 </div>
               </div>
               {job.status === 'running' && (

@@ -39,6 +39,240 @@ async function mockInputs(page: Page) {
   } }))
 }
 
+test('Kids character editor saves Kling voices separately and surfaces catalogue failures', async ({ page }) => {
+  const profile = { id: 21, channel_slug: 'mine', profile_name: 'Milo', is_active: true,
+    kling_voice_id: '', voice_assignments: { Milo: 'tts-milo', Narrator: 'tts-narrator' } }
+  await page.route('**/api/channels**', route => route.fulfill({ json: {
+    channels: [{ slug: 'mine', name: 'My channel', is_default: true }],
+  } }))
+  await page.route('**/api/character-profiles?**', route => route.fulfill({ json: { profiles: [profile] } }))
+  await page.route('**/api/promo/animated/generations', route => route.fulfill({ json: { generations: [] } }))
+  let failCatalogue = false
+  await page.route('**/api/character-profiles/kling-voices', route => route.fulfill({
+    status: failCatalogue ? 502 : 200,
+    json: failCatalogue ? { detail: 'Kling credentials rejected' } : { voices: [
+      { voice_id: 'kling-milo', name: 'Milo preset', source: 'preset', preview_url: '' },
+    ] },
+  }))
+  await page.route('**/api/character-profiles/21', route => {
+    const body = route.request().postDataJSON()
+    expect(body.kling_voice_id).toBe('kling-milo')
+    expect(body).not.toHaveProperty('voice_assignments')
+    profile.kling_voice_id = body.kling_voice_id
+    return route.fulfill({ json: { ok: true, profile } })
+  })
+  await gotoAuthed(page, '/app/kids')
+  await page.getByRole('button', { name: 'Characters', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await page.getByRole('button', { name: 'Load / refresh Kling voices' }).click()
+  await page.getByLabel('Kling native character voice').selectOption('kling-milo')
+  await page.getByRole('button', { name: 'Save Changes', exact: true }).click()
+  await expect(page.getByLabel('Kling native character voice')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await expect(page.getByLabel('Kling native character voice')).toHaveValue('kling-milo')
+  failCatalogue = true
+  await page.getByRole('button', { name: 'Load / refresh Kling voices' }).click()
+  await expect(page.getByRole('alert')).toContainText('Kling credentials rejected')
+})
+
+test('Kids setup shows channel cast and review separates Kling units from Vidora credits', async ({ page }) => {
+  await page.route('**/api/channels**', route => route.fulfill({ json: { channels: [
+    { slug: 'no-cast', name: 'No cast', is_default: true }, { slug: 'cast', name: 'Saved cast' },
+  ] } }))
+  await page.route('**/api/character-profiles?**', route => route.fulfill({ json: { profiles:
+    new URL(route.request().url()).searchParams.get('channel') === 'cast'
+      ? [{ id: 1, profile_name: 'Ayra', is_active: true }, { id: 2, profile_name: 'Arham', is_active: true }]
+      : [],
+  } }))
+  await page.route('**/api/promo/animated/readiness?**', route => route.fulfill({ json: {
+    ready: true, provider: 'kling', model: 'kling-4.0-flash', resolution: '720p', funding: 'byok',
+  } }))
+  await page.route('**/api/promo/animated/generations', route => route.fulfill({ json: { generations: [] } }))
+  await page.route('**/api/promo/animated/generate', route => {
+    expect(route.request().postDataJSON().audio_mode).toBe('music')
+    return route.fulfill({ json: { ok: true, gen_id: 'quote-test' } })
+  })
+  await page.route('**/api/promo/animated/generation/quote-test', route => route.fulfill({ json: {
+    status: 'prompts_ready', step: 'prompts_ready', title: 'Spider', audio_mode: 'music',
+    kling_prompt: { segments: Array.from({ length: 24 }, (_, i) => ({
+      segment_number: i + 1, duration_seconds: 5, narration: 'The spider climbs.',
+      visual_keyword: 'A friendly spider climbs the waterspout.',
+    })) },
+    quality_report: { ready: true, score: 100, scene_count: 24, duration_seconds: 120,
+      summary: 'Ready.', blockers: [], warnings: [], scenes: [] },
+  } }))
+  await page.route('**/api/promo/animated/quote', route => route.fulfill({ json: {
+    ok: true, video_provider: 'kling', video_model: 'kling-4.0-flash', resolution: '720p',
+    clips: 4, segments: 24, picks: [0, 8, 15, 23], generated_seconds: 20,
+    credits: 0, cost_usd: 2.19, video_cost_usd: 1.884, kling_units: 12, kling_units_per_clip: 3,
+    byok_providers: ['kling'], fee_credits: 0, platform_credits: 121, byok_credits: 0,
+    credits_by_resolution: { '720p': 0, '1080p': 0 }, resolutions_allowed: ['720p', '1080p'],
+    affordable: true,
+  } }))
+  await gotoAuthed(page, '/app/kids')
+  await expect(page.getByText('No active characters on this channel.', { exact: false })).toBeVisible()
+  await page.getByLabel('Channel', { exact: true }).selectOption('cast')
+  await expect(page.getByText('Active cast: Ayra, Arham.')).toBeVisible()
+  await page.getByLabel('Channel', { exact: true }).selectOption('no-cast')
+  await page.getByRole('button', { name: /^Song \/ Music/ }).click()
+  await page.getByPlaceholder('e.g. Wheels on the Bus, Old MacDonald, Twinkle Twinkle').fill('Spider')
+  await page.getByRole('button', { name: 'Generate Prompts', exact: true }).click()
+  await expect(page.getByText('No saved character profiles were applied.', { exact: false })).toBeVisible()
+  await expect(page.getByText('Estimated Kling usage: 12 resource units', { exact: false })).toBeVisible()
+  await expect(page.getByText('0 Vidora credits', { exact: false })).toBeVisible()
+  await expect(page.getByText('Video-only cost estimate: $1.88', { exact: false })).toBeVisible()
+})
+
+test('Kids native sound allows two clips and explains the shorter unrepeated output', async ({ page }) => {
+  await page.route('**/api/channels**', route => route.fulfill({ json: { channels: [
+    { slug: 'kids', name: 'Kids Channel', is_default: true },
+  ] } }))
+  await page.route('**/api/character-profiles?**', route => route.fulfill({ json: { profiles: [] } }))
+  await page.route('**/api/promo/animated/readiness?**', route => route.fulfill({ json: {
+    ready: true, provider: 'kling', model: 'kling-4.0-flash', resolution: '720p', funding: 'byok',
+  } }))
+  await page.route('**/api/promo/animated/generations', route => route.fulfill({ json: { generations: [] } }))
+  await page.route('**/api/promo/animated/generate', route => {
+    expect(route.request().postDataJSON().audio_mode).toBe('native')
+    return route.fulfill({ json: { ok: true, gen_id: 'native-test' } })
+  })
+  await page.route('**/api/promo/animated/generation/native-test', route => route.fulfill({ json: {
+    status: 'prompts_ready', step: 'prompts_ready', title: 'Row Your Boat', audio_mode: 'native',
+    kling_prompt: { segments: Array.from({ length: 6 }, (_, i) => ({
+      segment_number: i + 1, duration_seconds: 5, narration: 'We row our boat.',
+      visual_keyword: 'The children row their boat.',
+    })) },
+    quality_report: { ready: true, score: 100, scene_count: 6, duration_seconds: 30,
+      summary: 'Ready.', blockers: [], warnings: [], scenes: [] },
+  } }))
+  await page.route('**/api/promo/animated/quote', route => {
+    expect(route.request().postDataJSON().coverage_ratio).toBe(0.3)
+    return route.fulfill({ json: {
+      ok: true, video_provider: 'kling', video_model: 'kling-4.0-flash', resolution: '720p',
+      clips: 2, segments: 6, picks: [0, 5], generated_seconds: 10,
+      credits: 0, cost_usd: 0.942, video_cost_usd: 0.942, kling_units: 6, kling_units_per_clip: 3,
+      byok_providers: ['kling'], fee_credits: 0, platform_credits: 60, byok_credits: 0,
+      credits_by_resolution: { '720p': 0, '1080p': 0 }, resolutions_allowed: ['720p', '1080p'],
+      affordable: true,
+    } })
+  })
+  await page.route('**/api/promo/animated/approve', route => {
+    expect(route.request().postDataJSON()).toEqual({
+      gen_id: 'native-test', coverage_ratio: 0.3, resolution: '720p',
+    })
+    return route.fulfill({ json: { ok: true, status: 'generating_media' } })
+  })
+  await gotoAuthed(page, '/app/kids')
+  await page.getByPlaceholder('e.g. Wheels on the Bus, Old MacDonald, Twinkle Twinkle').fill('Row Your Boat')
+  await expect(page.getByRole('button', { name: /^Kling sound/ })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Generate Prompts', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Recommended Balanced', exact: true })).toBeEnabled()
+  await expect(page.getByText('Native output: 10 seconds from 2 generated clips', { exact: false })).toBeVisible()
+  await expect(page.getByText('2 of 6 scenes · 0:10', { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: 'Recommended Balanced', exact: true }).click()
+  const approval = page.waitForRequest('**/api/promo/animated/approve')
+  await page.getByRole('button', { name: 'Approve & Render Private Preview', exact: true }).click()
+  await approval
+})
+
+test('Kids preview generates editable metadata without losing existing text on failure', async ({ page }) => {
+  let requests = 0
+  await page.route('**/api/channels**', (route) =>
+    route.fulfill({ json: { ok: true, channels: [{ slug: 'kids', name: 'Kids Channel', is_default: true }] } }),
+  )
+  await page.route('**/api/promo/animated/generations', (route) =>
+    route.fulfill({ json: { ok: true, generations: [{ gen_id: 'test-gen', title: 'Garden story', status: 'media_ready' }] } }),
+  )
+  await page.route('**/api/promo/animated/generation/test-gen', (route) =>
+    route.fulfill({ json: {
+      status: 'media_ready', step: 'complete', title: 'Garden story', channel: 'kids',
+      result: { description: 'Existing description', tags: 'old tag', audio_versions: [] },
+    } }),
+  )
+  await page.route('**/api/promo/animated/generation/test-gen/preview', (route) =>
+    route.fulfill({ contentType: 'video/mp4', body: '' }),
+  )
+  await page.route('**/api/promo/animated/audio/quote', (route) =>
+    route.fulfill({ json: { ok: true, credits: 0, duration_seconds: 30 } }),
+  )
+  await page.route('**/api/studio/generate-metadata', (route) => {
+    requests++
+    expect(route.request().postDataJSON()).toEqual({ title: 'Garden story', channel: 'kids' })
+    return route.fulfill({ json: requests === 1
+      ? { ok: false, error: 'Provider unavailable' }
+      : { ok: true, description: 'A garden adventure.', tags: ['garden', 'friendship'],
+          warning: 'Model unavailable; used another model.' } })
+  })
+
+  await gotoAuthed(page, '/app/kids')
+  await page.getByRole('button', { name: /Garden story.*Open preview/ }).click()
+  const generate = page.getByRole('button', { name: 'Generate description and tags with AI' })
+  const description = page.getByLabel('Description', { exact: true })
+  const tags = page.getByLabel('Tags (comma-separated)')
+
+  page.once('dialog', (dialog) => dialog.dismiss())
+  await generate.click()
+  expect(requests).toBe(0)
+  await expect(description).toHaveValue('Existing description')
+
+  page.once('dialog', (dialog) => dialog.accept())
+  await generate.click()
+  await expect(page.getByRole('alert')).toHaveText('Provider unavailable')
+  await expect(description).toHaveValue('Existing description')
+  await expect(tags).toHaveValue('old tag')
+
+  page.once('dialog', (dialog) => dialog.accept())
+  await generate.click()
+  await expect(description).toHaveValue('A garden adventure.')
+  await expect(tags).toHaveValue('garden, friendship')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(page.getByRole('status')).toHaveText('Model unavailable; used another model.')
+  await description.fill('Reviewed description')
+  await expect(description).toHaveValue('Reviewed description')
+})
+
+test('a published Kids video can reopen its saved native audio without reuploading', async ({ page }) => {
+  const generation = {
+    status: 'published', step: 'done', title: 'Garden story', channel: 'kids',
+    youtube_url: 'https://www.youtube.com/watch?v=example',
+    result: { audio_versions: [
+      { id: 'music', audio_mode: 'music', audio: { provider: 'ElevenLabs', model: 'music_v2_5' } },
+      { id: 'native', audio_mode: 'native', audio: { provider: 'Kling' } },
+    ] },
+  }
+  let publications = 0
+  await page.route('**/api/channels**', route =>
+    route.fulfill({ json: { ok: true, channels: [{ slug: 'kids', name: 'Kids Channel', is_default: true }] } }),
+  )
+  await page.route('**/api/promo/animated/generations', route =>
+    route.fulfill({ json: { ok: true, generations: [{ gen_id: 'test-gen', title: generation.title, status: 'published' }] } }),
+  )
+  await page.route('**/api/promo/animated/generation/test-gen', route => route.fulfill({ json: generation }))
+  await page.route('**/api/promo/animated/generation/test-gen/preview', route =>
+    route.fulfill({ contentType: 'video/mp4', body: '' }),
+  )
+  await page.route('**/api/promo/animated/audio/quote', route =>
+    route.fulfill({ json: { ok: true, credits: 0, duration_seconds: 30 } }),
+  )
+  await page.route('**/api/promo/animated/audio/select', route => {
+    expect(route.request().postDataJSON()).toEqual({ gen_id: 'test-gen', version_id: 'native' })
+    return route.fulfill({ json: { ok: true, generation: { ...generation, status: 'media_ready' } } })
+  })
+  await page.route('**/api/promo/animated/publish', route => {
+    publications++
+    return route.fulfill({ status: 500 })
+  })
+
+  await gotoAuthed(page, '/app/kids')
+  await page.getByRole('button', { name: /Garden story.*Open preview/ }).click()
+  await page.getByRole('button', { name: 'Review audio versions' }).click()
+  await expect(page.getByRole('button', { name: 'Publish to YouTube' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Music soundtrack · ElevenLabs · music_v2_5' })).toBeVisible()
+  await page.getByRole('button', { name: 'Kling native sound · Kling' }).click()
+  await expect(page.getByRole('button', { name: 'Publish to YouTube' })).toBeEnabled()
+  expect(publications).toBe(0)
+})
+
 test('upload requires a source and displays real API errors rather than doing nothing', async ({ page }) => {
   await mockInputs(page)
   let payload: Record<string, unknown> | null = null

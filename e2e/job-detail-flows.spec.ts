@@ -3,7 +3,7 @@ import { gotoAuthed } from './helpers'
 
 const channels = {
   ok: true,
-  channels: [{ slug: 'truthnevershared', name: 'WildFactBook', auth_status: 'ok' }],
+  channels: [{ slug: 'truthnevershared', name: 'WildFactBook', auth_status: 'ok', has_token: true }],
 }
 
 async function mockJob(page: Parameters<typeof gotoAuthed>[0], job: Record<string, unknown>) {

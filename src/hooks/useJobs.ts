@@ -1,8 +1,11 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { jobsApi, channelsApi, queueApi, byokApi, aiApi } from '@api/services'
+import { useEffect, useMemo } from 'react'
+import { jobsApi, channelsApi, queueApi, byokApi, aiApi, channelOpsApi } from '@api/services'
 import { apiErrorMessage } from '@lib/apiError'
 import { useAuthStore } from '@store/auth'
+import { useCreateStore, type ChannelStrategy } from '@store/create'
 import { useToast } from '@components/Toast'
+import type { Channel } from '@/types/api'
 
 // ── Jobs list (JobsList + DashboardHome) ─────────────────────────────────────
 export function useJobs(params?: { search?: string; status?: string }) {
@@ -157,6 +160,81 @@ export function useChannels(all = false, strategy = false) {
     initialDataUpdatedAt: 0,
     staleTime: 60_000,
   })
+}
+
+function snapshotChannelStrategy(
+  channel: Channel,
+  categoryTitle: string,
+): ChannelStrategy {
+  return {
+    slug: channel.slug,
+    name: channel.name || channel.slug,
+    language: String(channel.language || '').trim(),
+    niche: String(channel.niche || '').trim(),
+    audience: String(channel.audience || '').trim(),
+    categoryId: String(channel.category_id || '').trim(),
+    categoryTitle: categoryTitle.trim(),
+    tone: String(channel.tone || '').trim(),
+    voiceId: String(channel.preview_voice_id || '').trim(),
+    defaultFormat: channel.default_format === 'short' ? 'short'
+      : channel.default_format === 'longform' ? 'longform' : null,
+  }
+}
+
+export function useCreateChannelStrategy() {
+  const ownerId = useAuthStore((state) => state.user?.id || '')
+  const draftOwnerId = useCreateStore((state) => state.ownerId)
+  const channelSlug = useCreateStore((state) => state.channelSlug)
+  const savedStrategy = useCreateStore((state) => state.channelStrategy)
+  const setOwner = useCreateStore((state) => state.setOwner)
+  const setChannelStrategy = useCreateStore((state) => state.setChannelStrategy)
+  const channelsQuery = useChannels(false, true)
+  const channels = channelsQuery.data ?? []
+  const liveChannel = channels.find((channel: Channel) => channel.slug === channelSlug)
+
+  const categoriesQuery = useQuery({
+    queryKey: ['create-video-categories', channelSlug],
+    queryFn: () => channelOpsApi.videoCategories(channelSlug),
+    enabled: Boolean(channelSlug),
+    staleTime: 60 * 60 * 1000,
+    retry: false,
+  })
+  const categoryTitle = categoriesQuery.data?.categories.find(
+    (category) => category.id === String(liveChannel?.category_id || savedStrategy?.categoryId || ''),
+  )?.title || savedStrategy?.categoryTitle || ''
+
+  const liveStrategy = useMemo(
+    () => liveChannel ? snapshotChannelStrategy(liveChannel, categoryTitle) : null,
+    [liveChannel, categoryTitle],
+  )
+  const savedStrategyOwned = !draftOwnerId || draftOwnerId === ownerId
+  const strategy = liveStrategy
+    || (savedStrategyOwned && savedStrategy?.slug === channelSlug ? savedStrategy : null)
+  const incompleteFields = strategy
+    ? [
+        !strategy.language && 'language',
+        !strategy.niche && 'niche',
+        !strategy.audience && 'audience',
+      ].filter(Boolean) as string[]
+    : ['channel']
+
+  useEffect(() => {
+    if (ownerId) setOwner(ownerId)
+  }, [ownerId, setOwner])
+
+  useEffect(() => {
+    if (liveStrategy) setChannelStrategy(liveStrategy)
+  }, [liveStrategy, setChannelStrategy])
+
+  return {
+    strategy,
+    incompleteFields,
+    isComplete: incompleteFields.length === 0,
+    channels,
+    channelsLoading: channelsQuery.isLoading && !channels.length,
+    channelsRefreshing: channelsQuery.isFetching,
+    strategyError: channelsQuery.error,
+  }
 }
 
 // ── Create job (NewJob Step 4 submit) ────────────────────────────────────────

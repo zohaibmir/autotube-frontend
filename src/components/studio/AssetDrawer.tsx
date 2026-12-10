@@ -256,6 +256,7 @@ export default function AssetDrawer({
         if (result.description) setDescription(result.description)
         if (result.tags?.length) setTags(result.tags.slice(0, 30).join(', '))
         toast.success('Description and tags regenerated')
+        if (result.warning) toast.warning(result.warning)
       } else {
         toast.error(result?.error || 'Could not generate metadata')
       }

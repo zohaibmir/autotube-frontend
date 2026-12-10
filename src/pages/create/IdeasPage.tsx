@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams, Link } from 'react-router-dom'
 import { Sparkles, TrendingUp, Leaf, Newspaper, Pen, ChevronRight, Bookmark, BookmarkCheck, AlertCircle, RefreshCw, ListPlus, Check, Target, Users, Lightbulb } from 'lucide-react'
 import { useMutation } from '@tanstack/react-query'
 import { useCreateStore, type TopicIdea } from '@store/create'
-import { useChannels } from '@hooks/useJobs'
+import { useCreateChannelStrategy } from '@hooks/useJobs'
 import { aiApi, queueApi } from '@api/services'
 import { useToast } from '@components/Toast'
 import { apiErrorMessage } from '@lib/apiError'
@@ -33,18 +33,18 @@ const COMPETITION_COLOR: Record<string, string> = {
   low:    'text-[#16A34A]',
   medium: 'text-[#D97706]',
   high:   'text-[#DC2626]',
+  unknown: 'text-[#737373]',
 }
 
 // ─── Score badge ──────────────────────────────────────────────────────────────
 
 function ScoreBadge({ score }: { score: number }) {
-  const color = score >= 75 ? '#16A34A' : score >= 50 ? '#D97706' : '#DC2626'
   return (
     <span
-      className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[12px] font-bold flex-shrink-0"
-      style={{ background: `${color}14`, color }}
+      className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-[#EFF6FF] text-[#2563EB] text-[10px] font-bold flex-shrink-0"
+      title={`AI-generated idea estimate: ${score}/100. Not channel analytics.`}
     >
-      {score}
+      AI
     </span>
   )
 }
@@ -78,9 +78,11 @@ function TopicCard({
             <span className="text-[10px] font-medium text-[#A3A3A3] uppercase tracking-wide bg-[#F5F5F5] px-2 py-0.5 rounded">
               {idea.type}
             </span>
-            <span className="text-[11px] text-[#A3A3A3]">CPM {idea.cpmEstimate}</span>
+            <span className="text-[11px] text-[#A3A3A3]">
+              {idea.score > 0 ? `AI fit estimate ${idea.score}/100` : 'AI fit estimate unavailable'}
+            </span>
             <span className={`text-[11px] font-medium capitalize ${COMPETITION_COLOR[idea.competition]}`}>
-              {idea.competition} competition
+              AI competition estimate: {idea.competition}
             </span>
           </div>
 
@@ -160,8 +162,13 @@ export default function IdeasPage() {
   const requestedChannel = params.get('channel')
   const toast     = useToast()
   const user      = useAuthStore((s) => s.user)
-  const { selectTopic, setChannel, setVoiceId, channelSlug, contentType, setContentType, setStep, step, selectedTopic, reset } = useCreateStore()
-  const { data: channels = [], isLoading: channelsLoading } = useChannels(false, true)
+  const {
+    selectTopic, setChannel, setVoiceId, channelSlug, contentType, setContentType, setStep,
+    step, selectedTopic, reset, creativeBrief, setCreativeBrief, ideaGoal, setIdeaGoal,
+  } = useCreateStore()
+  const {
+    strategy, incompleteFields, channels, channelsLoading, channelsRefreshing,
+  } = useCreateChannelStrategy()
 
   const [topicType,   setTopicType]   = useState<TopicType>('viral')
   const [recency,     setRecency]     = useState<RecencyOption>('7d')
@@ -170,15 +177,12 @@ export default function IdeasPage() {
   const [bookmarks,   setBookmarks]   = useState<Set<string>>(new Set())
   const [queued,      setQueued]      = useState<Set<string>>(new Set())
   const [customTopic, setCustomTopic] = useState('')
-  const [creativeBrief, setCreativeBrief] = useState('')
   const [ideaCount, setIdeaCount] = useState(9)
-  const [goal, setGoal] = useState('grow')
   const [draftDismissed, setDraftDismissed] = useState(false)
   const defaultChannelApplied = useRef(false)
   const selectedChannel = channels.find((item: any) => item.slug === channelSlug) as any
-  const profile = selectedChannel
-  const niche = String(profile?.niche ?? '').trim()
-  const audience = String(profile?.audience ?? '').trim()
+  const niche = strategy?.niche || ''
+  const audience = strategy?.audience || ''
 
   // A draft exists if the wizard previously advanced past Ideas and wasn't reset/submitted.
   const hasDraft = !draftDismissed && step > 1 && !!selectedTopic
@@ -240,10 +244,11 @@ export default function IdeasPage() {
         count:         ideaCount,
         niche: niche || undefined,
         audience: audience || undefined,
+        language: strategy?.language || undefined,
         prompt: [
           creativeBrief.trim(),
-          goal === 'authority' ? 'Prioritize credibility, expertise and evergreen search value.'
-            : goal === 'retention' ? 'Prioritize curiosity loops, strong retention and satisfying payoffs.'
+          ideaGoal === 'authority' ? 'Prioritize credibility, expertise and evergreen search value.'
+            : ideaGoal === 'retention' ? 'Prioritize curiosity loops, strong retention and satisfying payoffs.'
               : 'Prioritize audience growth, broad discovery and shareability.',
         ].filter(Boolean).join('\n'),
       })
@@ -255,14 +260,14 @@ export default function IdeasPage() {
       return raw.map((t: any, i: number): TopicIdea => ({
         id:            t.id ?? `api-${i}`,
         topic:         t.topic ?? t.title ?? t.text ?? String(t),
-        score:         t.score ?? t.viral_score ?? 70,
+        score:         Number(t.score ?? t.viral_score ?? 0),
         type:          t.type ?? topicType,
         angle:         t.angle ?? t.description ?? '',
         hook:          t.hook ?? '',
         thumbnailText: t.thumbnail_text ?? t.thumbnail ?? (t.topic ?? '').slice(0, 30),
         shortsAngle:   t.shorts_angle ?? t.short_angle ?? '',
-        cpmEstimate:   t.cpm_estimate ?? t.cpm ?? '$8–12',
-        competition:   t.competition ?? 'medium',
+        cpmEstimate:   t.cpm_estimate ?? t.cpm ?? '',
+        competition:   ['low', 'medium', 'high'].includes(t.competition) ? t.competition : 'unknown',
       }))
     },
     onSuccess: (data) => {
@@ -306,8 +311,8 @@ export default function IdeasPage() {
       hook:          '',
       thumbnailText: customTopic.trim().slice(0, 30).toUpperCase(),
       shortsAngle:   '',
-      cpmEstimate:   'N/A',
-      competition:   'medium',
+      cpmEstimate:   '',
+      competition:   'unknown',
     }
     if (previewMode) {
       selectTopic(idea)
@@ -332,7 +337,9 @@ export default function IdeasPage() {
       {/* Header */}
       <div className="mb-6">
         <h1 className="text-[18px] font-semibold text-[#0A0A0A]">Ideas</h1>
-        <p className="text-[13px] text-[#525252] mt-0.5">Generate and score video topic ideas for your channel.</p>
+        <p className="text-[13px] text-[#525252] mt-0.5">
+          Generate AI-assisted topic ideas for your channel. Scores and competition are estimates, not analytics.
+        </p>
       </div>
 
       {hasDraft && (
@@ -432,8 +439,9 @@ export default function IdeasPage() {
               <Target size={11} /> Channel strategy
             </div>
             <div className="space-y-1 text-[12px] text-[#404040]">
-              <p><strong className="font-medium">Niche:</strong> {channelsLoading ? 'Loading…' : (niche || 'Not configured')}</p>
-              <p className="inline-flex items-center gap-1"><Users size={11} /> {channelsLoading ? 'Loading…' : (audience || 'Audience not configured')}</p>
+              <p><strong className="font-medium">Niche:</strong> {niche || (channelsLoading ? 'Loading…' : 'Not configured')}</p>
+              <p className="inline-flex items-center gap-1"><Users size={11} /> {audience || (channelsLoading ? 'Loading…' : 'Audience not configured')}</p>
+              {channelsRefreshing && !channelsLoading && <p className="text-[10px] text-[#A3A3A3]">Refreshing profile… saved strategy stays visible.</p>}
             </div>
           </div>
 
@@ -474,9 +482,9 @@ export default function IdeasPage() {
             ].map(([value, label]) => (
               <button
                 key={value}
-                onClick={() => setGoal(value)}
+                onClick={() => setIdeaGoal(value as 'grow' | 'retention' | 'authority')}
                 className={`h-7 px-3 text-[11px] font-medium rounded border ${
-                  goal === value
+                  ideaGoal === value
                     ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
                     : 'bg-white text-[#525252] border-[#E5E5E5]'
                 }`}
@@ -503,6 +511,36 @@ export default function IdeasPage() {
         <div className="flex items-center gap-2 mb-5 -mt-2 px-3 py-2 bg-[#FFFBEB] border border-[#FDE68A] rounded-lg text-[12px] text-[#92400E]">
           <AlertCircle size={13} strokeWidth={1.5} className="flex-shrink-0" />
           Choose a channel to use its creative settings, or enter your own topic below.
+        </div>
+      )}
+
+      {channelSlug && incompleteFields.length > 0 && (
+        <div className="mb-5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-[12px] text-[#92400E]">
+          Strategy incomplete: add {incompleteFields.join(', ')} in channel identity. Results will clearly use the configured
+          fields and the missing values are not inferred from channel names.
+          <Link className="ml-1 font-medium underline" to={`/app/create/setup?channel=${encodeURIComponent(channelSlug)}`}>
+            Complete strategy
+          </Link>
+        </div>
+      )}
+
+      {!creativeBrief && (
+        <div className="mb-5 flex flex-wrap items-center gap-2">
+          <span className="text-[10px] font-medium uppercase tracking-widest text-[#A3A3A3]">Creative brief presets</span>
+          {[
+            ['Beginner explainer', 'Explain the topic for a beginner without jargon, using one practical example.'],
+            ['Myth vs reality', 'Challenge one common misconception, distinguish evidence from speculation, and finish with a practical takeaway.'],
+            ['Practical comparison', 'Compare three realistic options with tradeoffs and a clear decision framework.'],
+          ].map(([label, value]) => (
+            <button
+              key={label}
+              type="button"
+              onClick={() => setCreativeBrief(value)}
+              className="h-7 rounded border border-[#E5E5E5] bg-white px-2.5 text-[11px] text-[#525252] hover:border-[#D4D4D4]"
+            >
+              {label}
+            </button>
+          ))}
         </div>
       )}
 

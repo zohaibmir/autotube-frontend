@@ -14,6 +14,7 @@ import {
 import { useToast } from '@components/Toast'
 import { apiErrorMessage } from '@lib/apiError'
 import ChannelLanguageBadge from '@components/ChannelLanguageBadge'
+import { useCreateChannelStrategy } from '@hooks/useJobs'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -229,8 +230,14 @@ export default function ThumbnailPage() {
   const navigate    = useNavigate()
   const toast       = useToast()
   const {
-    seoPackage, selectedTopic, setThumbnailData, setStep, contentType, setContentType, channelSlug,
+    seoPackage, selectedTopic, thumbnailData, setThumbnailData, setStep, contentType, setContentType, channelSlug,
   } = useCreateStore()
+  const { strategy } = useCreateChannelStrategy()
+  const savedThumbnail = thumbnailData as {
+    dataUrl?: string
+    mode?: BgMode
+    overlay?: OverlayStyle
+  } | null
 
   const title    = seoPackage?.selectedTitle ?? selectedTopic?.topic ?? ''
   const topic    = selectedTopic?.topic ?? title
@@ -238,9 +245,9 @@ export default function ThumbnailPage() {
   const previewClass = isShort ? 'aspect-[9/16] max-w-xs mx-auto' : 'aspect-video'
 
   // Background state
-  const [bgMode,        setBgMode]        = useState<BgMode>('ai')
-  const [dataUrl,       setDataUrl]       = useState<string | null>(null)
-  const [backgrounds,   setBackgrounds]   = useState<string[]>([])
+  const [bgMode,        setBgMode]        = useState<BgMode>(savedThumbnail?.mode || 'ai')
+  const [dataUrl,       setDataUrl]       = useState<string | null>(savedThumbnail?.dataUrl || null)
+  const [backgrounds,   setBackgrounds]   = useState<string[]>(savedThumbnail?.dataUrl ? [savedThumbnail.dataUrl] : [])
   const [pexelsQuery,   setPexelsQuery]   = useState(topic)
   const [showOverlay,   setShowOverlay]   = useState(true)
   const [overlayLanguage, setOverlayLanguage] = useState<OverlayLanguageMode>('channel')
@@ -258,7 +265,7 @@ export default function ThumbnailPage() {
   // Overlay state. `overlay` is the user's styling; `composed` is the rendered result, which is
   // both the preview and (on Continue) the file the pipeline uploads.
   const [overlay,       setOverlay]       = useState<OverlayStyle>(() =>
-    defaultOverlayForAspect(
+    savedThumbnail?.overlay || defaultOverlayForAspect(
       isShort,
       conciseOverlay(overlayCopy('channel'), isShort),
     )
@@ -287,7 +294,8 @@ export default function ThumbnailPage() {
       (['hero', 'reveal', 'comparison'] as const).map((concept) =>
         thumbnailApi.generateBg({
           topic,
-          niche: seoPackage?.tags?.[0],
+          niche: strategy?.niche || undefined,
+          audience: strategy?.audience || undefined,
           concept,
           aspect: isShort ? 'vertical' : 'landscape',
           channel_slug: channelSlug || undefined,

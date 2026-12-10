@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronRight, Copy, CheckCheck, Loader2, RefreshCw, X, Plus } from 'lucide-react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { useCreateStore } from '@store/create'
-import { aiApi, channelOpsApi, channelProfilesApi } from '@api/services'
+import { aiApi } from '@api/services'
 import { useToast } from '@components/Toast'
 import ChannelLanguageBadge from '@components/ChannelLanguageBadge'
+import { useCreateChannelStrategy } from '@hooks/useJobs'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -50,29 +51,16 @@ export default function SeoPage() {
     setSeoPackage,
     setStep,
     channelSlug,
+    seoPackage,
   } = useCreateStore()
+  const { strategy } = useCreateChannelStrategy()
 
   const [region,    setRegion]    = useState('Global')
   const [category,  setCategory]  = useState('Education')
-  const [result,    setResult]    = useState<SeoResult | null>(null)
+  const [result,    setResult]    = useState<SeoResult | null>(seoPackage)
   const [newTag,    setNewTag]    = useState('')
   const [copied,    setCopied]    = useState<Record<string, boolean>>({})
-  const { data: profileData } = useQuery({
-    queryKey: ['channel-profile', channelSlug],
-    queryFn: () => channelProfilesApi.get(channelSlug),
-    enabled: Boolean(channelSlug),
-    staleTime: 60_000,
-  })
-  const { data: categoryData } = useQuery({
-    queryKey: ['video-categories', channelSlug],
-    queryFn: () => channelOpsApi.videoCategories(channelSlug || undefined),
-    enabled: Boolean(channelSlug),
-    staleTime: 60 * 60 * 1000,
-  })
-  const savedCategoryId = String(profileData?.profile?.category_id ?? '')
-  const savedCategory = categoryData?.categories.find(
-    (item) => item.id === savedCategoryId,
-  )?.title
+  const savedCategory = strategy?.categoryTitle
   useEffect(() => {
     if (savedCategory) setCategory(savedCategory)
   }, [savedCategory])
@@ -95,6 +83,7 @@ export default function SeoPage() {
         region:   region !== 'Global' ? region : undefined,
         category,
         channel_slug: channelSlug || undefined,
+        language: strategy?.language || undefined,
       })
       return data as SeoResult
     },
@@ -142,8 +131,8 @@ export default function SeoPage() {
 
         {channelSlug && (
           <div className="mb-4 flex flex-wrap gap-x-4 gap-y-1 rounded-lg border border-[#E5E5E5] bg-[#FAFAFA] px-4 py-3 text-[11px] text-[#525252]">
-            <span><strong className="font-medium text-[#0A0A0A]">Niche:</strong> {String(profileData?.profile?.niche || 'Not configured')}</span>
-            <span><strong className="font-medium text-[#0A0A0A]">Audience:</strong> {String(profileData?.profile?.audience || 'Not configured')}</span>
+            <span><strong className="font-medium text-[#0A0A0A]">Niche:</strong> {strategy?.niche || 'Not configured'}</span>
+            <span><strong className="font-medium text-[#0A0A0A]">Audience:</strong> {strategy?.audience || 'Not configured'}</span>
             <span><strong className="font-medium text-[#0A0A0A]">YouTube category:</strong> {savedCategory || 'Platform default'}</span>
           </div>
         )}
@@ -325,8 +314,9 @@ export default function SeoPage() {
           {/* Upload timing + Chapters */}
           <div className="grid grid-cols-2 gap-4">
             <div className="bg-white border border-[#E5E5E5] rounded-lg p-5">
-              <p className="text-[11px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-3">Upload Timing</p>
+              <p className="text-[11px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-3">AI Scheduling Idea</p>
               <p className="text-[13px] text-[#0A0A0A] leading-relaxed">{result.uploadTimingHint}</p>
+              <p className="text-[10px] text-[#A3A3A3] mt-2">Suggestion only; not based on this channel's analytics.</p>
             </div>
             <div className="bg-white border border-[#E5E5E5] rounded-lg p-5">
               <div className="flex items-center justify-between mb-3">

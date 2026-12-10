@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Video, Upload, AlertCircle, Activity, Plus, ArrowRight,
-  Clock, CheckCircle, XCircle, Loader, Zap, ChevronRight,
+  CheckCircle, Loader, Zap, ChevronRight,
   Sparkles, ListOrdered, PenLine, X, Check, PartyPopper, RefreshCw,
   Search,
 } from 'lucide-react'
@@ -10,23 +10,10 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useDashboardJobs, usePipelineStatus, useChannels } from '@hooks/useJobs'
 import { byokApi, analyticsApi } from '@api/services'
 import { useAuthStore } from '@store/auth'
+import { JobLifecycleBadge } from '@components/JobLifecycleBadge'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-const STATUS_PILL: Record<string, string> = {
-  running:     'bg-[#FFFBEB] text-[#B45309] border border-[#FDE68A]',
-  done:        'bg-[#F0FDF4] text-[#16A34A] border border-[#BBF7D0]',
-  error:       'bg-[#FFF1F2] text-[#BE123C] border border-[#FECDD3]',
-  interrupted: 'bg-[#FFF7ED] text-[#C2410C] border border-[#FED7AA]',
-  queued:      'bg-[#F5F5F5] text-[#525252] border border-[#E5E5E5]',
-}
 
-const STATUS_ICON: Record<string, React.ReactNode> = {
-  running:     <Loader     size={11} strokeWidth={1.5} className="animate-spin" />,
-  done:        <CheckCircle size={11} strokeWidth={1.5} />,
-  error:       <XCircle    size={11} strokeWidth={1.5} />,
-  interrupted: <AlertCircle size={11} strokeWidth={1.5} />,
-  queued:      <Clock      size={11} strokeWidth={1.5} />,
-}
 
 function topicLabel(job: any) {
   return job.topic?.replace(/^\[Short\]\s*/i, '') || job.job_id || '—'
@@ -699,9 +686,6 @@ export default function DashboardHome() {
           <>
           <div className="sm:hidden divide-y divide-[#F5F5F5]">
             {recentJobs.map((job) => {
-              const pill = STATUS_PILL[job.status] ?? STATUS_PILL.queued
-              const icon = STATUS_ICON[job.status] ?? STATUS_ICON.queued
-              const label = job.status ? job.status.charAt(0).toUpperCase() + job.status.slice(1) : 'Queued'
               return (
                 <Link
                   key={job.job_id}
@@ -713,9 +697,7 @@ export default function DashboardHome() {
                       {topicLabel(job)}
                     </p>
                     <div className="flex flex-wrap items-center gap-2 mt-2">
-                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium ${pill}`}>
-                        {icon} {label}
-                      </span>
+                      <JobLifecycleBadge job={job} size="sm" />
                       <span className="text-[10px] text-[#737373]">
                         {isShortJob(job) ? 'Short' : 'Long-form'}
                       </span>
@@ -743,9 +725,6 @@ export default function DashboardHome() {
             </thead>
             <tbody className="divide-y divide-[#F5F5F5]">
               {recentJobs.map((job) => {
-                const pill = STATUS_PILL[job.status]  ?? STATUS_PILL.queued
-                const icon = STATUS_ICON[job.status] ?? STATUS_ICON.queued
-                const label = job.status ? job.status.charAt(0).toUpperCase() + job.status.slice(1) : 'Queued'
                 return (
                   <tr key={job.job_id} className="hover:bg-[#FAFAFA] transition-colors">
                     <td className="px-5 py-3 text-sm font-medium text-[#0A0A0A] max-w-[260px] truncate" title={topicLabel(job)}>
@@ -755,9 +734,7 @@ export default function DashboardHome() {
                       {isShortJob(job) ? 'Short' : 'Long-form'}
                     </td>
                     <td className="px-5 py-3">
-                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium ${pill}`}>
-                        {icon} {label}
-                      </span>
+                      <JobLifecycleBadge job={job} size="sm" />
                     </td>
                     <td className="px-5 py-3 text-xs text-[#A3A3A3]">
                       {job.start_time ? new Date(job.start_time).toLocaleDateString() : '—'}

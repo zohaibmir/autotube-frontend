@@ -12,6 +12,19 @@ export type ArtStyle = 'anime' | 'comic' | 'watercolor' | 'photorealistic' | 'st
 // AI image provider for the "ai_image" visual source. Empty string = platform default.
 export type ImageProvider = '' | 'openai' | 'replicate' | 'pollinations'
 
+export interface ChannelStrategy {
+  slug: string
+  name: string
+  language: string
+  niche: string
+  audience: string
+  categoryId: string
+  categoryTitle: string
+  tone: string
+  voiceId: string
+  defaultFormat: 'longform' | 'short' | null
+}
+
 export interface TopicIdea {
   id: string
   topic: string
@@ -22,7 +35,7 @@ export interface TopicIdea {
   thumbnailText: string
   shortsAngle: string
   cpmEstimate: string
-  competition: 'low' | 'medium' | 'high'
+  competition: 'low' | 'medium' | 'high' | 'unknown'
 }
 
 export interface SeoPackage {
@@ -38,9 +51,13 @@ export interface SeoPackage {
 }
 
 export interface CreateState {
+  ownerId: string
   step: CreateStep
   channelSlug: string
+  channelStrategy: ChannelStrategy | null
   contentType: ContentType
+  creativeBrief: string
+  ideaGoal: 'grow' | 'retention' | 'authority'
   selectedTopic: TopicIdea | null
   scriptContent: string
   voiceId: string
@@ -59,9 +76,13 @@ export interface CreateState {
   musicVolumeDb: number | null
 
   // Actions
+  setOwner: (ownerId: string) => void
   setStep: (step: CreateStep) => void
   setChannel: (slug: string) => void
+  setChannelStrategy: (strategy: ChannelStrategy) => void
   setContentType: (type: ContentType) => void
+  setCreativeBrief: (brief: string) => void
+  setIdeaGoal: (goal: 'grow' | 'retention' | 'authority') => void
   selectTopic: (topic: TopicIdea) => void
   setScript: (content: string) => void
   setVoiceId: (voiceId: string) => void
@@ -87,9 +108,13 @@ export interface CreateState {
 export const useCreateStore = create<CreateState>()(
   persist(
     (set) => ({
+      ownerId:        '',
       step:           1,
       channelSlug:    '',
+      channelStrategy: null,
       contentType:    'longform',
+      creativeBrief:  '',
+      ideaGoal:       'grow',
       selectedTopic:  null,
       scriptContent:  '',
       voiceId:        '',
@@ -107,12 +132,24 @@ export const useCreateStore = create<CreateState>()(
       musicAssetId:  null,
       musicVolumeDb: null,
 
+      setOwner: (ownerId) => set((state) => {
+        const nextOwner = ownerId.trim()
+        if (state.ownerId && nextOwner !== state.ownerId) {
+          return {
+            ...INITIAL_CREATE_DATA,
+            ownerId: nextOwner,
+          }
+        }
+        return { ownerId: nextOwner }
+      }),
       setStep:           (step)    => set({ step }),
       setChannel: (slug) => set((state) => {
         if (slug === state.channelSlug) return state
         return {
           channelSlug: slug,
+          channelStrategy: null,
           step: 1,
+          selectedTopic: null,
           scriptContent: '',
           voiceId: '',
           shortsDurationSeconds: null,
@@ -130,7 +167,14 @@ export const useCreateStore = create<CreateState>()(
           musicVolumeDb: null,
         }
       }),
+      setChannelStrategy: (strategy) => set((state) => {
+        if (state.channelSlug !== strategy.slug) return state
+        if (JSON.stringify(state.channelStrategy) === JSON.stringify(strategy)) return state
+        return { channelStrategy: strategy }
+      }),
       setContentType:    (type)    => set({ contentType: type }),
+      setCreativeBrief: (creativeBrief) => set({ creativeBrief }),
+      setIdeaGoal:       (ideaGoal)       => set({ ideaGoal }),
       // Picking a topic must also clear any leftover script/SEO/thumbnail/
       // retention data from a PREVIOUS topic's draft - otherwise a stale
       // script from an old, never-fully-reset draft can silently get attached
@@ -161,7 +205,8 @@ export const useCreateStore = create<CreateState>()(
       }),
       setMusicVolumeDb: (musicVolumeDb) => set({ musicVolumeDb }),
       reset: () => set({
-        step: 1, channelSlug: '', contentType: 'longform',
+        ownerId: '', step: 1, channelSlug: '', channelStrategy: null, contentType: 'longform',
+        creativeBrief: '', ideaGoal: 'grow',
         selectedTopic: null, scriptContent: '', voiceId: '', retentionScore: null, shortsDurationSeconds: null,
         seoPackage: null, thumbnailData: null,
         visualSource: 'stock', visualCustomVideoPath: null, artStyle: null, imageProvider: '', bgMusicPath: null,
@@ -177,3 +222,34 @@ export const useCreateStore = create<CreateState>()(
     },
   ),
 )
+
+const INITIAL_CREATE_DATA: Pick<
+  CreateState,
+  'step' | 'channelSlug' | 'channelStrategy' | 'contentType' | 'creativeBrief' | 'ideaGoal' |
+  'selectedTopic' | 'scriptContent' | 'voiceId' | 'shortsDurationSeconds' | 'retentionScore' |
+  'seoPackage' | 'thumbnailData' | 'visualSource' | 'visualCustomVideoPath' | 'artStyle' |
+  'imageProvider' | 'bgMusicPath' | 'musicMode' | 'musicTrackId' | 'musicAssetId' | 'musicVolumeDb'
+> = {
+  step: 1,
+  channelSlug: '',
+  channelStrategy: null,
+  contentType: 'longform',
+  creativeBrief: '',
+  ideaGoal: 'grow',
+  selectedTopic: null,
+  scriptContent: '',
+  voiceId: '',
+  shortsDurationSeconds: null,
+  retentionScore: null,
+  seoPackage: null,
+  thumbnailData: null,
+  visualSource: 'stock',
+  visualCustomVideoPath: null,
+  artStyle: null,
+  imageProvider: '',
+  bgMusicPath: null,
+  musicMode: 'inherit',
+  musicTrackId: null,
+  musicAssetId: null,
+  musicVolumeDb: null,
+}

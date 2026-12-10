@@ -77,8 +77,6 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
     ?? channelCategories.map((c) => ({ id: c.id, title: c.label }))
 
   const [visualSource, setVisualSource] = useState<string>('stock')
-  const [niche, setNiche] = useState('')
-  const [audience, setAudience] = useState('')
   const [artStyle, setArtStyle] = useState<string>('')
   const [imageProvider, setImageProvider] = useState<string>('')
   const [captionsEnabled, setCaptionsEnabled] = useState(true)
@@ -156,8 +154,6 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
 
   if (!isLoading && !hydrated && data) {
     setVisualSource(_normalizeVisualSource(profile.default_visual_source))
-    setNiche(profile.niche || '')
-    setAudience(profile.audience || '')
     setArtStyle(profile.default_art_style || '')
     setImageProvider(profile.default_image_provider || '')
     setCaptionsEnabled(profile.captions_enabled !== false)
@@ -204,30 +200,31 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
     <SectionCard title="Video Defaults">
       <div className="px-5 py-4 space-y-4">
         {profileError && <p role="alert" className="text-xs text-red-600">Could not load channel defaults. Reload before saving.</p>}
-        <div className="grid gap-3 sm:grid-cols-2 p-3 rounded-lg border border-[#E5E5E5] bg-[#FAFAFA]">
-          <label className="block text-[11px] font-medium text-[#525252]">
-            Channel niche
-            <input
-              aria-label="Channel niche"
-              value={niche}
-              onChange={(event) => setNiche(event.target.value)}
-              placeholder="e.g. personal finance for beginners"
-              className="block mt-1 w-full h-9 px-3 text-[12px] bg-white border border-[#D4D4D4] rounded"
-            />
-          </label>
-          <label className="block text-[11px] font-medium text-[#525252]">
-            Target audience
-            <input
-              aria-label="Target audience"
-              value={audience}
-              onChange={(event) => setAudience(event.target.value)}
-              placeholder="e.g. 18-35 year old Swedish learners"
-              className="block mt-1 w-full h-9 px-3 text-[12px] bg-white border border-[#D4D4D4] rounded"
-            />
-          </label>
-          <p className="sm:col-span-2 text-[10px] text-[#737373]">
-            These values guide Ideas, scripts, SEO, Studio metadata and thumbnail strategy for this channel.
-          </p>
+        {/* Identity is edited only on the channel-identity page so niche, audience, tone, voice and format
+            are always saved together. */}
+        <div aria-label="Channel identity summary" className="p-3 rounded-lg border border-[#E5E5E5] bg-[#FAFAFA] space-y-2">
+          <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-2 text-[11px]">
+            {([
+              ['Niche', profile.niche],
+              ['Audience', profile.audience],
+              ['Tone', profile.tone],
+              ['Default format', profile.default_format === 'short' ? 'YouTube Short' : profile.default_format === 'longform' ? 'Long-form video' : null],
+              ['Narration voice', profile.preview_voice_id || (profile.default_format ? 'Language default' : null)],
+            ] as const).map(([label, value]) => (
+              <div key={label} className="flex gap-1.5 min-w-0">
+                <dt className="text-[#737373] shrink-0">{label}:</dt>
+                <dd className="text-[#0A0A0A] truncate">{value || 'Not set'}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[10px] text-[#737373]">
+              These values guide Ideas, scripts, SEO, Studio metadata and thumbnail strategy for this channel.
+            </p>
+            <Link className="app-button app-button-secondary" to={`/app/create/setup?channel=${encodeURIComponent(slug)}&return=channel`}>
+              Edit channel identity
+            </Link>
+          </div>
         </div>
         <p className="text-[11px] text-[#A3A3A3] -mt-1">
           Defaults for new videos on this channel. Can still be overridden per-video in the Visuals step.
@@ -598,8 +595,6 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
 
         <button
           onClick={() => save.mutate({
-            niche: niche.trim(),
-            audience: audience.trim(),
             shorts_duration_seconds: shortsDuration,
             shorts_min_duration_seconds: shortsMinDuration === '' ? null : shortsMinDuration,
             shorts_max_duration_seconds: shortsMaxDuration === '' ? null : shortsMaxDuration,
@@ -2628,7 +2623,6 @@ export default function ChannelDetailPage() {
              opposite the tall one gives 784 against ~800. */
           <div className="grid gap-5 xl:grid-cols-2 items-start">
             <div className="space-y-5">
-              <Link className="app-button app-button-secondary" to={`/app/create/setup?channel=${encodeURIComponent(slug)}`}>Edit channel identity</Link>
               <VideoDefaultsPanel key={slug} slug={slug} />
             </div>
             <div className="space-y-5">

@@ -1547,6 +1547,7 @@ export const aiApi = {
     count?: number
     prompt?: string
     dedupe?: boolean
+    language?: string
   }) => {
     const response = await apiClient.post('/api/ai/trending', params)
     return response.data
@@ -1567,7 +1568,14 @@ export const aiApi = {
   },
 
   // POST /api/ai/seo
-  seo: async (params: { topic: string; script?: string; region?: string; category?: string; channel_slug?: string }) => {
+  seo: async (params: {
+    topic: string
+    script?: string
+    region?: string
+    category?: string
+    channel_slug?: string
+    language?: string
+  }) => {
     const response = await apiClient.post('/api/ai/seo', params)
     return response.data
   },
@@ -2456,7 +2464,18 @@ export type AnimationQualityReport = {
 }
 
 // ── Character Profiles API ────────────────────────────────────────────────────
+export interface KlingCharacterVoice {
+  voice_id: string
+  name: string
+  preview_url: string
+  source: 'preset' | 'custom'
+}
+
 export const characterApi = {
+  klingVoices: async (): Promise<KlingCharacterVoice[]> => {
+    const response = await apiClient.get<{ voices: KlingCharacterVoice[] }>('/api/character-profiles/kling-voices')
+    return response.data.voices
+  },
   // GET /api/character-profiles?channel= → [CharProfile]
   list: async (channel: string) => {
     const response = await apiClient.get('/api/character-profiles', { params: { channel } })
@@ -2474,6 +2493,7 @@ export const characterApi = {
     voiceAssignments?: Record<string, string>
     imageDataUrl?: string
     setActive?: boolean
+    klingVoiceId?: string
   }) => {
     const response = await apiClient.post('/api/character-profiles', {
       channel_slug: payload.channelSlug,
@@ -2485,6 +2505,7 @@ export const characterApi = {
       voice_assignments: payload.voiceAssignments ?? {},
       image_data_url: payload.imageDataUrl ?? '',
       set_active: payload.setActive ?? false,
+      kling_voice_id: payload.klingVoiceId ?? '',
     })
     return response.data
   },
@@ -2498,6 +2519,7 @@ export const characterApi = {
     continuityNotes?: string
     voiceAssignments?: Record<string, string>
     imageDataUrl?: string
+    klingVoiceId?: string
   }) => {
     const body: Record<string, unknown> = {}
     if (payload.profileName !== undefined) body.profile_name = payload.profileName
@@ -2507,6 +2529,7 @@ export const characterApi = {
     if (payload.continuityNotes !== undefined) body.continuity_notes = payload.continuityNotes
     if (payload.voiceAssignments !== undefined) body.voice_assignments = payload.voiceAssignments
     if (payload.imageDataUrl !== undefined) body.image_data_url = payload.imageDataUrl
+    if (payload.klingVoiceId !== undefined) body.kling_voice_id = payload.klingVoiceId
     const response = await apiClient.post(`/api/character-profiles/${id}`, body)
     return response.data
   },

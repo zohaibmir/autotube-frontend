@@ -7,6 +7,7 @@ import { queueApi, jobsApi, shortsApi, billingApi, type MusicSelection } from '@
 import { useToast } from '@components/Toast'
 import ShortsDurationSelect, { useShortsDuration } from '@components/ShortsDurationSelect'
 import ChannelLanguageBadge from '@components/ChannelLanguageBadge'
+import { useCreateChannelStrategy } from '@hooks/useJobs'
 
 export default function SubmitPage() {
   const navigate  = useNavigate()
@@ -17,6 +18,7 @@ export default function SubmitPage() {
     musicMode, musicTrackId, musicAssetId, musicVolumeDb, reset,
     shortsDurationSeconds, setShortsDurationSeconds,
   } = useCreateStore()
+  const { strategy, incompleteFields } = useCreateChannelStrategy()
 
   const isShort = contentType === 'short'
   const shortDuration = useShortsDuration(channelSlug, shortsDurationSeconds)
@@ -65,7 +67,7 @@ export default function SubmitPage() {
     bgMusicPath: bgMusicPath || undefined,
     musicSelection,
     voice_id: voiceId || undefined,
-    language: undefined as string | undefined,
+    language: strategy?.language || undefined,
   }
   const { data: quote, isLoading: quoteLoading } = useQuery({
     queryKey: ['pipeline-quote', quotePayload],
@@ -114,6 +116,7 @@ export default function SubmitPage() {
           topic,
           scriptText:     scriptContent,
           channel_slug:   channelSlug || undefined,
+          language: strategy?.language || undefined,
           voice_id:       voiceId || undefined,
           duration_seconds: shortDuration.seconds,
           seoTitle:       seoPackage?.selectedTitle || undefined,
@@ -151,11 +154,13 @@ export default function SubmitPage() {
           imageProvider: visualSource === 'ai_image' ? (imageProvider || undefined) : undefined,
           bgMusicPath: bgMusicPath || undefined,
           musicSelection,
+          language: strategy?.language || undefined,
         })
       } else {
         const result = await jobsApi.run({
           topic,
           channel_slug:   channelSlug || undefined,
+          language: strategy?.language || undefined,
           content_type:   contentType,
           scriptText:     scriptContent || undefined,
           seoTitle:       seoPackage?.selectedTitle || undefined,
@@ -300,6 +305,9 @@ export default function SubmitPage() {
           { label: 'Topic',       value: topic },
           { label: 'Title',       value: title },
           { label: 'Channel',     value: channelSlug || 'Default' },
+          { label: 'Language',    value: strategy?.language || 'Not configured' },
+          { label: 'Audience',    value: strategy?.audience || 'Not configured' },
+          { label: 'Category',    value: strategy?.categoryTitle || 'Not configured' },
           { label: 'Type',        value: contentType },
           { label: 'Tags',        value: seoPackage?.tags?.slice(0, 6).join(', ') || '—' },
           ...(scriptContent
@@ -325,6 +333,19 @@ export default function SubmitPage() {
           </div>
         )}
       </div>
+
+      {incompleteFields.length > 0 && (
+        <div className="mb-6 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-[12px] text-[#92400E]">
+          Channel strategy is incomplete ({incompleteFields.join(', ')} missing). Complete it before launch to avoid
+          platform defaults being attributed to this video.
+          <Link
+            className="ml-1 font-medium underline"
+            to={`/app/create/setup?channel=${encodeURIComponent(channelSlug)}`}
+          >
+            Edit identity
+          </Link>
+        </div>
+      )}
 
       {/* Mode selector - Shorts always run immediately via the standalone Short pipeline */}
       {!isShort && (

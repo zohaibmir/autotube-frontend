@@ -43,6 +43,30 @@ test.describe('Jobs list workflows', () => {
     await expect(rows.nth(1)).toContainText('Bird facts')
   })
 
+  test('status pills show the lifecycle, never "Published" without public visibility', async ({ page }) => {
+    const jobs = [
+      { job_id: 'preview', topic: 'Preview only', status: 'done', start_time: '2026-12-05T10:00:00Z' },
+      { job_id: 'private', topic: 'Private upload', status: 'done', youtube_id: 'p1', upload_privacy: 'private', start_time: '2026-12-04T10:00:00Z' },
+      { job_id: 'legacy', topic: 'Legacy upload', status: 'done', youtube_id: 'l1', start_time: '2026-12-03T10:00:00Z' },
+      {
+        job_id: 'public', topic: 'Public upload', status: 'done', youtube_id: 'q1', upload_privacy: 'public', start_time: '2026-12-02T10:00:00Z',
+        lifecycle: { state: 'published', label: 'Published', tone: 'success' },
+      },
+      { job_id: 'killed', topic: 'Stopped run', status: 'error', cancelled_at: '2026-12-01T10:05:00Z', start_time: '2026-12-01T10:00:00Z' },
+    ]
+    await page.route('**/api/pipeline/jobs**', (route) =>
+      route.fulfill({ json: { ok: true, jobs, total: jobs.length, limit: 25, offset: 0 } }),
+    )
+    await page.route('**/api/pipeline/lock-status', (route) => route.fulfill({ json: { running: false, jobs: [] } }))
+    await gotoAuthed(page, '/app/jobs')
+    const badge = (topic: string) => page.locator('tbody tr', { hasText: topic }).getByTestId('job-lifecycle-badge')
+    await expect(badge('Preview only')).toHaveText(/Ready to publish/)
+    await expect(badge('Private upload')).toHaveText(/Uploaded \(private\)/)
+    await expect(badge('Legacy upload')).toHaveText(/On YouTube/)
+    await expect(badge('Public upload')).toHaveText(/Published/)
+    await expect(badge('Stopped run')).toHaveText(/Cancelled/)
+  })
+
   test('load failures provide a real retry state', async ({ page }) => {
     let requests = 0
     await page.route('**/api/pipeline/jobs**', (route) => {

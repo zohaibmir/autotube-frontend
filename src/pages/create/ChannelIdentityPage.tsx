@@ -17,10 +17,10 @@ export default function ChannelIdentityPage() {
   const profile = requested ? channels.find(c => c.slug === requested)
     : channels.find(c => c.is_default) ?? channels[0]
   if (requested && !profile) return <p className="app-page">Channel unavailable.</p>
-  return <IdentityForm key={profile?.slug ?? 'new'} profile={profile} />
+  return <IdentityForm key={profile?.slug ?? 'new'} profile={profile} returnToChannel={params.get('return') === 'channel' && !!profile} />
 }
 
-function IdentityForm({ profile }: { profile?: Channel }) {
+function IdentityForm({ profile, returnToChannel }: { profile?: Channel; returnToChannel: boolean }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [slug] = useState(() => profile?.slug || `preview-${crypto.randomUUID()}`)
@@ -44,6 +44,10 @@ function IdentityForm({ profile }: { profile?: Channel }) {
         queryClient.invalidateQueries({ queryKey: ['channels'] }),
         queryClient.invalidateQueries({ queryKey: ['channel-profile', slug] }),
       ])
+      if (returnToChannel) {
+        navigate(`/app/channels/${encodeURIComponent(slug)}/setup`)
+        return
+      }
       const draft = useCreateStore.getState()
       draft.setChannel(slug)
       draft.setVoiceId(voice)
@@ -82,7 +86,7 @@ function IdentityForm({ profile }: { profile?: Channel }) {
         <p className="text-xs text-[#525252] self-end">Your first preview uses long-form. Future projects use your saved format.</p>
         {save.isError && <p className="sm:col-span-2 text-red-700" role="alert">{apiErrorMessage(save.error, 'Could not save your channel identity.')}</p>}
         <button className="app-button app-button-primary sm:col-span-2" disabled={save.isPending || !name.trim() || !niche.trim() || !audience.trim() || !tone.trim()}>
-          {save.isPending ? 'Saving…' : 'Save and choose a preview topic'}
+          {save.isPending ? 'Saving…' : returnToChannel ? 'Save channel identity' : 'Save and choose a preview topic'}
         </button>
       </form>
     </main>

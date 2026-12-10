@@ -487,6 +487,7 @@ export default function StudioPage() {
         if (result.description) setUploadDesc(result.description)
         if (result.tags?.length) setUploadTags(result.tags.join(', '))
         toast.success('AI metadata generated')
+        if (result.warning) toast.warning(result.warning)
       } else {
         toast.error(result.error || 'Metadata generation failed')
       }

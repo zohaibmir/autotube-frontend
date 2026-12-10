@@ -6,6 +6,8 @@ import {
 } from 'lucide-react'
 import { customStudioApi, studioApi, channelsApi } from '@api/services'
 import ChannelLanguageBadge from '@components/ChannelLanguageBadge'
+import { useToast } from '@components/Toast'
+import { apiErrorMessage } from '@lib/apiError'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -141,6 +143,7 @@ function StatusPanel() {
 // ── Main Component ────────────────────────────────────────────────────────────
 
 export default function CustomStudioPage() {
+  const toast = useToast()
   const qc = useQueryClient()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const narrationInputRef = useRef<HTMLInputElement>(null)
@@ -252,9 +255,12 @@ export default function CustomStudioPage() {
         if (!seoTitle.trim() && result.description) setSeoTitle(titleSrc)
         if (result.description) setSeoDesc(result.description)
         if (result.tags?.length) setSeoTags(result.tags.join(', '))
+        if (result.warning) toast.warning(result.warning)
+      } else {
+        toast.error(result.error || 'Metadata generation failed')
       }
-    } catch {
-      // silent
+    } catch (error) {
+      toast.error(apiErrorMessage(error, 'Metadata generation failed'))
     } finally {
       setAiGenerating(false)
     }

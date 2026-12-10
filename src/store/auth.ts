@@ -39,6 +39,7 @@ async function _refreshFromMe(set: (partial: Partial<AuthStore>) => void, fallba
     const user = _toUser({
       id: data.user_id, email: data.email, name: data.email, plan: data.plan, role: data.role,
     }, fallback)
+    useCreateStore.getState().setOwner(user.id)
     tokenStore.setUser(user as StoredUser)
     set({ user })
   } catch {
@@ -56,6 +57,7 @@ export const useAuthStore = create<AuthStore>((set) => ({
       const { data } = await apiClient.post('/api/auth/login', { email, password })
       const user = _toUser(data.user)
       useCreateStore.getState().reset()
+      useCreateStore.getState().setOwner(user.id)
       tokenStore.set(data.access_token, data.refresh_token, user as StoredUser)
       set({ user })
       await _refreshFromMe(set, { created_at: user.created_at })
@@ -71,6 +73,7 @@ export const useAuthStore = create<AuthStore>((set) => ({
       if (data.access_token) {
         const user = _toUser(data.user, { plan: 'free' })
         useCreateStore.getState().reset()
+        useCreateStore.getState().setOwner(user.id)
         tokenStore.set(data.access_token, data.refresh_token, user as StoredUser)
         set({ user })
         await _refreshFromMe(set, { created_at: user.created_at, plan: 'free' })
@@ -109,11 +112,17 @@ export const useAuthStore = create<AuthStore>((set) => ({
   syncSession: async () => {
     const stored = tokenStore.getUser()
     if (!tokenStore.hasToken()) {
-      set({ user: stored ? _toUser(stored) : null })
+      const user = stored ? _toUser(stored) : null
+      useCreateStore.getState().setOwner(user?.id || '')
+      set({ user })
       return
     }
     // Rehydrate immediately from cache, then silently verify with /api/auth/me
-    if (stored) set({ user: _toUser(stored) })
+    if (stored) {
+      const user = _toUser(stored)
+      useCreateStore.getState().setOwner(user.id)
+      set({ user })
+    }
     await _refreshFromMe(set, { created_at: stored?.created_at })
   },
 }))

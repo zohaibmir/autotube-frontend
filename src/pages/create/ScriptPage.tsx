@@ -6,6 +6,7 @@ import { aiApi, voiceApi } from '@api/services'
 import { useToast } from '@components/Toast'
 import ShortsDurationSelect, { useShortsDuration } from '@components/ShortsDurationSelect'
 import ChannelLanguageBadge from '@components/ChannelLanguageBadge'
+import { useCreateChannelStrategy } from '@hooks/useJobs'
 
 // ─── Config types ─────────────────────────────────────────────────────────────
 
@@ -26,7 +27,7 @@ function RetentionScore({ score }: { score: number }) {
   return (
     <div className="border border-[#E5E5E5] rounded-lg p-4 bg-white">
       <div className="flex items-center justify-between mb-2">
-        <p className="text-[11px] font-medium text-[#A3A3A3] uppercase tracking-widest">Retention Score</p>
+        <p className="text-[11px] font-medium text-[#A3A3A3] uppercase tracking-widest">AI Retention Estimate</p>
         <span className="text-[18px] font-bold" style={{ color }}>{score}</span>
       </div>
       <div className="h-1.5 bg-[#F5F5F5] rounded-full overflow-hidden">
@@ -36,9 +37,9 @@ function RetentionScore({ score }: { score: number }) {
         />
       </div>
       <p className="text-[11px] text-[#A3A3A3] mt-2">
-        {score >= 75 ? 'Strong hook and pacing - good retention expected'
-          : score >= 50 ? 'Average - consider tightening the opening 30 seconds'
-          : 'Needs improvement - the hook may not hold viewers'}
+        {score >= 75 ? 'AI assessment: relatively strong hook and pacing'
+          : score >= 50 ? 'AI assessment: consider tightening the opening 30 seconds'
+          : 'AI assessment: the hook or pacing needs work'}
       </p>
     </div>
   )
@@ -97,6 +98,7 @@ export default function ScriptPage() {
     setVoiceId,
     shortsDurationSeconds, setShortsDurationSeconds,
   } = useCreateStore()
+  const { strategy } = useCreateChannelStrategy()
 
   // Config state
   const [duration,    setDuration]    = useState<DurationOption>('8–12 min')
@@ -143,7 +145,11 @@ export default function ScriptPage() {
         return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
       }
       const shortSystemPrompt = `You write original, clear short-form stories that deliver a specific, credible promise.
-Channel context: ${channelSlug || 'general'} (a channel identifier, not proof of its niche)
+Channel: ${strategy?.name || channelSlug || 'not selected'}
+Channel niche: ${strategy?.niche || 'not configured'}
+Target audience: ${strategy?.audience || 'not configured'}
+Channel language: ${strategy?.language || 'not configured'}
+Channel tone: ${strategy?.tone || 'not configured'}
 Hook type: ${hook}
 ${extraContext ? `Extra context: ${extraContext}` : ''}
 ${guidance ? `Guidance: ${guidance}` : ''}
@@ -183,7 +189,11 @@ Do NOT include stage directions or camera notes. Write as if spoken aloud natura
     }
 
     const systemPrompt = `You are an expert YouTube scriptwriter. Write engaging, high-retention scripts.
-Channel niche: ${channelSlug || 'general'}
+Channel: ${strategy?.name || channelSlug || 'not selected'}
+Channel niche: ${strategy?.niche || 'not configured'}
+Target audience: ${strategy?.audience || 'not configured'}
+Channel language: ${strategy?.language || 'not configured'}
+Channel tone: ${strategy?.tone || 'not configured'}
 Content type: ${contentType}
 Duration: ${duration}
 Style: ${style}

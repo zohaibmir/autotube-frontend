@@ -1,23 +1,17 @@
-import React, { useDeferredValue, useEffect, useState } from 'react'
+import { useDeferredValue, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Plus, Search, CheckCircle, XCircle, Loader, Clock, Eye, RotateCcw, X, ChevronLeft, ChevronRight, Trash2, Lock, AlertCircle } from 'lucide-react'
+import { Plus, Search, Loader, Eye, RotateCcw, X, ChevronLeft, ChevronRight, Trash2, Lock, AlertCircle } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useChannels, useJobAction, useJobsPage } from '@hooks/useJobs'
 import { jobsApi } from '@api/services'
 import { useToast } from '@components/Toast'
 import { useAuthStore } from '@store/auth'
+import { JobLifecycleBadge } from '@components/JobLifecycleBadge'
 
 const PAGE_SIZE = 25
 
 type Status = 'all' | 'running' | 'done' | 'error' | 'interrupted'
 
-const statusConfig: Record<string, { label: string; icon: React.ReactNode; pill: string }> = {
-  queued:      { label: 'Queued',      icon: <Clock size={13} strokeWidth={1.5} />,                              pill: 'bg-[#FAFAFA] text-[#525252] border border-[#E5E5E5]' },
-  running:     { label: 'Running',     icon: <Loader size={13} strokeWidth={1.5} className="animate-spin" />,   pill: 'bg-[#EFF6FF] text-[#2563EB] border border-[#BFDBFE]' },
-  done:        { label: 'Done',        icon: <CheckCircle size={13} strokeWidth={1.5} />,                       pill: 'bg-[#F0FDF4] text-[#16A34A] border border-[#BBF7D0]' },
-  error:       { label: 'Error',       icon: <XCircle size={13} strokeWidth={1.5} />,                           pill: 'bg-[#FFF1F2] text-[#BE123C] border border-[#FECDD3]' },
-  interrupted: { label: 'Interrupted', icon: <XCircle size={13} strokeWidth={1.5} />,                           pill: 'bg-[#FFFBEB] text-[#B45309] border border-[#FDE68A]' },
-}
 
 export default function JobsList() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -371,7 +365,6 @@ export default function JobsList() {
               </tr>
             ) : (
               pageJobs.map((job: any) => {
-                const sc = statusConfig[job.status] || statusConfig.error
                 const label = job.topic?.replace(/^\[Short\]\s*/i, '') || job.job_id
                 const isShort = /\[short\]/i.test(job.topic || '')
                 const isSelected = selected.has(job.job_id)
@@ -392,9 +385,7 @@ export default function JobsList() {
                     <td className="px-4 py-3 text-sm font-medium text-[#0A0A0A] max-w-[240px] truncate" title={label}>{label}</td>
                     <td className="px-4 py-3 text-xs text-[#525252]">{isShort ? 'Short' : 'Long-form'}</td>
                     <td className="px-4 py-3">
-                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${sc.pill}`}>
-                        {sc.icon} {sc.label}
-                      </span>
+                      <JobLifecycleBadge job={job} />
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">

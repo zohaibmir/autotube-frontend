@@ -49,14 +49,30 @@ export interface Job {
   start_time?: string
   end_time?: string
   duration_seconds?: number
-  /** Present once the render has been **uploaded** to YouTube. Its presence is the only upload evidence
-   *  a job record carries — the upload's privacy (public / unlisted / private) is not recorded, on the
-   *  job or on `videos`, so nothing here can claim a video is publicly visible. */
+  /** Present once the render has been **uploaded** to YouTube. Visibility is `upload_privacy`;
+   *  legacy rows predate it, so only `lifecycle.state === 'published'` may claim a public video. */
   youtube_id?: string
   youtube_url?: string
   error?: string
   events?: JobEvent[]
   multilingual_variants?: Record<string, { youtube_id?: string; youtube_url?: string }>
+  /** Visibility the YouTube upload actually got (migration 054). Absent on legacy rows. */
+  upload_privacy?: 'public' | 'unlisted' | 'private' | null
+  /** Set when the user stopped the job (migration 054). */
+  cancelled_at?: string | null
+  /** Derived server-side by `core/job_lifecycle.py`; the vocabulary the UI shows (O3). */
+  lifecycle?: JobLifecycle
+}
+
+export type JobLifecycleState =
+  | 'queued' | 'rendering' | 'ready' | 'uploading' | 'published' | 'uploaded_unlisted'
+  | 'uploaded_private' | 'uploaded' | 'failed' | 'interrupted' | 'cancelled'
+
+export interface JobLifecycle {
+  state: JobLifecycleState
+  label: string
+  tone: 'neutral' | 'info' | 'warning' | 'success' | 'danger'
+  next_step?: string | null
 }
 
 // Exactly what GET /api/channels returns -- one entry built by

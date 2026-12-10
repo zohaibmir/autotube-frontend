@@ -3,6 +3,73 @@ import { gotoAuthed } from './helpers'
 
 const cover = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
 
+test('Create wizard keeps the saved channel strategy visible and sends it to script generation', async ({ page }) => {
+  let prompt = ''
+  await page.addInitScript(() => {
+    localStorage.setItem('yt-create-workspace', JSON.stringify({
+      state: {
+        step: 2,
+        channelSlug: 'wild',
+        channelStrategy: {
+          slug: 'wild',
+          name: 'WildFacts',
+          language: 'Urdu',
+          niche: 'Wildlife science',
+          audience: 'Curious adults in Pakistan',
+          categoryId: '27',
+          categoryTitle: 'Education',
+          tone: 'clear and curious',
+          voiceId: '',
+          defaultFormat: 'longform',
+        },
+        selectedTopic: { topic: 'Why octopuses have three hearts' },
+        scriptContent: 'Existing narration',
+      },
+      version: 0,
+    }))
+  })
+  await page.route('**/api/channels**', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    await route.fulfill({ json: { ok: true, channels: [] } })
+  })
+  await page.route('**/api/channel/video-categories**', (route) =>
+    route.fulfill({ json: { ok: true, categories: [{ id: '27', title: 'Education' }] } }),
+  )
+  await page.route('**/api/ai/claude', async (route) => {
+    prompt = String(route.request().postDataJSON()?.prompt || '')
+    await route.fulfill({ json: { text: 'A strategy-aware script.', stop_reason: 'end_turn' } })
+  })
+
+  await gotoAuthed(page, '/app/create/script')
+  await expect(page.getByText('WildFacts', { exact: true })).toBeVisible()
+  await expect(page.getByText('Wildlife science', { exact: true }).first()).toBeVisible()
+  await page.getByRole('button', { name: 'Regenerate' }).click()
+  await expect.poll(() => prompt).toContain('Channel niche: Wildlife science')
+  expect(prompt).toContain('Target audience: Curious adults in Pakistan')
+  expect(prompt).toContain('Channel language: Urdu')
+})
+
+test('Create wizard does not restore a draft owned by another user', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('yt-create-workspace', JSON.stringify({
+      state: {
+        ownerId: 'different-user',
+        step: 6,
+        channelSlug: 'private-channel',
+        selectedTopic: { topic: 'A different user private draft' },
+      },
+      version: 0,
+    }))
+  })
+  await page.route('**/api/channels**', (route) =>
+    route.fulfill({ json: { ok: true, channels: [] } }),
+  )
+
+  await gotoAuthed(page, '/app/create/submit')
+  await expect(page.getByText('A different user private draft')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Submit' })).toBeVisible()
+})
+
 test('Create wizard submits the exact designed cover and channel through the Short endpoint', async ({ page }) => {
   let payload: Record<string, unknown> | null = null
   await page.route('**/api/shorts/script/run', async route => {

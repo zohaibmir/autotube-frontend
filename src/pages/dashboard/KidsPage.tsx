@@ -7,7 +7,7 @@ import {
   ChevronDown, ChevronUp, Wand2,
 } from 'lucide-react'
 import {
-  kidsApi, characterApi, channelsApi, billingApi, voiceApi, settingsApi,
+  kidsApi, characterApi, channelsApi, billingApi, voiceApi, settingsApi, studioApi,
   type AnimationProviderReadiness, type AnimationQualityReport,
 } from '@api/services'
 import { apiErrorMessage } from '@lib/apiError'
@@ -64,6 +64,9 @@ interface EpisodeQuote {
   picks?: number[]
   generated_seconds: number
   cost_usd: number
+  video_cost_usd?: number
+  kling_units?: number | null
+  kling_units_per_clip?: number | null
   /** What THIS user pays, given their own keys and plan. */
   credits: number
   /** All-hosted price, with no own keys. */
@@ -109,6 +112,7 @@ interface CharProfile {
   character_lock?: string
   continuity_notes?: string
   voice_assignments?: Record<string, string>
+  kling_voice_id?: string
   image_data_url?: string
   is_active?: boolean
 }
@@ -127,7 +131,7 @@ const MEDIA_STEPS: Record<string, string> = {
   audio: 'Creating song / narration',
   kling: 'Generating animation (Kling AI)',
   compose: 'Composing final video',
-  reel: 'Building vertical reel',
+  reel: 'Preparing vertical export',
   media_ready: 'Video ready!',
   upload: 'Uploading to YouTube',
   done: 'Published!',
@@ -209,7 +213,7 @@ function SetupForm({
 }) {
   const [form, setForm] = useState<SetupValues>({
     title: '', style: 'bright kids-friendly animation',
-    outline: '', channel: '', audioMode: 'music', targetDuration: 120,
+    outline: '', channel: '', audioMode: 'native', targetDuration: 120,
   })
 
   const set = (k: keyof SetupValues) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
@@ -220,6 +224,13 @@ function SetupForm({
     const preferred = channels.find(channel => channel.is_default) ?? channels[0]
     if (preferred?.slug) setForm(current => ({ ...current, channel: preferred.slug }))
   }, [channels, form.channel])
+
+  const castQuery = useQuery<CharProfile[]>({
+    queryKey: ['character-profiles', form.channel],
+    queryFn: () => characterApi.list(form.channel),
+    enabled: Boolean(form.channel),
+  })
+  const activeCast = (castQuery.data ?? []).filter(profile => profile.is_active)
 
   return (
     <div className="space-y-4">
@@ -289,6 +300,17 @@ function SetupForm({
             <option value="">Default channel</option>
             {channels.map(c => <option key={c.slug} value={c.slug}>{c.name ?? c.slug}</option>)}
           </select>
+          {form.channel && (
+            <p className="mt-1.5 text-[11px] text-[#737373]">
+              {castQuery.isError
+                ? `Could not load character profiles: ${apiErrorMessage(castQuery.error, 'Try again.')}`
+                : castQuery.isPending
+                  ? 'Loading channel characters...'
+                  : activeCast.length
+                    ? `Active cast: ${activeCast.map(profile => profile.profile_name).join(', ')}.`
+                    : 'No active characters on this channel. Names in the outline do not load saved profiles. Add or activate them in Characters before generating.'}
+            </p>
+          )}
         </div>
 
         {/* Audio mode */}
@@ -296,14 +318,15 @@ function SetupForm({
           <label className="block text-[11px] font-medium text-[#525252] mb-1">Audio type</label>
           <div className="flex gap-2">
             {[
+              { value: 'native', icon: Sparkles, label: 'Kling sound', desc: 'Default: original singing, voices and lip movements; no repeated clips' },
               { value: 'music', icon: Music2, label: 'Song / Music', desc: 'Create a soundtrack, then compare versions after preview' },
               { value: 'voice', icon: Mic,    label: 'Narrator', desc: 'One scene-locked voice across the story' },
-              { value: 'dialogue', icon: User, label: 'Character dialogue', desc: 'Ayra and Arham speak using their saved character voice IDs' },
-              { value: 'native', icon: Sparkles, label: 'Kling sound', desc: 'Keep Kling-native expressions, dialogue, ambience, and music' },
+              { value: 'dialogue', icon: User, label: 'Character dialogue', desc: 'Replace Kling sound using saved TTS character voice IDs' },
             ].map(opt => (
               <button
                 key={opt.value}
                 onClick={() => setForm(p => ({ ...p, audioMode: opt.value }))}
+                aria-pressed={form.audioMode === opt.value}
                 className={cn(
                   'flex-1 flex items-center gap-2.5 p-3 rounded-md border text-left transition-colors',
                   form.audioMode === opt.value
@@ -639,13 +662,23 @@ function ReviewCard({
           </p>
         </div>
       )}
+      {!genData.character_profile_name && !genData.character_profile_names?.length && (
+        <p role="status" className="rounded-md border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-800">
+          No saved character profiles were applied. Named characters will be generated from text, not your saved cast.
+          To use saved characters, activate them on this channel and regenerate the storyboard before rendering.
+        </p>
+      )}
 
       {quality && (
         <QualitySummaryCard
           quality={quality}
           provider={quote?.video_provider}
           providerModel={quote?.video_model}
-          providerCost={quote?.cost_usd}
+          providerCost={quote?.video_cost_usd}
+          klingUnits={quote?.kling_units}
+          klingUnitsPerClip={quote?.kling_units_per_clip}
+          generatedClips={quote?.clips}
+          outputDuration={genData.audio_mode === 'native' ? quote?.generated_seconds : undefined}
           byokProviders={quote?.byok_providers}
           resolution={quote?.resolution ?? resolution}
           credits={quote?.credits ?? creditsCost ?? null}
@@ -679,7 +712,7 @@ function ReviewCard({
               ? 'Each scene names the speaking character and uses their saved voice ID.'
               : genData.audio_mode === 'native'
                 ? 'Kling generates dialogue, expressions, ambience, and music. The original provider video is retained.'
-            : 'This creates a soundtrack. Kling native sound and Vidora music can both be auditioned after rendering.'}
+            : 'This replaces the soundtrack; it does not lip-sync existing mouth movements. Kling native sound is also preserved for comparison.'}
         </p>
       </div>
 
@@ -854,7 +887,7 @@ function ReviewCard({
         <div className="border border-[#E5E5E5] rounded-md p-3 space-y-2">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <p className="text-[11px] font-medium text-[#525252] uppercase tracking-wide">
-              Animation quality
+              {genData.audio_mode === 'native' ? 'Generated scenes / length' : 'Animation quality'}
             </p>
             <span className="text-[10px] text-[#525252]">
               {coverageClips} of {segments.length} scenes
@@ -866,7 +899,7 @@ function ReviewCard({
               <button
                 key={p.label}
                 onClick={() => onCoverageChange(p.ratio)}
-                disabled={busyScene !== null || approving || (genData.audio_mode === 'native' && p.ratio !== 1)}
+                disabled={busyScene !== null || approving}
                 className={`h-8 text-[10px] rounded border transition-colors disabled:opacity-40 ${
                   coverage === p.ratio
                     ? 'border-[#0A0A0A] bg-[#0A0A0A] text-white'
@@ -901,7 +934,7 @@ function ReviewCard({
           </div>
           <p className="text-[10px] text-[#A3A3A3]">
             {genData.audio_mode === 'native'
-              ? 'Every scene gets its own clip so each spoken line stays with its action.'
+              ? `Native output: ${quote?.generated_seconds ?? coverageClips * 5} seconds from ${coverageClips} generated clips, played once with their original sound. No repeats, holds or soundtrack replacement.`
               : 'Scenes without their own clip hold the previous one for the full scene duration.'}
             {' '}1080p clips cost more to generate than 720p.
             {quote && quote.byok_providers.length > 0 && (
@@ -951,6 +984,10 @@ function QualitySummaryCard({
   credits,
   providerCost,
   byokProviders,
+  klingUnits,
+  klingUnitsPerClip,
+  generatedClips,
+  outputDuration,
 }: {
   quality: AnimationQualityReport
   provider?: string
@@ -959,8 +996,12 @@ function QualitySummaryCard({
   credits: number | null
   providerCost?: number
   byokProviders?: string[]
+  klingUnits?: number | null
+  klingUnitsPerClip?: number | null
+  generatedClips?: number
+  outputDuration?: number
 }) {
-  const duration = Math.round(quality.duration_seconds)
+  const duration = Math.round(outputDuration ?? quality.duration_seconds)
   const minutes = Math.floor(duration / 60)
   const seconds = duration % 60
   return (
@@ -974,20 +1015,31 @@ function QualitySummaryCard({
             {quality.ready ? 'Storyboard ready for approval' : 'Fix the storyboard before rendering'}
           </p>
           <p className="text-[11px] text-[#525252] mt-1">
-            {quality.scene_count} scenes · {minutes}:{String(seconds).padStart(2, '0')} ·{' '}
+            {outputDuration != null && generatedClips != null
+              ? `${generatedClips} of ${quality.scene_count}`
+              : quality.scene_count} scenes · {minutes}:{String(seconds).padStart(2, '0')} ·{' '}
             {provider
               ? `${provider === 'kling'
                   ? (providerModel === 'kling-4.0' ? 'Kling 4.0 character reference' : 'Kling Flash')
                   : 'MiniMax'} at ${resolution}`
               : resolution}
-            {credits != null ? ` · ${credits} credits` : ''}
+            {credits != null ? ` · ${credits} Vidora credits` : ''}
           </p>
+          {provider === 'kling' && klingUnits != null && (
+            <p className="text-[11px] text-[#525252] mt-1">
+              Estimated Kling usage: {klingUnits} resource units
+              {generatedClips != null && klingUnitsPerClip != null
+                ? ` (${generatedClips} clips × ${klingUnitsPerClip} units per 5s clip).`
+                : '.'}
+              {' '}Separate from Vidora credits; retries or changed settings may use more.
+            </p>
+          )}
           {provider
             && byokProviders?.includes(provider)
             && providerCost != null && (
               <p className="text-[10px] text-[#737373] mt-1">
-                Your {provider === 'kling' ? 'Kling' : 'MiniMax'} package pays about $
-                {providerCost.toFixed(2)}; the Vidora credit line above is the platform-only fee.
+                Video-only cost estimate: ${providerCost.toFixed(2)} at the configured provider rate,
+                not your package invoice. Audio and script are separate; Vidora credits cover platform usage and applicable fees.
               </p>
             )}
           <p className="text-[11px] text-[#737373] mt-1">{quality.summary}</p>
@@ -1068,6 +1120,9 @@ function MediaProgressCard({ genData }: { genData: GenData }) {
       <p className="text-[11px] text-[#A3A3A3] text-center">
         This can take 3–8 minutes. You can leave this page - the job runs in the background.
       </p>
+      <p className="text-[11px] text-[#A3A3A3] text-center">
+        The vertical export reuses the rendered animation and soundtrack; it does not generate more Kling clips.
+      </p>
     </div>
   )
 }
@@ -1101,6 +1156,9 @@ function PublishForm({
   })
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [previewError, setPreviewError] = useState<string | null>(null)
+  const [generatingMetadata, setGeneratingMetadata] = useState(false)
+  const [metadataError, setMetadataError] = useState<string | null>(null)
+  const [metadataWarning, setMetadataWarning] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
@@ -1123,12 +1181,39 @@ function PublishForm({
   const set = (k: keyof PublishValues) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setForm(prev => ({ ...prev, [k]: e.target.value }))
 
+  const generateMetadata = async () => {
+    if (!form.title.trim()) return
+    if ((form.description.trim() || form.tags.trim()) &&
+      !window.confirm('Replace the current description and tags with AI suggestions?')) return
+
+    setGeneratingMetadata(true)
+    setMetadataError(null)
+    setMetadataWarning(null)
+    try {
+      const result = await studioApi.generateMetadata(form.title.trim(), form.channel || undefined)
+      if (!result?.ok) throw new Error(result?.error || 'Could not generate metadata')
+      if (typeof result.description !== 'string' || !result.description.trim() ||
+        !Array.isArray(result.tags) || !result.tags.length ||
+        !result.tags.every((tag: unknown) => typeof tag === 'string' && tag.trim())) {
+        throw new Error('AI did not return a description and tags. Please try again.')
+      }
+      setForm(prev => ({ ...prev, description: result.description, tags: result.tags.join(', ') }))
+      setMetadataWarning(result.warning || null)
+    } catch (error) {
+      setMetadataError(apiErrorMessage(error, 'Could not generate metadata'))
+    } finally {
+      setGeneratingMetadata(false)
+    }
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex items-start gap-2 px-3 py-2.5 bg-green-50 border border-green-100 rounded-md">
         <Check size={12} strokeWidth={1.5} className="text-green-600 mt-0.5 flex-shrink-0" />
         <p className="text-[11px] text-green-700 font-medium">
-          Your private video preview is ready. Review it now and publish later when you are ready.
+          {genData.status === 'published'
+            ? 'This video was uploaded to YouTube. Select or create an audio version to prepare a separate upload.'
+            : 'Your private video preview is ready. Review it now and publish later when you are ready.'}
         </p>
       </div>
 
@@ -1165,26 +1250,45 @@ function PublishForm({
           id: string
           audio_mode: 'voice' | 'dialogue' | 'music' | 'native'
           created_at?: string
-          audio?: { provider?: string }
+          audio?: { provider?: string; model?: string }
         }>}
         onRemixed={onAudioRemixed}
       />
 
       <div>
-        <label className="block text-[11px] font-medium text-[#525252] mb-1">YouTube Title</label>
+        <label htmlFor="kids-review-title" className="block text-[11px] font-medium text-[#525252] mb-1">YouTube Title</label>
         <input
+          id="kids-review-title"
           type="text"
           value={form.title}
           onChange={set('title')}
+          disabled={generatingMetadata}
           className="w-full h-9 px-3 text-[13px] text-[#0A0A0A] bg-white border border-[#E5E5E5] rounded-md focus:outline-none focus:border-[#0A0A0A] transition-colors"
         />
       </div>
 
       <div>
-        <label className="block text-[11px] font-medium text-[#525252] mb-1">Description</label>
+        <button
+          type="button"
+          onClick={() => void generateMetadata()}
+          disabled={generatingMetadata || !form.title.trim()}
+          className="flex items-center gap-2 h-9 px-3 border border-[#D4D4D4] text-[#525252] text-[12px] font-medium rounded-md hover:border-[#0A0A0A] disabled:opacity-40"
+        >
+          {generatingMetadata ? <Loader2 size={13} className="animate-spin" /> : <Wand2 size={13} />}
+          {generatingMetadata ? 'Generating description and tags…' : 'Generate description and tags with AI'}
+        </button>
+        <p className="mt-1 text-[10px] text-[#737373]">Uses the title and selected channel. Review the suggestions before publishing.</p>
+        {metadataError && <p role="alert" className="mt-1 text-[11px] text-red-700">{metadataError}</p>}
+        {metadataWarning && <p role="status" className="mt-1 text-[11px] text-amber-700">{metadataWarning}</p>}
+      </div>
+
+      <div>
+        <label htmlFor="kids-review-description" className="block text-[11px] font-medium text-[#525252] mb-1">Description</label>
         <textarea
+          id="kids-review-description"
           value={form.description}
           onChange={set('description')}
+          disabled={generatingMetadata}
           rows={4}
           className="w-full px-3 py-2 text-[12px] text-[#0A0A0A] bg-white border border-[#E5E5E5] rounded-md focus:outline-none focus:border-[#0A0A0A] transition-colors resize-none"
         />
@@ -1192,11 +1296,13 @@ function PublishForm({
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="block text-[11px] font-medium text-[#525252] mb-1">Tags (comma-separated)</label>
+          <label htmlFor="kids-review-tags" className="block text-[11px] font-medium text-[#525252] mb-1">Tags (comma-separated)</label>
           <input
+            id="kids-review-tags"
             type="text"
             value={form.tags}
             onChange={set('tags')}
+            disabled={generatingMetadata}
             className="w-full h-9 px-3 text-[12px] text-[#0A0A0A] bg-white border border-[#E5E5E5] rounded-md focus:outline-none focus:border-[#0A0A0A] transition-colors"
           />
         </div>
@@ -1206,6 +1312,7 @@ function PublishForm({
             id="kids-review-channel"
             value={form.channel}
             onChange={set('channel')}
+            disabled={generatingMetadata}
             className="w-full h-9 px-3 text-[13px] text-[#0A0A0A] bg-white border border-[#E5E5E5] rounded-md focus:outline-none focus:border-[#0A0A0A] transition-colors"
           >
             <option value="">Default channel</option>
@@ -1241,6 +1348,7 @@ function PublishForm({
           <button
             type="button"
             onClick={onPublishLater}
+            disabled={generatingMetadata}
             className="h-9 px-3 text-[12px] font-medium text-[#525252] hover:text-[#0A0A0A] transition-colors"
           >
             Publish later
@@ -1248,7 +1356,7 @@ function PublishForm({
         </div>
         <button
           onClick={() => onPublish(form)}
-          disabled={publishing || !form.title.trim()}
+          disabled={publishing || generatingMetadata || genData.status === 'published' || !form.title.trim()}
           className="flex items-center gap-2 h-9 px-6 bg-[#0A0A0A] text-white text-[13px] font-medium rounded-md hover:bg-[#262626] disabled:opacity-40 transition-colors"
         >
           {publishing
@@ -1272,11 +1380,11 @@ function AudioRemixPanel({
     id: string
     audio_mode: 'voice' | 'dialogue' | 'music' | 'native'
     created_at?: string
-    audio?: { provider?: string }
+    audio?: { provider?: string; model?: string }
   }>
   onRemixed: (generation: GenData) => void
 }) {
-  const [mode, setMode] = useState<'voice' | 'dialogue' | 'music' | 'native'>('voice')
+  const [mode, setMode] = useState<'voice' | 'dialogue' | 'music' | 'native'>('native')
   const [voiceId, setVoiceId] = useState('')
   const [musicPrompt, setMusicPrompt] = useState('Warm, playful instrumental story music with a gentle uplifting ending')
   const [musicSyncMode, setMusicSyncMode] = useState<'trim' | 'loop'>('trim')
@@ -1350,6 +1458,8 @@ function AudioRemixPanel({
           <p className="text-[12px] font-semibold text-[#0A0A0A]">Change video audio</p>
           <p className="text-[10px] text-[#737373] mt-0.5">
             Reuses the finished animation. No Kling render or visual credits are spent again.
+            {' '}Native sound plays the original generated clips once, at their original length.
+            Other audio options replace the soundtrack without lip-syncing the mouth movements.
           </p>
         </div>
         {quote && (
@@ -1413,6 +1523,7 @@ function AudioRemixPanel({
                       ? 'Music soundtrack'
                       : 'Voice narration'}
                 {version.audio?.provider ? ` · ${version.audio.provider}` : ''}
+                {version.audio?.model ? ` · ${version.audio.model}` : ''}
               </button>
             ))}
           </div>
@@ -1545,7 +1656,11 @@ interface PublishValues {
 
 // ── Success Card ──────────────────────────────────────────────────────────────
 
-function SuccessCard({ genData, onNew }: { genData: GenData; onNew: () => void }) {
+function SuccessCard({ genData, onNew, onReviewAudio }: {
+  genData: GenData
+  onNew: () => void
+  onReviewAudio: () => void
+}) {
   return (
     <div className="flex flex-col items-center py-10 gap-4">
       <div className="w-10 h-10 rounded-full bg-green-100 flex items-center justify-center">
@@ -1565,6 +1680,12 @@ function SuccessCard({ genData, onNew }: { genData: GenData; onNew: () => void }
           <ExternalLink size={12} strokeWidth={1.5} /> View on YouTube
         </a>
       )}
+      <button
+        onClick={onReviewAudio}
+        className="h-8 px-4 border border-[#E5E5E5] text-[12px] text-[#525252] rounded-md hover:border-[#D4D4D4] transition-colors"
+      >
+        Review audio versions
+      </button>
       <button
         onClick={onNew}
         className="flex items-center gap-1.5 h-8 px-4 bg-[#0A0A0A] text-white text-[12px] rounded-md hover:bg-[#262626] transition-colors"
@@ -1667,6 +1788,13 @@ function CharEditPanel({
   analyzingImage: boolean
 }) {
   const isNew = !profile?.id
+  const voiceOwner = useAuthStore(state => state.user?.id)
+  const { data: klingVoices = [], isFetching: loadingKlingVoices, error: klingVoiceError, refetch: refetchKlingVoices } = useQuery({
+    queryKey: ['kling-character-voices', voiceOwner],
+    queryFn: characterApi.klingVoices,
+    enabled: false,
+    retry: false,
+  })
   const [form, setForm] = useState({
     profile_name: profile?.profile_name ?? '',
     character_lock: profile?.character_lock ?? '',
@@ -1674,6 +1802,7 @@ function CharEditPanel({
     world_lock: profile?.world_lock ?? '',
     continuity_notes: profile?.continuity_notes ?? '',
     voice_id: profile?.voice_assignments?.[profile.profile_name ?? ''] ?? '',
+    kling_voice_id: profile?.kling_voice_id ?? '',
     reference_image_data_url: '',
     generated_image_data_url: profile?.image_data_url ?? '',
   })
@@ -1687,12 +1816,13 @@ function CharEditPanel({
       world_lock: profile?.world_lock ?? '',
       continuity_notes: profile?.continuity_notes ?? '',
       voice_id: profile?.voice_assignments?.[profile.profile_name ?? ''] ?? '',
+      kling_voice_id: profile?.kling_voice_id ?? '',
       reference_image_data_url: '',
       generated_image_data_url: profile?.image_data_url ?? '',
     })
   }, [profile?.id])
 
-  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setForm(prev => ({ ...prev, [k]: e.target.value }))
 
   const handleReferenceUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -1838,7 +1968,7 @@ function CharEditPanel({
 
         <div>
           <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-wide mb-1">
-            Character voice ID
+            Character voice ID (replacement TTS only)
           </label>
           <input
             value={form.voice_id}
@@ -1846,6 +1976,55 @@ function CharEditPanel({
             placeholder="Optional — uses channel/episode voice when empty"
             className="w-full h-8 px-2.5 text-[12px] border border-[#E5E5E5] rounded"
           />
+        </div>
+
+        <div>
+          <label htmlFor="character-kling-voice" className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-wide mb-1">
+            Kling native character voice
+          </label>
+          <select
+            id="character-kling-voice"
+            value={form.kling_voice_id}
+            onChange={set('kling_voice_id')}
+            className="w-full h-8 px-2.5 text-[12px] border border-[#E5E5E5] rounded"
+          >
+            <option value="">Automatic Kling voice (not locked)</option>
+            {form.kling_voice_id && !klingVoices.some(voice => voice.voice_id === form.kling_voice_id) && (
+              <option value={form.kling_voice_id}>Saved voice: {form.kling_voice_id}</option>
+            )}
+            {klingVoices.map(voice => (
+              <option key={voice.voice_id} value={voice.voice_id}>
+                {voice.name} ({voice.source === 'preset' ? 'preset' : 'existing custom'})
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            disabled={loadingKlingVoices}
+            onClick={() => void refetchKlingVoices()}
+            className="mt-1 text-[11px] underline disabled:opacity-40"
+          >
+            {loadingKlingVoices ? 'Loading voices...' : 'Load / refresh Kling voices'}
+          </button>
+          {klingVoiceError && (
+            <p role="alert" className="mt-1 text-[11px] text-red-600">
+              {apiErrorMessage(klingVoiceError, 'Could not load Kling voices')}
+            </p>
+          )}
+          {klingVoices.find(voice => voice.voice_id === form.kling_voice_id)?.preview_url && (
+            <audio
+              controls
+              preload="none"
+              src={klingVoices.find(voice => voice.voice_id === form.kling_voice_id)?.preview_url}
+              className="mt-2 w-full h-8"
+            />
+          )}
+          <p className="mt-1 text-[10px] text-[#737373]">
+            Uses presets or existing Kling voices in new Kids and animated Shorts storyboards.
+            No voice is cloned or generated here. Regular Kling 4.0/Flash video charges still apply.
+            Up to three distinct voices per clip. Audition voices before using them for children.
+            Replacement music or TTS replaces this voice; singing consistency is not guaranteed.
+          </p>
         </div>
 
         {/* Generate a reference only when the customer did not upload one. */}
@@ -2026,7 +2205,7 @@ export default function KidsPage() {
   // from what the customer actually pays -- the old flat `anime_episode` recipe
   // was 6-13x below the real charge.
   const [preferredCoverage, setCoverage] = useState(DEFAULT_COVERAGE)
-  const coverage = genData?.audio_mode === 'native' ? 1 : preferredCoverage
+  const coverage = preferredCoverage
   const [resolution, setResolution] = useState<AnimationResolution>('720p')
   const [quote, setQuote] = useState<EpisodeQuote | null>(null)
   const episodeCost = quote?.credits ?? null
@@ -2063,7 +2242,7 @@ export default function KidsPage() {
   useEffect(() => {
     if (!genData || phase !== 'review') return
     const sceneCount = genData.kling_prompt?.segments?.length ?? 0
-    if (sceneCount > 0 && sceneCount <= 6) setCoverage(1)
+    if (sceneCount > 0 && sceneCount <= 6 && genData.audio_mode !== 'native') setCoverage(1)
   }, [genData, phase])
 
   const { data: charData, refetch: refetchChars } = useQuery({
@@ -2233,18 +2412,23 @@ export default function KidsPage() {
             ? { [data.profile_name]: data.voice_id }
             : {},
           imageDataUrl: data.image_data_url,
+          klingVoiceId: data.kling_voice_id,
         })
       } else {
+        const previous = editChar as CharProfile
+        const ttsUnchanged = data.profile_name === previous.profile_name
+          && data.voice_id === (previous.voice_assignments?.[previous.profile_name] ?? '')
         await characterApi.update((editChar as CharProfile).id, {
           profileName: data.profile_name,
           characterLock: data.character_lock,
           styleLock: data.style_lock,
           worldLock: data.world_lock,
           continuityNotes: data.continuity_notes,
-          voiceAssignments: data.voice_id
+          voiceAssignments: ttsUnchanged ? undefined : data.voice_id
             ? { [data.profile_name]: data.voice_id }
             : {},
           imageDataUrl: data.image_data_url,
+          klingVoiceId: data.kling_voice_id,
         })
       }
       refetchChars()
@@ -2520,7 +2704,7 @@ export default function KidsPage() {
               )}
 
               {phase === 'done' && genData && (
-                <SuccessCard genData={genData} onNew={handleReset} />
+                <SuccessCard genData={genData} onNew={handleReset} onReviewAudio={() => setPhase('publish_form')} />
               )}
             </div>
           </div>
