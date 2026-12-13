@@ -7,7 +7,10 @@ import { useAuthStore } from '@store/auth'
 export default function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
-  const from = (location.state as any)?.from?.pathname || '/app'
+  const returnLocation = (location.state as {from?: {pathname: string; search?: string; hash?: string}} | null)?.from
+  const from = returnLocation
+    ? returnLocation.pathname + (returnLocation.search ?? '') + (returnLocation.hash ?? '')
+    : '/app'
   const login = useAuthStore((s) => s.login)
   const isLoading = useAuthStore((s) => s.isLoading)
 

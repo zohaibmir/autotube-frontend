@@ -46,7 +46,7 @@ test('Kids character editor saves Kling voices separately and surfaces catalogue
     channels: [{ slug: 'mine', name: 'My channel', is_default: true }],
   } }))
   await page.route('**/api/character-profiles?**', route => route.fulfill({ json: { profiles: [profile] } }))
-  await page.route('**/api/promo/animated/generations', route => route.fulfill({ json: { generations: [] } }))
+  await page.route('**/api/promo/animated/generations?**', route => route.fulfill({ json: { generations: [] } }))
   let failCatalogue = false
   await page.route('**/api/character-profiles/kling-voices', route => route.fulfill({
     status: failCatalogue ? 502 : 200,
@@ -87,7 +87,7 @@ test('Kids setup shows channel cast and review separates Kling units from Vidora
   await page.route('**/api/promo/animated/readiness?**', route => route.fulfill({ json: {
     ready: true, provider: 'kling', model: 'kling-4.0-flash', resolution: '720p', funding: 'byok',
   } }))
-  await page.route('**/api/promo/animated/generations', route => route.fulfill({ json: { generations: [] } }))
+  await page.route('**/api/promo/animated/generations?**', route => route.fulfill({ json: { generations: [] } }))
   await page.route('**/api/promo/animated/generate', route => {
     expect(route.request().postDataJSON().audio_mode).toBe('music')
     return route.fulfill({ json: { ok: true, gen_id: 'quote-test' } })
@@ -114,9 +114,10 @@ test('Kids setup shows channel cast and review separates Kling units from Vidora
   await page.getByLabel('Channel', { exact: true }).selectOption('cast')
   await expect(page.getByText('Active cast: Ayra, Arham.')).toBeVisible()
   await page.getByLabel('Channel', { exact: true }).selectOption('no-cast')
+  await page.getByText('Render settings', {exact: true}).click()
   await page.getByRole('button', { name: /^Song \/ Music/ }).click()
-  await page.getByPlaceholder('e.g. Wheels on the Bus, Old MacDonald, Twinkle Twinkle').fill('Spider')
-  await page.getByRole('button', { name: 'Generate Prompts', exact: true }).click()
+  await page.getByLabel('Video title').fill('Spider')
+  await page.getByRole('button', { name: 'Create storyboard', exact: true }).click()
   await expect(page.getByText('No saved character profiles were applied.', { exact: false })).toBeVisible()
   await expect(page.getByText('Estimated Kling usage: 12 resource units', { exact: false })).toBeVisible()
   await expect(page.getByText('0 Vidora credits', { exact: false })).toBeVisible()
@@ -131,7 +132,7 @@ test('Kids native sound allows two clips and explains the shorter unrepeated out
   await page.route('**/api/promo/animated/readiness?**', route => route.fulfill({ json: {
     ready: true, provider: 'kling', model: 'kling-4.0-flash', resolution: '720p', funding: 'byok',
   } }))
-  await page.route('**/api/promo/animated/generations', route => route.fulfill({ json: { generations: [] } }))
+  await page.route('**/api/promo/animated/generations?**', route => route.fulfill({ json: { generations: [] } }))
   await page.route('**/api/promo/animated/generate', route => {
     expect(route.request().postDataJSON().audio_mode).toBe('native')
     return route.fulfill({ json: { ok: true, gen_id: 'native-test' } })
@@ -156,22 +157,29 @@ test('Kids native sound allows two clips and explains the shorter unrepeated out
       affordable: true,
     } })
   })
+  let approvalAttempts = 0
   await page.route('**/api/promo/animated/approve', route => {
     expect(route.request().postDataJSON()).toEqual({
       gen_id: 'native-test', coverage_ratio: 0.3, resolution: '720p',
     })
+    approvalAttempts += 1
+    if (approvalAttempts === 1) return route.fulfill({status: 409, json: {detail: 'This storyboard changed. Review the latest draft.'}})
     return route.fulfill({ json: { ok: true, status: 'generating_media' } })
   })
   await gotoAuthed(page, '/app/kids')
-  await page.getByPlaceholder('e.g. Wheels on the Bus, Old MacDonald, Twinkle Twinkle').fill('Row Your Boat')
+  await page.getByLabel('Video title').fill('Row Your Boat')
+  await page.getByText('Render settings', {exact: true}).click()
   await expect(page.getByRole('button', { name: /^Kling sound/ })).toHaveAttribute('aria-pressed', 'true')
-  await page.getByRole('button', { name: 'Generate Prompts', exact: true }).click()
+  await page.getByRole('button', { name: 'Create storyboard', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Recommended Balanced', exact: true })).toBeEnabled()
   await expect(page.getByText('Native output: 10 seconds from 2 generated clips', { exact: false })).toBeVisible()
   await expect(page.getByText('2 of 6 scenes · 0:10', { exact: false })).toBeVisible()
   await page.getByRole('button', { name: 'Recommended Balanced', exact: true }).click()
+  const render = page.getByRole('button', { name: 'Approve & Render Private Preview', exact: true })
+  await render.click()
+  await expect(page.getByRole('alert')).toContainText('This storyboard changed.')
   const approval = page.waitForRequest('**/api/promo/animated/approve')
-  await page.getByRole('button', { name: 'Approve & Render Private Preview', exact: true }).click()
+  await render.click()
   await approval
 })
 
@@ -180,7 +188,7 @@ test('Kids preview generates editable metadata without losing existing text on f
   await page.route('**/api/channels**', (route) =>
     route.fulfill({ json: { ok: true, channels: [{ slug: 'kids', name: 'Kids Channel', is_default: true }] } }),
   )
-  await page.route('**/api/promo/animated/generations', (route) =>
+  await page.route('**/api/promo/animated/generations?**', (route) =>
     route.fulfill({ json: { ok: true, generations: [{ gen_id: 'test-gen', title: 'Garden story', status: 'media_ready' }] } }),
   )
   await page.route('**/api/promo/animated/generation/test-gen', (route) =>
@@ -206,6 +214,7 @@ test('Kids preview generates editable metadata without losing existing text on f
 
   await gotoAuthed(page, '/app/kids')
   await page.getByRole('button', { name: /Garden story.*Open preview/ }).click()
+  await page.getByRole('navigation', {name: 'Studio workspaces'}).getByRole('button', {name: /^Publish/}).click()
   const generate = page.getByRole('button', { name: 'Generate description and tags with AI' })
   const description = page.getByLabel('Description', { exact: true })
   const tags = page.getByLabel('Tags (comma-separated)')
@@ -235,20 +244,20 @@ test('a published Kids video can reopen its saved native audio without reuploadi
   const generation = {
     status: 'published', step: 'done', title: 'Garden story', channel: 'kids',
     youtube_url: 'https://www.youtube.com/watch?v=example',
-    result: { audio_versions: [
-      { id: 'music', audio_mode: 'music', audio: { provider: 'ElevenLabs', model: 'music_v2_5' } },
-      { id: 'native', audio_mode: 'native', audio: { provider: 'Kling' } },
+    result: { video: {path: 'music.mp4'}, audio_versions: [
+      { id: 'music', video_path: 'music.mp4', audio_mode: 'music', audio: { provider: 'ElevenLabs', model: 'music_v2_5' } },
+      { id: 'native', video_path: 'native.mp4', audio_mode: 'native', audio: { provider: 'Kling' } },
     ] },
   }
   let publications = 0
   await page.route('**/api/channels**', route =>
     route.fulfill({ json: { ok: true, channels: [{ slug: 'kids', name: 'Kids Channel', is_default: true }] } }),
   )
-  await page.route('**/api/promo/animated/generations', route =>
+  await page.route('**/api/promo/animated/generations?**', route =>
     route.fulfill({ json: { ok: true, generations: [{ gen_id: 'test-gen', title: generation.title, status: 'published' }] } }),
   )
   await page.route('**/api/promo/animated/generation/test-gen', route => route.fulfill({ json: generation }))
-  await page.route('**/api/promo/animated/generation/test-gen/preview', route =>
+  await page.route('**/api/promo/animated/generation/test-gen/preview*', route =>
     route.fulfill({ contentType: 'video/mp4', body: '' }),
   )
   await page.route('**/api/promo/animated/audio/quote', route =>
@@ -256,7 +265,11 @@ test('a published Kids video can reopen its saved native audio without reuploadi
   )
   await page.route('**/api/promo/animated/audio/select', route => {
     expect(route.request().postDataJSON()).toEqual({ gen_id: 'test-gen', version_id: 'native' })
-    return route.fulfill({ json: { ok: true, generation: { ...generation, status: 'media_ready' } } })
+    return route.fulfill({ json: { ok: true, generation: { ...generation, status: 'media_ready', result: {...generation.result, video: {path: 'native.mp4'}} } } })
+  })
+  await page.route('**/generation/test-gen/review', route => {
+    expect(route.request().postDataJSON()).toEqual({source_version: 'native.mp4', approved: true, caption_revision: 0})
+    return route.fulfill({json: {ok: true}})
   })
   await page.route('**/api/promo/animated/publish', route => {
     publications++
@@ -265,10 +278,20 @@ test('a published Kids video can reopen its saved native audio without reuploadi
 
   await gotoAuthed(page, '/app/kids')
   await page.getByRole('button', { name: /Garden story.*Open preview/ }).click()
-  await page.getByRole('button', { name: 'Review audio versions' }).click()
+  const workspaces = page.getByRole('navigation', {name: 'Studio workspaces'})
+  await workspaces.getByRole('button', {name: /^Publish/}).click()
   await expect(page.getByRole('button', { name: 'Publish to YouTube' })).toBeDisabled()
-  await expect(page.getByRole('button', { name: 'Music soundtrack · ElevenLabs · music_v2_5' })).toBeVisible()
-  await page.getByRole('button', { name: 'Kling native sound · Kling' }).click()
+  await workspaces.getByRole('button', {name: /^Sound/}).click()
+  const takes = page.getByLabel('Take to audition')
+  await expect(takes.locator('option[value="music"]')).toContainText('Current cut')
+  await takes.selectOption('native')
+  await page.getByRole('button', {name: 'Use this take'}).click()
+  await expect(page.getByLabel('Take to audition')).toBeHidden()
+  await workspaces.getByRole('button', {name: /^Publish/}).click()
+  await expect(page.getByRole('button', { name: 'Publish to YouTube' })).toBeDisabled()
+  const reviewed = page.getByLabel('I reviewed this cut’s picture and sound')
+  await reviewed.click()
+  await expect(reviewed).toBeChecked()
   await expect(page.getByRole('button', { name: 'Publish to YouTube' })).toBeEnabled()
   expect(publications).toBe(0)
 })

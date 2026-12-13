@@ -884,6 +884,15 @@ export const shortsApi = {
     return r.data
   },
 
+  loadCover: async (jobId: string, index: number): Promise<string | null> => {
+    const response = await apiClient.get(`/api/shorts/jobs/${encodeURIComponent(jobId)}/preview/${index}/cover`)
+    return response.data.image
+  },
+
+  saveCover: async (jobId: string, index: number, image: string) => {
+    await apiClient.put(`/api/shorts/jobs/${encodeURIComponent(jobId)}/preview/${index}/cover`, { image })
+  },
+
   preview: async (jobId: string, clipIndex: number): Promise<Blob> => {
     const r = await apiClient.get(
       `/api/shorts/jobs/${encodeURIComponent(jobId)}/preview/${clipIndex}`,
@@ -1134,6 +1143,21 @@ export const socialApi = {
 
 // ── Analytics API ─────────────────────────────────────────────────────────────
 export const analyticsApi = {
+  animationSource: async (video: string) => {
+    const response = await apiClient.get('/api/analytics/animation-source/' + encodeURIComponent(video))
+    return response.data as {source: {
+      kind: 'episode' | 'portrait' | 'short'; generation_id: string; asset_id: string | null
+    } | null}
+  },
+  similarClips: async (channel: string, video: string) => {
+    const response = await apiClient.get('/api/analytics/clip/' + encodeURIComponent(video) + '/similar',
+      {params: {channel_slug: channel}})
+    return response.data as {videos: {video_id: string; title: string; duration_seconds: number}[]}
+  },
+  clip: async (channel: string, video: string) => {
+    const response = await apiClient.get('/api/analytics/clip/' + encodeURIComponent(video), {params: {channel_slug: channel}})
+    return response.data as {metrics: {views: number; minutes: number; average_seconds: number} | null}
+  },
   weeklyPlan: async (channelSlug?: string, lookbackDays = 30) => {
     const response = await apiClient.get('/api/analytics/weekly-plan', {
       params: { channel_slug: channelSlug, lookback_days: lookbackDays },
@@ -2263,7 +2287,104 @@ export const publicApi = {
 
 
 // ── Kids / Animated Promo API ─────────────────────────────────────────────────
+export type CropPosition = 'left' | 'center' | 'right'
+export interface PortraitSettings {
+  start_seconds: number
+  end_seconds: number
+  framing: CropPosition | 'fit'
+  changes: { time: number; framing: CropPosition }[]
+  captions: 'off' | 'top' | 'bottom'
+  caption_revision: number
+}
+export interface PortraitPublishForm {
+  title: string
+  channel: string
+  visibility: 'private' | 'unlisted' | 'public'
+  made_for_kids: boolean
+  caption_language: string
+  include_captions: boolean
+  cover_revision: string
+}
+
+export interface PortraitPublication extends Partial<PortraitPublishForm> {
+  status: 'ready' | 'preparing' | 'uploading' | 'delivering' | 'published' | 'failed' | 'unconfirmed'
+  video_id?: string
+  cover?: {status: string; message?: string}
+  captions?: {status: string; message?: string}
+}
+
+function portraitExportPath(genId: string, id: string) {
+  return `/api/promo/animated/generation/${encodeURIComponent(genId)}/portrait-exports/${encodeURIComponent(id)}`
+}
+
+export interface SavedPortrait extends PortraitSettings {
+  youtube_video_id?: string
+  id: string
+  created_at: string
+}
+
+export interface SeriesCardContent {
+  setting: string
+  setting_artwork?: string
+  cast: {
+    name: string; outfit: string; height: string; personality: string
+    pronunciation?: string; pronunciation_audio?: string
+  }[]
+}
+
+export interface SeriesCard extends SeriesCardContent {
+  revision: number
+  generation_id: string
+  source_version: string
+}
+
+export interface SceneCorrection {
+  id: string
+  source: string
+  time: number
+  direction: string
+  index: number
+  credits: number
+  linked_next: boolean
+  occurrence?: number
+  occurrence_count?: number
+  lock_recording?: boolean
+  candidate?: string
+}
+
+function correctionPath(genId: string, noteId?: string) {
+  const base = `/api/promo/animated/generation/${encodeURIComponent(genId)}/corrections`
+  return noteId ? `${base}/${encodeURIComponent(noteId)}` : base
+}
+
+type SequelBrief = {key: string; title: string; idea: string; setting: string}
+type SequelBriefSnapshot = {version: string; brief: SequelBrief | null; used_key?: string | null}
+
+export interface CaptionTimingVersion {
+  revision: number
+  cues: {start: number; end: number; text: string}[]
+  lyric_mismatches?: number[]
+}
+
+export type SavedChorus = {first_line: number; last_line: number; caption_revision: number; start: number; end: number}
+
 export const kidsApi = {
+  async saveSceneNote(genId: string, source: string, time: number, direction: string, id: string, lockRecording = false) {
+    return (await apiClient.post<SceneCorrection>(correctionPath(genId), {
+      source_version: source, time, direction, note_id: id, lock_recording: lockRecording,
+    })).data
+  },
+  async renderSceneTake(genId: string, noteId: string) {
+    return (await apiClient.post<SceneCorrection>(correctionPath(genId, noteId) + '/render')).data
+  },
+  async sceneTakeClip(genId: string, noteId: string, replacement: boolean) {
+    return (await apiClient.get<Blob>(correctionPath(genId, noteId) + '/clip', {
+      params: { replacement }, responseType: 'blob',
+    })).data
+  },
+  async applySceneTake(genId: string, noteId: string) {
+    return (await apiClient.post<{ gen_id: string }>(correctionPath(genId, noteId) + '/apply')).data
+  },
   readiness: async (resolution: '720p' | '1080p' = '720p', probe = false): Promise<AnimationProviderReadiness> => {
     const response = await apiClient.get('/api/promo/animated/readiness', {
       params: { resolution, probe },
@@ -2285,6 +2406,17 @@ export const kidsApi = {
 
   // POST /api/promo/animated/generate → { ok, gen_id, status }
   generate: async (params: {
+    purpose?: string
+    draftKey?: string
+    predecessorId?: string
+    predecessorVersion?: string
+    seriesCardRevision?: number
+    episodeSetting?: string
+    summaryRevision?: number
+    previousEnding?: string
+    lockedLyrics?: string
+    aspectRatio?: '16:9' | '9:16'
+    tempoBpm?: number
     title: string
     style?: string
     outline?: string
@@ -2294,6 +2426,8 @@ export const kidsApi = {
     targetDurationSeconds?: number
   }) => {
     const response = await apiClient.post('/api/promo/animated/generate', {
+      draft_key: params.draftKey, predecessor_id: params.predecessorId, predecessor_version: params.predecessorVersion, previous_ending: params.previousEnding, summary_revision: params.summaryRevision, series_card_revision: params.seriesCardRevision, episode_setting: params.episodeSetting,
+      purpose: params.purpose, locked_lyrics: params.lockedLyrics, aspect_ratio: params.aspectRatio, tempo_bpm: params.tempoBpm,
       title: params.title,
       style: params.style ?? 'bright kids-friendly animation',
       outline: params.outline ?? '',
@@ -2306,21 +2440,45 @@ export const kidsApi = {
   },
 
   // GET /api/promo/animated/generation/{gen_id} → GenData
-  poll: async (genId: string) => {
+  poll: async (genId: string, signal?: AbortSignal) => {
     const response = await apiClient.get(
-      `/api/promo/animated/generation/${encodeURIComponent(genId)}`,
+      `/api/promo/animated/generation/${encodeURIComponent(genId)}`, {signal},
     )
     return response.data
   },
 
+  storySeries: async (offset: number) => {
+    const response = await apiClient.get('/api/promo/animated/series', {params: {offset}})
+    return response.data as {
+      series: Array<{gen_id: string; title?: string}>
+      previous_offset: number | null
+      next_offset: number | null
+    }
+  },
+
+  storyEpisodes: async (seriesId: string) => {
+    const response = await apiClient.get('/api/promo/animated/series', {params: {series_id: seriesId}})
+    return response.data as {
+      episodes: Array<{gen_id: string; title?: string; status: string; episode_number: number;
+        correction_of?: string; approved: boolean; approved_version?: string; recap?: string}>
+      latest_approved_id: string | null
+    }
+  },
+
   generations: async () => {
-    const response = await apiClient.get('/api/promo/animated/generations')
+    const response = await apiClient.get('/api/promo/animated/generations', { params: { include_drafts: true, limit: 20 } })
     return response.data as {
       ok: boolean
       generations: Array<{
         gen_id: string
         title?: string
         status: string
+        series_id?: string
+        correction_of?: string
+        episode_number?: number
+        predecessor_id?: string
+        purpose?: string
+        approved?: boolean
         audio_mode?: string
         updated_at?: string
       }>
@@ -2343,6 +2501,7 @@ export const kidsApi = {
   // POST /api/promo/animated/publish → { ok, status }
   publish: async (params: {
     genId: string
+    reviewedVersion?: string
     title: string
     description?: string
     tags?: string
@@ -2350,7 +2509,7 @@ export const kidsApi = {
     visibility?: 'private' | 'unlisted' | 'public'
   }) => {
     const response = await apiClient.post('/api/promo/animated/publish', {
-      gen_id: params.genId,
+      gen_id: params.genId, reviewed_version: params.reviewedVersion,
       title: params.title,
       description: params.description ?? '',
       tags: params.tags ?? '',
@@ -2360,10 +2519,148 @@ export const kidsApi = {
     return response.data
   },
 
-  preview: async (genId: string): Promise<Blob> => {
+  captionTiming: async (id: string, version: string, revision: number, timings: {start: number; end: number}[], lyricMismatches?: number[]) => {
+    const response = await apiClient.put<CaptionTimingVersion>(`/api/promo/animated/generation/${encodeURIComponent(id)}/caption-timing`,
+      {source_version: version, revision, timings, lyric_mismatches: lyricMismatches})
+    return response.data
+  },
+
+  async addSongCast(id: string, channel: string, profileId: number, sceneNumber: number) {
+    return (await apiClient.post(`/api/promo/animated/generation/${encodeURIComponent(id)}/song-cast`, {
+      channel, profile_id: profileId, scene_number: sceneNumber,
+    })).data
+  },
+
+  async keepChorus(id: string, version: string, revision: number, firstLine: number, lastLine: number) {
+    return (await apiClient.put<SavedChorus>(`/api/promo/animated/generation/${encodeURIComponent(id)}/chorus`, {
+      source_version: version, caption_revision: revision, first_line: firstLine, last_line: lastLine,
+    })).data
+  },
+
+  async repeatChorus(id: string, version: string, chorus: SavedChorus) {
+    return (await apiClient.post<{gen_id: string}>(`/api/promo/animated/generation/${encodeURIComponent(id)}/chorus/repeat`, {
+      source_version: version, caption_revision: chorus.caption_revision, first_line: chorus.first_line, last_line: chorus.last_line,
+    }, {timeout: 200000})).data
+  },
+
+  async confirmSeriesCard(id: string, version: string, revision: number, card: SeriesCardContent) {
+    return (await apiClient.put<SeriesCard>(
+      `/api/promo/animated/generation/${encodeURIComponent(id)}/series-card`,
+      { source_version: version, revision, ...card },
+    )).data
+  },
+
+  async captionTranscript(id: string, sourceVersion: string) {
+    return (await apiClient.post(`/api/promo/animated/generation/${encodeURIComponent(id)}/caption-transcript`, null,
+      {params: {source_version: sourceVersion}, timeout: 240_000})).data as {words: unknown[]}
+  },
+
+  async sequelBrief(id: string, version: string) {
+    return (await apiClient.get<SequelBriefSnapshot>(
+      `/api/promo/animated/generation/${encodeURIComponent(id)}/sequel-brief`,
+      {params: {source_version: version}},
+    )).data
+  },
+
+  async saveSequelBrief(id: string, sourceVersion: string, version: string, brief: SequelBrief) {
+    return (await apiClient.put<SequelBriefSnapshot>(
+      `/api/promo/animated/generation/${encodeURIComponent(id)}/sequel-brief`,
+      {source_version: sourceVersion, version, draft_key: brief.key, title: brief.title, idea: brief.idea, setting: brief.setting},
+    )).data
+  },
+
+  async approveStorySummary(id: string, version: string, revision: number, text: string) {
+    return (await apiClient.put<{ text: string; revision: number }>(
+      `/api/promo/animated/generation/${encodeURIComponent(id)}/story-summary`,
+      { source_version: version, revision, text },
+    )).data
+  },
+
+  reviewCut: async (genId: string, version: string, approved: boolean, captionRevision: number) => {
+    await apiClient.put(`/api/promo/animated/generation/${encodeURIComponent(genId)}/review`,
+      { source_version: version, approved, caption_revision: captionRevision })
+  },
+
+  retryCover: async (id: string) => {
+    const response = await apiClient.post(`/api/promo/animated/generation/${encodeURIComponent(id)}/cover/retry`)
+    return response.data as { ok: boolean; message: string }
+  },
+
+  loadCover: async (genId: string, sourceVersion: string): Promise<string | null> => {
+    const response = await apiClient.get(`/api/promo/animated/generation/${encodeURIComponent(genId)}/cover`,
+      { params: { source_version: sourceVersion } })
+    return response.data.image
+  },
+
+  saveCover: async (genId: string, sourceVersion: string, image: string) => {
+    await apiClient.put(`/api/promo/animated/generation/${encodeURIComponent(genId)}/cover`,
+      { image }, { params: { source_version: sourceVersion } })
+  },
+
+  async portraitReview(genId: string, version: string, id: string) {
+    return (await apiClient.get<{publication: PortraitPublication; cover: string | null; cover_revision: string}>(
+      portraitExportPath(genId, id) + '/publication', {params: {source_version: version}})).data
+  },
+  async portraitCover(genId: string, version: string, id: string, image: string) {
+    return (await apiClient.put<{cover_revision: string}>(portraitExportPath(genId, id) + '/cover', {image},
+      {params: {source_version: version}})).data
+  },
+  async publishPortrait(genId: string, version: string, id: string, form: PortraitPublishForm) {
+    return (await apiClient.post<PortraitPublication>(portraitExportPath(genId, id) + '/publish', form,
+      {params: {source_version: version}})).data
+  },
+  async retryPortraitAttachments(genId: string, version: string, id: string) {
+    return (await apiClient.post<PortraitPublication>(portraitExportPath(genId, id) + '/retry-attachments', null,
+      {params: {source_version: version}})).data
+  },
+  async reconnectPortrait(genId: string, version: string, id: string, videoId: string) {
+    return (await apiClient.post<PortraitPublication>(portraitExportPath(genId, id) + '/reconnect', null,
+      {params: {source_version: version, video_id: videoId}})).data
+  },
+
+  async listPortraits(genId: string, version: string) {
+    return (await apiClient.get<SavedPortrait[]>(`/api/promo/animated/generation/${encodeURIComponent(genId)}/portrait-exports`,
+      {params: {source_version: version}})).data
+  },
+  async savePortrait(genId: string, version: string, settings: PortraitSettings) {
+    return (await apiClient.post<SavedPortrait>(`/api/promo/animated/generation/${encodeURIComponent(genId)}/portrait-exports`,
+      {...settings, source_version: version}, {timeout: 300000})).data
+  },
+  async portraitAsset(genId: string, version: string, id: string, asset: 'video' | 'captions') {
+    return (await apiClient.get<Blob>(`/api/promo/animated/generation/${encodeURIComponent(genId)}/portrait-exports/${encodeURIComponent(id)}/${asset}`,
+      {params: {source_version: version}, responseType: 'blob'})).data
+  },
+
+  portrait: async (genId: string, start: number, end: number, framing: string, sourceVersion: string): Promise<Blob> => {
+    const response = await apiClient.post(`/api/promo/animated/generation/${encodeURIComponent(genId)}/portrait`, {
+      start_seconds: start, end_seconds: end, framing, source_version: sourceVersion,
+    }, { responseType: 'blob', timeout: 300000 })
+    return response.data
+  },
+
+  async repairPicture(genId: string, version: string, range: {start: number; end: number}, replacement: File) {
+    const form = new FormData()
+    form.set('source_version', version)
+    form.set('start', String(range.start))
+    form.set('end', String(range.end))
+    form.set('replacement', replacement)
+    return (await apiClient.post<{gen_id: string}>(
+      `/api/promo/animated/generation/${encodeURIComponent(genId)}/picture-repair`,
+      form, {timeout: 650000, headers: {'Content-Type': 'multipart/form-data'}},
+    )).data
+  },
+
+  async shotTimeline(genId: string, sourceVersion: string) {
+    return (await apiClient.get<{shots: {scene_index: number; start: number; end: number}[]}>(
+      `/api/promo/animated/generation/${encodeURIComponent(genId)}/shot-timeline`,
+      {params: {source_version: sourceVersion}},
+    )).data.shots
+  },
+
+  preview: async (genId: string, audioVersion?: string): Promise<Blob> => {
     const response = await apiClient.get(
       `/api/promo/animated/generation/${encodeURIComponent(genId)}/preview`,
-      { responseType: 'blob' },
+      { responseType: 'blob', params: { audio_version: audioVersion } },
     )
     return response.data
   },
@@ -2410,11 +2707,19 @@ export const kidsApi = {
   },
 
   // PATCH /api/promo/animated/scene → { ok, scene }   (free)
+  appendScene: async (id: string, count: number, narration: string, visual: string, speaker: string) => {
+    const response = await apiClient.post(`/api/promo/animated/generation/${encodeURIComponent(id)}/scenes`,
+      { expected_count: count, narration, visual, speaker })
+    return response.data
+  },
+
   editScene: async (params: {
     genId: string
     sceneIndex: number
     narration?: string
     visualKeyword?: string
+    performanceNote?: string
+    visibleCast?: string[]
     continueFromPrevious?: boolean
     speaker?: string
   }) => {
@@ -2423,6 +2728,8 @@ export const kidsApi = {
       scene_index: params.sceneIndex,
       narration: params.narration,
       visual_keyword: params.visualKeyword,
+      performance_note: params.performanceNote,
+      visible_cast: params.visibleCast,
       continue_from_previous: params.continueFromPrevious,
       speaker: params.speaker,
     })

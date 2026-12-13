@@ -1,3 +1,5 @@
+import {Link, Navigate, useSearchParams} from 'react-router-dom'
+import {useAuthStore} from '@store/auth'
 import React, { useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -1104,6 +1106,111 @@ function RetentionFeedbackPanel({ channelSlug }: { channelSlug?: string }) {
 }
 
 export default function AnalyticsPage() {
+  const [params] = useSearchParams()
+  const source = params.get('source')
+  if (source) return <AnimationSource video={source} />
+  return params.has('video')
+    ? <ClipPerformance key={params.toString()} channel={params.get('channel') || ''} video={params.get('video') || ''} />
+    : <ChannelAnalytics />
+}
+
+function AnimationSource({video}: {video: string}) {
+  const owner = useAuthStore(state => state.user?.id)
+  const lookup = useQuery({queryKey: ['animation-source', owner, video],
+    queryFn: () => analyticsApi.animationSource(video), retry: false})
+  const source = lookup.data?.source
+  if (source) {
+    const params = new URLSearchParams({[source.kind === 'short' ? 'job' : 'project']: source.generation_id})
+    if (source.kind === 'portrait' && source.asset_id) params.set('portrait', source.asset_id)
+    return <Navigate replace to={`/app/${source.kind === 'short' ? 'shorts' : 'kids'}?${params}`} />
+  }
+  return <section className="space-y-3 p-6">
+    <h1 className="text-xl font-semibold">Open source project</h1>
+    {lookup.isPending ? <p role="status">Finding the saved project…</p> :
+      lookup.isError ? <p role="alert">Could not look up the saved project. <button className="underline" onClick={() => void lookup.refetch()}>Retry</button></p> :
+      <p role="status">There is no linked Studio project for this upload in your account.</p>}
+    <Link className="underline" to="/app/kids">Kids Studio</Link>
+  </section>
+}
+
+function ClipPerformance({channel, video}: {channel: string; video: string}) {
+  const owner = useAuthStore(state => state.user?.id)
+  const [comparisonDraft, setComparisonDraft] = useState('')
+  const [comparison, setComparison] = useState('')
+  const [comparisonError, setComparisonError] = useState('')
+  const report = useClipPerformance(owner, channel, video)
+  const similar = useQuery({queryKey: ['similar-clips', owner, channel, video],
+    queryFn: () => analyticsApi.similarClips(channel, video), retry: false})
+  function compare(event: React.FormEvent) {
+    event.preventDefault()
+    const id = comparisonDraft.trim()
+    if (!/^[\w-]{11}$/.test(id) || id === video) {
+      setComparisonError('Enter the 11-character ID of another video from this channel.')
+      return
+    }
+    setComparisonError('')
+    setComparison(id)
+  }
+  return <section className="space-y-4 p-6">
+    <Link to="/app/analytics" className="text-sm underline">All analytics</Link>
+    <h1 className="text-2xl font-semibold">Clip performance</h1>
+    <p>{channel} · Last 28 days</p>
+    <ClipMetrics video={video} report={report} />
+    {!!similar.data?.videos?.length && <section aria-label="Similar uploads" className="space-y-2 rounded border p-3">
+      <h2 className="font-medium">Similar uploads</h2>
+      <p className="text-sm text-neutral-600">Same channel and format, with a similar runtime and upload date.</p>
+      <ul className="space-y-2">
+        {similar.data.videos.map(item => <li key={item.video_id}>
+          <button type="button" className="text-left text-sm underline" onClick={() => {
+            setComparisonDraft(item.video_id)
+            setComparisonError('')
+            setComparison(item.video_id)
+          }}>Compare {item.title || item.video_id} · {Math.round(item.duration_seconds)}s</button>
+        </li>)}
+      </ul>
+    </section>}
+    <form className="space-y-2 rounded border p-3" onSubmit={compare}>
+      <label className="block text-sm" htmlFor="clip-comparison">Compare with another video on this channel</label>
+      <div className="flex flex-wrap gap-2">
+        <input id="clip-comparison" className="w-full rounded border p-2 sm:w-auto" placeholder="YouTube video ID"
+          value={comparisonDraft} onChange={event => {
+            setComparisonDraft(event.target.value)
+            setComparisonError('')
+          }} />
+        <button className="rounded border px-3 py-2" disabled={!comparisonDraft.trim()}>Compare performance</button>
+      </div>
+      {comparisonError && <p role="alert" className="text-sm text-red-700">{comparisonError}</p>}
+    </form>
+    {comparison && <ClipComparison channel={channel} video={comparison} />}
+  </section>
+}
+
+function useClipPerformance(owner: string | undefined, channel: string, video: string) {
+  return useQuery({queryKey: ['clip-performance', owner, channel, video],
+    queryFn: () => analyticsApi.clip(channel, video), retry: false, staleTime: 300000})
+}
+
+function ClipComparison({channel, video}: {channel: string; video: string}) {
+  const owner = useAuthStore(state => state.user?.id)
+  return <ClipMetrics video={video} report={useClipPerformance(owner, channel, video)} />
+}
+
+function ClipMetrics({video, report}: {video: string; report: ReturnType<typeof useClipPerformance>}) {
+  const metrics = report.data?.metrics
+  return <section aria-label={'Performance for ' + video} className="space-y-3 rounded border p-3">
+    <a className="underline" href={'https://www.youtube.com/watch?v=' + encodeURIComponent(video)}>{video}</a>
+    {report.isError ? <p role="alert">Could not load this clip’s analytics. Check the channel connection and retry.</p>
+      : report.isPending ? <p role="status">Loading clip performance…</p>
+      : metrics ? <div className="grid gap-3 sm:grid-cols-3">
+        <StatCard label="Views" value={fmt(metrics.views)} icon={<Eye />} />
+        <StatCard label="Minutes watched" value={fmt(metrics.minutes)} icon={<Clock />} />
+        <StatCard label="Average view duration" value={fmt(metrics.average_seconds) + ' s'} icon={<Play />} />
+      </div> : <p role="status">Waiting for YouTube data. No activity has been reported for this clip in the last 28 days.</p>}
+    <button className="underline" disabled={report.isFetching} onClick={() => void report.refetch()}>Refresh clip data</button>
+  </section>
+}
+
+function ChannelAnalytics() {
   const { data: channels = [], isLoading: channelsLoading } = useChannels()
   const queryClient = useQueryClient()
   const toast = useToast()

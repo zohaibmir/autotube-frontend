@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { FrameCover } from '@components/studio/FrameCover'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Clapperboard, Sparkles, Play, Loader2, Plus, Trash2,
   Youtube, Globe, Share2, RefreshCw, CheckCircle2, XCircle,
@@ -30,6 +31,7 @@ import { useAuthStore } from '@store/auth'
 
 const ASPECT_OPTIONS = [
   { value: '9:16', label: '9:16  Vertical' },
+  { value: '16:9', label: '16:9  Widescreen in Kids Studio' },
 ]
 
 const PLATFORM_OPTIONS = [
@@ -81,13 +83,16 @@ function PreviewClip({
   className = '',
   controls = true,
   download = false,
+  editCover = false,
 }: {
   jobId: string
   index: number
   className?: string
   controls?: boolean
+  editCover?: boolean
   download?: boolean
 }) {
+  const player = useRef<HTMLVideoElement>(null)
   const [url, setUrl] = useState<string | null>(null)
   useEffect(() => {
     let active = true
@@ -108,6 +113,7 @@ function PreviewClip({
   return (
     <div className="flex flex-col gap-1 shrink-0">
       <video
+        ref={player}
         src={url}
         controls={controls}
         muted={!controls}
@@ -120,6 +126,9 @@ function PreviewClip({
         }}
         className={className}
       />
+      {editCover && <FrameCover video={player} name={`${jobId}-${index + 1}`}
+        load={() => shortsApi.loadCover(jobId, index)}
+        save={image => shortsApi.saveCover(jobId, index, image)} />}
       {download && (
         <a href={url} download={`vidora-short-${jobId}-${index + 1}.mp4`} className="text-[10px] text-center text-[#525252] underline">
           Download
@@ -275,10 +284,12 @@ function LibraryCard({
   item,
   onDistribute,
   onAudio,
+  onReview,
 }: {
   item: ShortsLibraryItem
   onDistribute: (item: ShortsLibraryItem) => void
   onAudio: (item: ShortsLibraryItem) => void
+  onReview: (item: ShortsLibraryItem) => void
 }) {
   return (
     <div className="border border-[#E5E5E5] rounded-lg bg-white overflow-hidden">
@@ -301,12 +312,16 @@ function LibraryCard({
       </div>
 
       {/* Footer */}
-      <div className="px-3 py-2 flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
         <div>
           <span className="text-[11px] font-medium text-[#0A0A0A]">{item.clips.length} clip{item.clips.length !== 1 ? 's' : ''}</span>
           <span className="text-[10px] text-[#A3A3A3] ml-2 font-mono">{item.job_id}</span>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button type="button" onClick={() => onReview(item)}
+            className="h-6 rounded border border-[#E5E5E5] px-2.5 text-[10px] font-medium text-[#525252]">
+            Review clips and covers
+          </button>
           <button
             onClick={() => onAudio(item)}
             className="h-6 px-2.5 text-[10px] font-medium flex items-center gap-1 border border-[#E5E5E5] rounded text-[#525252] hover:border-[#0A0A0A] hover:text-[#0A0A0A] transition-colors"
@@ -465,7 +480,7 @@ function AnimatedJobStrip({
         const data = await shortsApi.status(jobId)
         if (cancelled) return
         setJob(data)
-        if (data.status === 'ready' || data.status === 'published' || data.status === 'failed') {
+        if (['ready', 'published', 'failed', 'not_found'].includes(data.status)) {
           if (!doneRef.current) { doneRef.current = true; onDone() }
           return
         }
@@ -477,6 +492,10 @@ function AnimatedJobStrip({
   }, [jobId, onDone])
 
   if (!job) return null
+  if (job.status === 'not_found') return <div className="mt-4 flex flex-wrap items-center gap-3 rounded border p-3 text-sm">
+    <p role="status">This reel no longer has a saved preview.</p>
+    <button type="button" className="underline" onClick={onPublishLater}>Dismiss</button>
+  </div>
 
   return (
     <div className="mt-4 border border-[#E5E5E5] rounded-lg p-4 bg-[#FAFAFA]">
@@ -515,6 +534,7 @@ function AnimatedJobStrip({
                 jobId={jobId}
                 index={index}
                 download
+                editCover={job.status === 'ready'}
                 className="h-40 w-24 bg-black object-contain rounded border border-[#E5E5E5] shrink-0"
               />
             ))}
@@ -945,6 +965,7 @@ function AnimatedMode({ channels }: { channels: any[] }) {
   const user = useAuthStore(state => state.user)
 
   const [topic,        setTopic]        = useState('')
+  const navigate = useNavigate()
   const [aspect,       setAspect]       = useState('9:16')
   const [context,      setContext]      = useState('')
   const [scenes,       setScenes]       = useState<ShortsScenePrompt[]>([])
@@ -1230,7 +1251,14 @@ function AnimatedMode({ channels }: { channels: any[] }) {
           <select
             id="shorts-aspect"
             value={aspect}
-            onChange={e => setAspect(e.target.value)}
+            onChange={e => {
+              if (e.target.value === '16:9') {
+                navigate('/app/kids', { state: { widescreenBrief: {
+                  title: topic, channel: selectedChannel,
+                  outline: [context, ...scenes.map(scene => scene.prompt)].filter(Boolean).join('\n'),
+                } } })
+              } else setAspect(e.target.value)
+            }}
             className="w-full h-8 px-2 text-[12px] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors"
           >
             {ASPECT_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -1399,6 +1427,8 @@ type Mode = 'script' | 'animated'
 
 export default function ShortsPage() {
   const { data: channels = [] } = useChannels()
+  const navigate = useNavigate()
+  const creator = useRef<HTMLElement>(null)
   const [mode, setMode] = useState<Mode>('animated')
   const [distributeItem, setDistributeItem] = useState<ShortsLibraryItem | null>(null)
   const [audioItem, setAudioItem] = useState<ShortsLibraryItem | null>(null)
@@ -1445,7 +1475,7 @@ export default function ShortsPage() {
       </div>
 
       {/* ── Creator panel ─────────────────────────────────────────────────── */}
-      <section className="border border-[#E5E5E5] rounded-lg bg-white mb-8" aria-label={mode === 'script' ? 'Script Short creator' : 'Animated Short creator'}>
+      <section ref={creator} tabIndex={-1} className="border border-[#E5E5E5] rounded-lg bg-white mb-8" aria-label={mode === 'script' ? 'Script Short creator' : 'Animated Short creator'}>
         <div className="px-5 py-3.5 border-b border-[#E5E5E5] flex items-center gap-2">
           {mode === 'animated'
             ? <Clapperboard size={13} strokeWidth={1.5} className="text-[#7C3AED]" />
@@ -1504,6 +1534,11 @@ export default function ShortsPage() {
                 item={item}
                 onDistribute={setDistributeItem}
                 onAudio={setAudioItem}
+                onReview={reel => {
+                  setMode('animated')
+                  navigate({search: new URLSearchParams({job: reel.job_id}).toString()})
+                  creator.current?.focus()
+                }}
               />
             ))}
           </div>

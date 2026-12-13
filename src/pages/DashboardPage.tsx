@@ -1,12 +1,10 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { Navigate, Routes, Route } from 'react-router-dom'
 import DashboardLayout from '@components/DashboardLayout'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ToastProvider } from '@components/Toast'
 
-const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
-})
+import { useAuthStore } from '@store/auth'
 
 // ── Lazy page imports - each route becomes its own JS chunk ──────────────────
 const DashboardHome     = lazy(() => import('./dashboard/DashboardHome'))
@@ -53,6 +51,15 @@ function PageSkeleton() {
 }
 
 export default function DashboardPage() {
+  const accountId = useAuthStore(state => state.user?.id)
+  return accountId ? <AccountDashboard key={accountId} /> : <PageSkeleton />
+}
+
+function AccountDashboard() {
+  // A new account gets fresh queries and fresh route state, even in the same tab.
+  const [queryClient] = useState(() => new QueryClient({
+    defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
+  }))
   return (
     <QueryClientProvider client={queryClient}>
     <ToastProvider>
