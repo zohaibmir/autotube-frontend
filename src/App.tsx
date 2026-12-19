@@ -14,6 +14,7 @@ const LoginPage = lazy(() => import('./pages/auth/LoginPage'))
 const SignupPage = lazy(() => import('./pages/auth/SignupPage'))
 const ForgotPasswordPage = lazy(() => import('./pages/auth/ForgotPasswordPage'))
 const ResetPasswordPage = lazy(() => import('./pages/auth/ResetPasswordPage'))
+const EntraCallbackPage = lazy(() => import('./pages/auth/EntraCallbackPage'))
 
 // App Dashboard
 const DashboardPage = lazy(() => import('./pages/DashboardPage'))
@@ -23,7 +24,7 @@ const loadingWorkspace = <main className="min-h-screen flex items-center justify
 
 function PrivateSEO() {
   const { pathname } = useLocation()
-  if (!/^\/app(?:\/|$)/.test(pathname) && !['/login', '/signup', '/forgot-password', '/reset-password'].includes(pathname)) {
+  if (!/^\/app(?:\/|$)/.test(pathname) && !['/login', '/auth/callback', '/signup', '/forgot-password', '/reset-password'].includes(pathname)) {
     return null
   }
   return <SEO title="Your workspace" noIndex />
@@ -50,6 +51,7 @@ function App() {
       <Routes>
         {PUBLIC_ROUTES.map((route) => <Route key={route.path} {...route} />)}
         <Route path="/login" element={<Suspense fallback={loadingWorkspace}><LoginPage /></Suspense>} />
+        <Route path="/auth/callback" element={<Suspense fallback={loadingWorkspace}><EntraCallbackPage /></Suspense>} />
         <Route path="/signup" element={<Suspense fallback={loadingWorkspace}><SignupPage /></Suspense>} />
         {/* Password recovery. LoginPage links to /forgot-password; Supabase's
             recovery email redirects to /reset-password. */}

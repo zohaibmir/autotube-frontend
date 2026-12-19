@@ -3,6 +3,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { Eye, EyeOff, Loader } from 'lucide-react'
 import Logo from '@components/Logo'
 import { useAuthStore } from '@store/auth'
+import { entraAuthEnabled, startEntraLogin } from '@lib/entraAuth'
 
 export default function LoginPage() {
   const navigate = useNavigate()
@@ -18,11 +19,16 @@ export default function LoginPage() {
   const [password, setPassword] = useState('')
   const [showPass, setShowPass] = useState(false)
   const [error, setError] = useState('')
+  const entraEnabled = entraAuthEnabled()
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
     try {
+      if (entraEnabled) {
+        await startEntraLogin(from)
+        return
+      }
       await login(email.trim(), password)
       navigate(from, { replace: true })
     } catch (err: any) {
@@ -110,6 +116,21 @@ export default function LoginPage() {
               ) : 'Sign in'}
             </button>
           </form>
+          {entraEnabled && (
+            <div className="mt-5">
+              <div className="mb-4 flex items-center gap-3 text-[10px] uppercase tracking-widest text-neutral-400">
+                <span className="h-px flex-1 bg-neutral-200" />or<span className="h-px flex-1 bg-neutral-200" />
+              </div>
+              <button
+                type="button"
+                onClick={() => void startEntraLogin(from)}
+                disabled={isLoading}
+                className="w-full bg-white hover:bg-neutral-50 disabled:opacity-50 text-[#0A0A0A] border border-neutral-300 font-medium text-sm py-2.5 rounded-md flex items-center justify-center gap-2 transition-colors"
+              >
+                Continue with Microsoft
+              </button>
+            </div>
+          )}
         </div>
       </main>
     </div>

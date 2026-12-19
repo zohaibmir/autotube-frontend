@@ -1999,8 +1999,10 @@ export const studioApi = {
   },
 
   // POST /api/studio/generate-metadata → { ok, description, tags[], captions{...} }
-  generateMetadata: async (title: string, channel?: string) => {
-    const response = await apiClient.post('/api/studio/generate-metadata', { title, channel })
+  generateMetadata: async (title: string, channel?: string, contentFormat: 'video' | 'short' = 'video') => {
+    const response = await apiClient.post('/api/studio/generate-metadata', {
+      title, channel, content_format: contentFormat,
+    })
     return response.data
   },
 
@@ -2287,17 +2289,19 @@ export const publicApi = {
 
 
 // ── Kids / Animated Promo API ─────────────────────────────────────────────────
-export type CropPosition = 'left' | 'center' | 'right'
+export type CropPosition = 'left' | 'center' | 'right' | 'fit'
 export interface PortraitSettings {
   start_seconds: number
   end_seconds: number
-  framing: CropPosition | 'fit'
+  framing: CropPosition
   changes: { time: number; framing: CropPosition }[]
   captions: 'off' | 'top' | 'bottom'
   caption_revision: number
 }
 export interface PortraitPublishForm {
   title: string
+  description: string
+  tags: string
   channel: string
   visibility: 'private' | 'unlisted' | 'public'
   made_for_kids: boolean
@@ -2318,6 +2322,7 @@ function portraitExportPath(genId: string, id: string) {
 }
 
 export interface SavedPortrait extends PortraitSettings {
+  label?: string
   youtube_video_id?: string
   id: string
   created_at: string
@@ -2368,7 +2373,74 @@ export interface CaptionTimingVersion {
 
 export type SavedChorus = {first_line: number; last_line: number; caption_revision: number; start: number; end: number}
 
+export interface SavedRoughCut {
+  id: string
+  label: string
+  durations: number[]
+  audio_seconds: number
+  stale: boolean
+}
+
+export type FinishedCutReport = {
+  duration: number
+  width: number
+  height: number
+  has_audio: boolean
+  issues: {kind: string; start: number; end: number; message: string}[]
+}
+
+export type StoryboardDirectionChange = {
+  scene_number: number
+  visual_keyword: string
+  performance_note?: string
+  continue_from_previous?: boolean
+  reason: string
+}
+
+export type StoryboardDirectionReview = {
+  signature: string
+  summary: string
+  changes: StoryboardDirectionChange[]
+}
+
 export const kidsApi = {
+  animationRecommendations: async (channel: string, aspect_ratio: '16:9' | '9:16', purpose: string, duration_seconds: number) =>
+    (await apiClient.get<{
+      indexed: number; curves: number; paired: number; recommendation: string | null; packaging: string | null
+      pattern: {state: string; videos: number; share: number | null; window: [number, number] | null}
+    }>('/api/promo/animated/recommendations', {params: {channel, aspect_ratio, purpose, duration_seconds}})).data,
+
+  reviewFinishedCut: async (genId: string, source_version: string): Promise<FinishedCutReport> =>
+    (await apiClient.get(`/api/promo/animated/generation/${encodeURIComponent(genId)}/finished-cut-review`,
+      {params: {source_version}, timeout: 240_000})).data,
+
+  reviewStoryboardDirection: async (genId: string): Promise<StoryboardDirectionReview> =>
+    (await apiClient.post(`/api/promo/animated/generation/${encodeURIComponent(genId)}/storyboard-direction`)).data,
+
+  applyStoryboardDirection: async (genId: string, signature: string, changes: StoryboardDirectionChange[]) =>
+    (await apiClient.post(`/api/promo/animated/generation/${encodeURIComponent(genId)}/storyboard-direction/apply`,
+      {signature, changes})).data,
+
+  draftShotDirection: async (project_id: string, context: string) =>
+    (await apiClient.post<{visual_keyword: string; performance_note?: string}>(
+      '/api/promo/animated/shot-direction', {project_id, context},
+    )).data,
+
+  draftSetup: async (request: {purpose: 'movie' | 'rhyme'; brief: string}) =>
+    (await apiClient.post<Partial<Record<'outline' | 'supportingCast' | 'wardrobe' | 'songTiming', string>>>(
+      '/api/promo/animated/setup-draft', request,
+    )).data,
+
+  draftCreativeField: async (request: {
+    field: 'outline' | 'recording cues' | 'visible action' | 'dialogue' | 'performance' | 'wardrobe' | 'supporting cast'
+      | 'character appearance' | 'animation style' | 'setting' | 'continuity' | 'personality' | 'episode summary'
+      | 'audio direction' | 'music direction'
+    action: 'draft' | 'improve' | 'shorten' | 'alternative'
+    text: string
+    context: string
+    project_id?: string
+  }) => (await apiClient.post<{text: string}>('/api/promo/animated/creative-draft', request)).data,
+
   async saveSceneNote(genId: string, source: string, time: number, direction: string, id: string, lockRecording = false) {
     return (await apiClient.post<SceneCorrection>(correctionPath(genId), {
       source_version: source, time, direction, note_id: id, lock_recording: lockRecording,
@@ -2421,6 +2493,7 @@ export const kidsApi = {
     style?: string
     outline?: string
     channel?: string
+    castIds?: number[]
     audioMode?: string
     voiceId?: string
     targetDurationSeconds?: number
@@ -2432,6 +2505,7 @@ export const kidsApi = {
       style: params.style ?? 'bright kids-friendly animation',
       outline: params.outline ?? '',
       channel: params.channel ?? '',
+      character_profile_ids: params.castIds,
       audio_mode: params.audioMode ?? 'music',
       voice_id: params.voiceId ?? null,
       target_duration_seconds: params.targetDurationSeconds ?? 120,
@@ -2445,6 +2519,18 @@ export const kidsApi = {
       `/api/promo/animated/generation/${encodeURIComponent(genId)}`, {signal},
     )
     return response.data
+  },
+
+  pollStatus: async (genId: string, signal?: AbortSignal) => {
+    const response = await apiClient.get(
+      `/api/promo/animated/generation/${encodeURIComponent(genId)}/status`, {signal},
+    )
+    return response.data as {
+      status: string
+      step?: string
+      message?: string
+      error?: string
+    }
   },
 
   storySeries: async (offset: number) => {
@@ -2489,11 +2575,13 @@ export const kidsApi = {
   // `coverageRatio` is the animation cost dial (core/animation_coverage.py): the
   // fraction of scenes that get their own generated clip. Omit for the default.
   // `resolution` is '720p' | '1080p' and must match the quote the user saw.
-  approve: async (genId: string, coverageRatio?: number, resolution?: string) => {
+  approve: async (genId: string, coverageRatio?: number, resolution?: string,
+    retry?: {missingShots: number[]; expectedCredits: number}) => {
     const response = await apiClient.post('/api/promo/animated/approve', {
       gen_id: genId,
       ...(coverageRatio === undefined ? {} : { coverage_ratio: coverageRatio }),
       ...(resolution === undefined ? {} : { resolution }),
+      ...(retry ? {retry_missing_shots: retry.missingShots, expected_credits: retry.expectedCredits} : {}),
     })
     return response.data
   },
@@ -2569,6 +2657,16 @@ export const kidsApi = {
     )).data
   },
 
+  async draftSequelIdea(id: string, sourceVersion: string, input: {
+    summary: string; title: string; idea: string; setting: string; durationSeconds: number
+  }) {
+    return (await apiClient.post<{idea: string}>(
+      `/api/promo/animated/generation/${encodeURIComponent(id)}/sequel-idea`,
+      {source_version: sourceVersion, summary: input.summary, title: input.title, idea: input.idea,
+        setting: input.setting, duration_seconds: input.durationSeconds},
+    )).data
+  },
+
   async approveStorySummary(id: string, version: string, revision: number, text: string) {
     return (await apiClient.put<{ text: string; revision: number }>(
       `/api/promo/animated/generation/${encodeURIComponent(id)}/story-summary`,
@@ -2638,6 +2736,13 @@ export const kidsApi = {
     return response.data
   },
 
+  async saveTeachingGraphics(genId: string, version: string, cues: {text: string; start: number; end: number}[]) {
+    return (await apiClient.post<{gen_id: string}>(
+      `/api/promo/animated/generation/${encodeURIComponent(genId)}/teaching-graphics`,
+      {source_version: version, cues},
+    )).data
+  },
+
   async repairPicture(genId: string, version: string, range: {start: number; end: number}, replacement: File) {
     const form = new FormData()
     form.set('source_version', version)
@@ -2665,6 +2770,64 @@ export const kidsApi = {
     return response.data
   },
 
+  async getRoughCut(genId: string): Promise<SavedRoughCut | null> {
+    return (await apiClient.get(`/api/promo/animated/generation/${encodeURIComponent(genId)}/rough-cut`)).data
+  },
+
+  async roughCutSongQuote(genId: string): Promise<{credits: number; duration_seconds: number}> {
+    return (await apiClient.get(`/api/promo/animated/generation/${encodeURIComponent(genId)}/rough-cut/song-quote`)).data
+  },
+
+  async generateRoughCutSong(genId: string, provider: 'elevenlabs' | 'suno', direction: string): Promise<Blob> {
+    return (await apiClient.post(`/api/promo/animated/generation/${encodeURIComponent(genId)}/rough-cut/song`,
+      {provider, direction}, {responseType: 'blob', timeout: 240_000})).data
+  },
+
+  async prepareRoughCutSample(genId: string, approved_id: string, first_shot: number, shot_count: 1 | 2) {
+    return (await apiClient.post<{gen_id: string}>(
+      `/api/promo/animated/generation/${encodeURIComponent(genId)}/rough-cut/sample`,
+      {approved_id, first_shot, shot_count},
+    )).data
+  },
+
+  async suggestPortrait(genId: string, source_version: string, start_seconds: number, end_seconds: number) {
+    return (await apiClient.post<{
+      framing: CropPosition; changes: PortraitSettings['changes'];
+      shots: {time: number; framing: CropPosition; reason: string}[]
+    }>(`/api/promo/animated/generation/${encodeURIComponent(genId)}/portrait-suggestions`,
+      {source_version, start_seconds, end_seconds}, {timeout: 180_000})).data
+  },
+
+  async roughCutRecording(genId: string): Promise<Blob> {
+    return (await apiClient.get(`/api/promo/animated/generation/${encodeURIComponent(genId)}/rough-cut/audio`, {
+      responseType: 'blob',
+    })).data
+  },
+
+  async approveRoughCut(genId: string, durations: number[], recording: File): Promise<SavedRoughCut> {
+    const body = new FormData()
+    body.append('durations', JSON.stringify(durations))
+    body.append('recording', recording)
+    return (await apiClient.post(`/api/promo/animated/generation/${encodeURIComponent(genId)}/rough-cut`, body, {
+      headers: {'Content-Type': 'multipart/form-data'}, timeout: 180_000,
+    })).data
+  },
+
+  async clearRoughCut(genId: string, expectedId: string) {
+    await apiClient.delete(`/api/promo/animated/generation/${encodeURIComponent(genId)}/rough-cut`, {
+      params: {expected_id: expectedId},
+    })
+  },
+
+  async saveRecording(genId: string, sourceVersion: string, recording: File) {
+    const body = new FormData()
+    body.append('source_version', sourceVersion)
+    body.append('recording', recording)
+    return (await apiClient.post(`/api/promo/animated/generation/${encodeURIComponent(genId)}/recording`, body, {
+      headers: {'Content-Type': 'multipart/form-data'}, timeout: 180_000,
+    })).data
+  },
+
   audioQuote: async (genId: string, audioMode: 'voice' | 'dialogue' | 'music' | 'native') => {
     const response = await apiClient.post('/api/promo/animated/audio/quote', {
       gen_id: genId,
@@ -2684,6 +2847,8 @@ export const kidsApi = {
     audioMode: 'voice' | 'dialogue' | 'music' | 'native'
     voiceId?: string
     prompt?: string
+    musicDirection?: string
+    musicLyrics?: string
     syncMode?: 'trim' | 'loop'
     musicProvider?: 'auto' | 'elevenlabs' | 'suno'
   }) => {
@@ -2692,10 +2857,31 @@ export const kidsApi = {
       audio_mode: params.audioMode,
       voice_id: params.voiceId || null,
       prompt: params.prompt || null,
+      music_direction: params.musicDirection || '',
+      music_lyrics: params.musicLyrics || '',
       sync_mode: params.syncMode || 'trim',
       music_provider: params.musicProvider || 'auto',
     })
     return response.data
+  },
+
+  async musicDirection(genId: string, sourceVersion: string, vocals: boolean): Promise<{direction: string}> {
+    const url = `/api/promo/animated/generation/${encodeURIComponent(genId)}/music-direction`
+    return (await apiClient.get(url, {params: {source_version: sourceVersion, vocals}})).data
+  },
+
+  async draftMusicDirection(genId: string, sourceVersion: string, provider: 'elevenlabs' | 'suno',
+    vocals: boolean, direction?: string): Promise<{direction: string}> {
+    const url = `/api/promo/animated/generation/${encodeURIComponent(genId)}/music-direction`
+    return (await apiClient.post(url, {source_version: sourceVersion, provider, vocals, direction})).data
+  },
+
+  async draftMusicLyrics(genId: string, sourceVersion: string, provider: 'elevenlabs' | 'suno',
+    currentLyrics: string, musicDirection: string): Promise<{lyrics: string}> {
+    const url = `/api/promo/animated/generation/${encodeURIComponent(genId)}/music-lyrics`
+    return (await apiClient.post(url, {
+      source_version: sourceVersion, provider, current_lyrics: currentLyrics, music_direction: musicDirection,
+    })).data
   },
 
   audioSelect: async (genId: string, versionId: string) => {
@@ -2719,6 +2905,9 @@ export const kidsApi = {
     narration?: string
     visualKeyword?: string
     performanceNote?: string
+    audioDirection?: string
+    supportingCast?: string
+    wardrobe?: string
     visibleCast?: string[]
     continueFromPrevious?: boolean
     speaker?: string
@@ -2729,6 +2918,9 @@ export const kidsApi = {
       narration: params.narration,
       visual_keyword: params.visualKeyword,
       performance_note: params.performanceNote,
+      audio_direction: params.audioDirection,
+      supporting_cast: params.supportingCast,
+      wardrobe: params.wardrobe,
       visible_cast: params.visibleCast,
       continue_from_previous: params.continueFromPrevious,
       speaker: params.speaker,
@@ -2829,14 +3021,21 @@ export interface KlingCharacterVoice {
   source: 'preset' | 'custom'
 }
 
+export interface CharacterDesign {
+  locks: string[]
+  views: Record<string,string>
+  outfits: {name:string; details:string; image:string}[]
+  favorite: boolean
+}
+
 export const characterApi = {
   klingVoices: async (): Promise<KlingCharacterVoice[]> => {
     const response = await apiClient.get<{ voices: KlingCharacterVoice[] }>('/api/character-profiles/kling-voices')
     return response.data.voices
   },
   // GET /api/character-profiles?channel= → [CharProfile]
-  list: async (channel: string) => {
-    const response = await apiClient.get('/api/character-profiles', { params: { channel } })
+  list: async (channel: string, includeDesign = false) => {
+    const response = await apiClient.get('/api/character-profiles', { params: { channel, include_design: includeDesign || undefined } })
     return response.data.profiles ?? []
   },
 
@@ -2851,9 +3050,11 @@ export const characterApi = {
     voiceAssignments?: Record<string, string>
     imageDataUrl?: string
     setActive?: boolean
+    design?: CharacterDesign
     klingVoiceId?: string
   }) => {
     const response = await apiClient.post('/api/character-profiles', {
+      design: payload.design,
       channel_slug: payload.channelSlug,
       profile_name: payload.profileName,
       style_lock: payload.styleLock ?? '',
@@ -2877,9 +3078,11 @@ export const characterApi = {
     continuityNotes?: string
     voiceAssignments?: Record<string, string>
     imageDataUrl?: string
+    design?: CharacterDesign
     klingVoiceId?: string
   }) => {
     const body: Record<string, unknown> = {}
+    if (payload.design) body.design = payload.design
     if (payload.profileName !== undefined) body.profile_name = payload.profileName
     if (payload.styleLock !== undefined) body.style_lock = payload.styleLock
     if (payload.worldLock !== undefined) body.world_lock = payload.worldLock
@@ -2904,6 +3107,7 @@ export const characterApi = {
   // POST /api/character-profiles/generate-with-claude → { profile }
   generateWithClaude: async (params: {
     characterName: string
+    cinematic?: boolean
     characterDescription: string
     storyContext?: string
     age?: string
@@ -2911,6 +3115,7 @@ export const characterApi = {
   }) => {
     const response = await apiClient.post('/api/character-profiles/generate-with-claude', {
       character_name: params.characterName,
+      cinematic: params.cinematic,
       character_description: params.characterDescription,
       story_context: params.storyContext ?? '',
       age: params.age ?? '',
@@ -2925,13 +3130,17 @@ export const characterApi = {
     styleLock: string
     characterName?: string
     profileId?: number
+    cinematicView?: string
+    referenceImageDataUrl?: string
   }) => {
     const payload: Record<string, unknown> = {
+      cinematic_view: params.cinematicView,
       character_lock: params.characterLock ?? '',
       style_lock: params.styleLock ?? '',
       character_name: params.characterName?.trim() || 'Character',
     }
     if (params.profileId && params.profileId > 0) payload.profile_id = params.profileId
+    if (params.referenceImageDataUrl) payload.reference_image_data_url = params.referenceImageDataUrl
     const response = await apiClient.post('/api/character-profiles/generate-image', payload)
     return response.data
   },

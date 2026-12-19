@@ -1,0 +1,279 @@
+import CameraControls from './CameraControls'
+import ShotSuggestion from './ShotSuggestion'
+import { FilmGuide, GuideContext, useFilmGuide } from './FilmGuide'
+import FilmTimeline from './FilmTimeline'
+import AnimationPanel from './AnimationPanel'
+import VisualBoard from './VisualBoard'
+import { Checkpoints, Director } from './FilmTools'
+import { LocationLibrary, ShotLocation } from './CinematicLocations'
+import CinematicCast, { useLibrary, type FilmCast } from './CinematicCast'
+import { useState, useRef } from 'react'
+import { ArrowDown, ArrowUp, Clapperboard, Plus, Trash2 } from 'lucide-react'
+import { useAuthStore } from '@store/auth'
+
+const demo = [
+  ['An amber eye opens. A tiny mage appears in its reflection.', 'Extreme close-up', 'Slow push in', 'A single low breath'],
+  ['Reveal the ruined temple, mage on the left and dragon on the right.', 'Wide', 'Crane up', 'Wind and distant bells'],
+  ['The mage steps forward and raises the crescent staff.', 'Medium', 'Track forward', 'Rising strings'],
+  ['The dragon lifts its horned head above the broken pillars.', 'Low angle', 'Tilt up', 'Stone crumbles'],
+  ['A silver shield blooms between the mage and the dragon.', 'Over the shoulder', 'Hold', 'Music drops before impact'],
+  ['The dragon bows as the shield fades into sparks.', 'Wide', 'Pull back', 'Resolve the orchestral theme'],
+]
+export type AudioEdit={start:number;trim:number;length?:number|null}
+function shot([action='', framing='Wide', movement='Hold', sound='']:string[] = []) {
+  return {action, framing, movement, sound, motion:'', seconds:5, effects:[] as (AudioEdit & {asset:string;db:number})[], recording_edit:{start:0,trim:0} as AudioEdit, lines:[] as {speaker:number;text:string;delivery:string;speed:number;start?:number|null}[], recording:'', transition:'cut', take:"", frame:"", location:"", castIds:[] as number[], outfits:{} as Record<number,string>}
+}
+const starters = [
+  {
+    genre:'Mythic adventure', title:'The Sea That Stood Still',
+    idea:'A lighthouse keeper has one breath to return a stolen star before a wave swallows her island.',
+    look:'Bronze-age stone, deep turquoise water, glowing amber light. Cinematic realism at dusk.',
+    continuity:'The keeper wears a rust-red cloak. The star fits her palm. The lighthouse stays on the left, the sea god on the right.',
+    scenes:[
+      ['A towering wave freezes inches above the keeper. A fish hangs motionless over her head.', 'Low angle', 'Tilt up', 'A roar cuts to silence'],
+      ['Inside the wave, a sea god opens one enormous eye.', 'Extreme close-up', 'Hold', 'A deep heartbeat'],
+      ['The keeper opens her hand. The stolen star pulses in time with the eye.', 'Insert', 'Push in', 'Two glassy notes'],
+      ['She throws the star into the dark lantern of the lighthouse.', 'Over the shoulder', 'Follow the arc', 'A sharp rising whistle'],
+      ['A beam crosses the wave. The god bows and the wall of water folds away from the village.', 'Wide', 'Pull back', 'Brass opens into strings'],
+      ['The fish drops into a tide pool at her feet. It flicks a single drop onto her nose.', 'Close-up', 'Tilt down', 'A soft plop, then surf'],
+    ],
+  },
+  {
+    genre:'Heroic action', title:'The Gravity Runner',
+    idea:'When gravity reverses above a city, a courier must catch the last train before it falls into the sky.',
+    look:'Electric violet skyline, rain-slick rooftops, bold graphic animation.',
+    continuity:'Courier in a yellow flight suit with magnetic boots. One silver elevated train. Keep movement left to right.',
+    scenes:[
+      ['Rain streaks upward past a pair of yellow boots.', 'Insert', 'Tilt up', 'Rain in reverse'],
+      ['A silver train peels away from the elevated track.', 'Wide', 'Crane up', 'Steel groans'],
+      ['The courier sprints across the underside of a bridge.', 'Side profile', 'Track right', 'Magnetic clicks'],
+      ['She leaps and fires a tether into the train.', 'Low angle', 'Whip pan', 'Cable snaps taut'],
+      ['Both boots clamp onto the bridge. The train stops rising.', 'Close-up', 'Hold', 'Bass impact'],
+      ['Rain falls normally again. A child waves from the train.', 'Medium', 'Pull back', 'Rain and a bright bell'],
+    ],
+  },
+  {
+    genre:'Dragon fantasy', title:'The Last Dragon Mage',
+    idea:'A lone mage earns the trust of a guardian dragon.',
+    look:'Epic fantasy · cold moonlight, amber fire and drifting ash',
+    continuity:'Blue cloak, silver crescent staff. Black dragon with amber eyes and two swept horns. Keep the mage on screen left.',
+    scenes:demo,
+  },
+]
+
+function Cover({i}:{i:number}) {
+  const [sky,light,ink] = [
+    ['#086572','#ffd088','#042833'],['#622d83','#ffada4','#200e39'],['#a84428','#ffca73','#32121d'],
+  ][i]
+  return <svg viewBox="0 0 320 130" aria-hidden="true" className="w-full" style={{background:sky}}>
+    <circle cx="200" cy="68" r="52" fill={light}/>
+    <path fill={ink} opacity=".42" d="M0 85L42 61 74 78 145 38 186 96 244 55 320 83V130H0Z"/>
+    <g fill={ink}>
+      {i===0 ? <>
+        <path d="M0 109L63 88 104 98 144 130H0M63 96L69 50H85L92 99M60 49L77 34 94 49Z"/>
+        <path fill={light} d="M72 54H82V63H72Z"/>
+        <path d="M115 130Q238 90 164 56Q245 13 320 90V130Z"/>
+        <path fill="none" stroke={light} strokeWidth="2" d="M174 122Q269 65 188 52Q249 32 309 94"/>
+      </> : i===1 ? <>
+        {Array.from({length:16},(_,n)=><rect key={n} x={n*21} y={45+(n*31)%66} width="19" height="90"/>)}
+        <path d="M0 45L320 113V120L0 53Z"/>
+        <path transform="rotate(-16 170 46)" d="M111 37H212L230 54H111Z"/>
+      </> : <path d="M0 130L47 77 103 110 147 74 197 98 264 50 320 114V130ZM128 64Q92 2 17 10L63 27 48 43 90 42 109 64 148 72 196 55 221 74 241 44 294 24Q209 12 164 48L176 26 148 37 136 23 140 51Z"/>}
+    </g>
+  </svg>
+}
+
+function project(template?:number) {
+  const starter = template === undefined ? undefined : starters[template]
+  return {
+    id: crypto.randomUUID(), title: starter?.title ?? '', idea: starter?.idea ?? '',
+    look: starter?.look ?? '', continuity: starter?.continuity ?? '',
+    format:'9:16', shots: starter ? starter.scenes.map(shot) : [shot()],
+  }
+}
+export type Project = ReturnType<typeof project> & {cast?:FilmCast;location?:string;music?:string;score_prompt?:string;native_audio?:boolean;music_db?:number;voice_db?:number}
+const field = 'mt-1 w-full rounded-lg border border-neutral-300 bg-white p-2 text-sm text-neutral-900'
+const button = 'rounded-lg border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-40'
+const time = (s:number) => [Math.floor(s/60),s%60].map(n=>String(n).padStart(2,'0')).join(':')
+
+export default function CinematicPage() {
+  const owner = useAuthStore(s=>s.user?.id)
+  return owner ? <Editor key={owner} storage={'cinematic:v1:'+owner}/> : null
+}
+
+function Editor({storage}:{storage:string}) {
+  const role=useAuthStore(s=>s.user?.role)
+  const [projects,setProjects] = useState<Project[]>(()=>{
+    try {
+      const saved = JSON.parse(localStorage.getItem(storage) || '[]')
+      if (Array.isArray(saved) && saved.length && saved.every(p=>Array.isArray(p?.shots) && p.shots.length)) return saved
+    } catch { /* Storage may be unavailable in private browsing. */ }
+    return [project(0)]
+  })
+  const [index,select] = useState(0)
+  const [failed,setFailed] = useState(false)
+  const latest = useRef(projects)
+  const current = projects[0]
+  const cast = current.cast ?? {channel:'',members:[]}
+  const library = useLibrary(cast.channel)
+  const shots = current.shots
+  const active = shots[index]
+  const assigned = active.castIds ?? []
+  const duration = shots.reduce((n,s)=>n+s.seconds,0)
+  function save(next:Project[]) {
+    latest.current=next
+    setProjects(next)
+    try {localStorage.setItem(storage, JSON.stringify(next)); setFailed(false)}
+    catch {setFailed(true)}
+  }
+  function edit(changes:Partial<Project>) {save([{...current,...changes},...projects.slice(1)])}
+  function update(changes:Partial<typeof active>) {
+    edit({shots:shots.map((s,i)=>i===index?{...s,...changes}:s)})
+  }
+  function move(to:number) {
+    const next = shots.slice()
+    next.splice(index,1)
+    next.splice(to,0,active)
+    edit({shots:next})
+    select(to)
+  }
+  function start(template:number) {
+    const next = project(template)
+    let copy = 2
+    while (projects.some(p=>p.title===next.title)) next.title = starters[template].title+' ('+(copy++)+')'
+    save([next,...projects])
+    select(0)
+  }
+  function openCopy(copy:Project) {
+    const projects=latest.current
+    const next={...copy,id:crypto.randomUUID()}
+    let n=2
+    while(projects.some(p=>p.title===next.title))next.title=copy.title+' ('+(n++)+')'
+    save([next,...projects]);select(0)
+  }
+  const guide=useFilmGuide(current,select,role==='admin'||role==='super_admin')
+  let elapsed=0
+  return <GuideContext.Provider value={guide}><div className="app-page space-y-5 text-sm text-neutral-800">
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <div><h1 className="text-xl font-semibold">Cinematic Studio</h1>
+        <p className="text-neutral-600">Local autosave · Save a version to access it on other devices</p></div>
+      <div className="flex flex-wrap gap-2">
+        <select aria-label="Open draft" className={button+' max-w-52'} value={current.id} onChange={e=>{
+          const chosen=projects.find(p=>p.id===e.target.value)!
+          save([chosen,...projects.filter(p=>p!==chosen)]); select(0)
+        }}>{projects.map(p=><option key={p.id} value={p.id}>{p.title || 'Untitled film'}</option>)}</select>
+        <button className={button} onClick={()=>{save([project(),...projects]);select(0)}}>+ New film</button>
+      </div>
+    </header>
+    <FilmGuide film={current} guide={guide}/>
+    <Checkpoints key={"Checkpoints-"+current.id} film={current} open={openCopy}/>
+    {failed && <p role="alert">Browser storage unavailable. Changes will be lost on reload.</p>}
+    <details open={projects.length===1 && current.title===starters[0].title}>
+      <summary className="cursor-pointer font-semibold">Start from a story <span className="ml-2 text-xs font-normal text-neutral-600">30 seconds · 6 shots · Opens a new draft</span></summary>
+      <div className="mt-3 flex gap-3 overflow-x-auto sm:grid sm:grid-cols-3">
+        {starters.map((item,i)=><button key={item.title} onClick={()=>start(i)}
+          className="min-w-[75%] sm:min-w-0 overflow-hidden rounded-xl border border-neutral-200 bg-white text-left hover:border-neutral-700 focus-visible:ring-2">
+          <Cover i={i}/>
+          <div className="p-3"><span className="text-xs text-neutral-600">{item.genre}</span>
+            <div className="font-semibold">{item.title}</div></div>
+        </button>)}
+      </div>
+    </details>
+    <section id="film-story" tabIndex={-1} className="scroll-mt-24 rounded-2xl bg-slate-950 text-white p-5 space-y-4">
+      <div className="flex flex-wrap gap-3 items-center">
+        <Clapperboard className="text-amber-300"/>
+        <input aria-label="Film title" className="min-w-0 flex-1 bg-transparent text-xl font-semibold" placeholder="Untitled film" value={current.title} onChange={e=>edit({title:e.target.value})}/>
+        <select className="rounded-lg bg-slate-800 p-2" aria-label="Format" value={current.format} onChange={e=>edit({format:e.target.value})}>
+          <option value="9:16">9:16 · Portrait</option><option value="16:9">16:9 · Widescreen</option>
+        </select>
+      </div>
+      <label className="block">Story idea<input className={field} placeholder="What changes between the opening and the final shot?" value={current.idea} onChange={e=>edit({idea:e.target.value})}/></label>
+      <details><summary className="cursor-pointer text-slate-200">Visual style and continuity</summary>
+      <div className="mt-3 grid gap-3 md:grid-cols-2">
+        <label>Visual style<textarea className={field} placeholder="Genre, lighting and palette" value={current.look} onChange={e=>edit({look:e.target.value})}/></label>
+        <label>Keep consistent<textarea className={field} placeholder="Cast, creatures, costumes, locations and props" value={current.continuity} onChange={e=>edit({continuity:e.target.value})}/></label>
+      </div></details>
+    </section>
+    <Director key={"Director-"+current.id} film={current} open={openCopy}/>
+    <LocationLibrary key={'places-'+current.id} value={current.location??''} choose={location=>edit({location})}/>
+    <CinematicCast key={"CinematicCast-"+current.id} cast={cast} change={next=>edit({cast:next})} remove={id=>{
+      if(shots.some(s=>s.castIds?.includes(id)) && !confirm('Remove this character from the film and all its shots?')) return
+      edit({cast:{...cast,members:cast.members.filter(m=>m.id!==id)},
+        shots:shots.map(s=>{
+          const outfits={...s.outfits}
+          delete outfits[id]
+          return {...s,outfits,castIds:(s.castIds??[]).filter(n=>n!==id)}
+        })})
+    }}/>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-base font-semibold">Storyboard · {shots.length} {shots.length===1?'shot':'shots'} · {time(duration)}</h2>
+      <button className={button+' flex items-center gap-1'} onClick={()=>{edit({shots:[...shots,shot()]}); select(shots.length)}}><Plus size={16}/>Add shot</button>
+    </div>
+    <ShotSuggestion film={current} mode="next" index={shots.length-1}
+      apply={next=>{edit({shots:[...shots,{...shot(),...next}]});select(shots.length)}}/>
+    <div className="flex gap-1 overflow-auto rounded-lg bg-neutral-100 p-1" aria-label="Shot timeline">
+      {shots.map((s,i)=><button key={i} style={{flexGrow:s.seconds}} onClick={()=>select(i)}
+        aria-label={'Jump to shot '+(i+1)} aria-pressed={i===index}
+        className={'min-w-16 basis-0 rounded-md py-2 text-xs '+(i===index?'bg-slate-900 text-white':'bg-white hover:bg-amber-50')}>
+        {i+1} · {s.seconds}s</button>)}
+    </div>
+    {(role==='admin'||role==='super_admin')&&<FilmTimeline key={'mix-'+current.id} film={current} index={index} select={select} edit={edit} update={update}/>}
+    <VisualBoard key={'visual-'+current.id} film={current} index={index} select={select} approve={frame=>update({frame})}/>
+    <AnimationPanel update={update} key={current.id} film={current} index={index} select={select} choose={take=>update({take})}/>
+    <div className="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <div className="hidden md:block space-y-2 max-h-96 overflow-auto">
+        {shots.map((s,i)=>{
+          const start=elapsed
+          elapsed+=s.seconds
+          return <button key={i} aria-pressed={i===index} onClick={()=>select(i)} className={'block w-full text-left p-3 border rounded-xl '+(i===index?'bg-amber-50 border-amber-600':'bg-white border-neutral-200')}>
+            <span className="flex justify-between font-medium">Shot {i+1}<span className="font-mono text-xs">{time(start)} – {time(elapsed)}</span></span>
+            <span className="block text-neutral-600 line-clamp-2">{s.action || 'Describe the action'}</span>
+          </button>
+        })}
+      </div>
+      <section id="film-action" tabIndex={-1} className="scroll-mt-24 app-surface p-4 space-y-3">
+        <div className="flex flex-wrap justify-between items-center"><h3 className="font-semibold">Shot {index+1}</h3>
+          <div className="flex gap-1">
+            <button className={button} aria-label="Move earlier" disabled={!index} onClick={()=>move(index-1)}><ArrowUp size={16}/></button>
+            <button className={button} aria-label="Move later" disabled={index===shots.length-1} onClick={()=>move(index+1)}><ArrowDown size={16}/></button>
+            <button className={button} aria-label="Delete shot" disabled={shots.length===1} onClick={()=>{if(confirm('Delete this shot?')){edit({shots:shots.filter((_,i)=>i!==index)});select(Math.min(index,shots.length-2))}}}><Trash2 size={16}/></button>
+          </div>
+        </div>
+        <ShotLocation film={current.location??''} value={active.location??''} change={location=>update({location})}/>
+        {cast.members.length>0 && <fieldset className="space-y-2">
+          <legend className="font-medium">Appears in this shot</legend>
+          <div className="flex flex-wrap gap-2">{cast.members.map(m=>{
+            const profile=library.data?.find(p=>p.id===m.id)
+            return <label key={m.id} className={button}>
+              <input type="checkbox" className="mr-2" disabled={!profile} checked={assigned.includes(m.id)}
+                onChange={e=>update({castIds:e.target.checked?[...assigned,m.id]:assigned.filter(id=>id!==m.id)})}/>
+              {profile?.profile_name??'Profile unavailable'}
+            </label>
+          })}</div>
+          {cast.members.filter(m=>assigned.includes(m.id)).map(m=>{
+            const p=library.data?.find(item=>item.id===m.id)
+            const override=active.outfits?.[m.id]
+            const options=p?.design?.outfits??[]
+            if(!p||(!options.length&&!override))return null
+            const value=override||m.outfit
+            const outfit=options.find(o=>[o.name,o.details].filter(Boolean).join(' — ')===value)
+            return <label className="block" key={m.id}>{p.profile_name} · shot outfit
+              <select className={field} value={active.outfits?.[m.id]??''} onChange={e=>update({outfits:{...active.outfits,[m.id]:e.target.value}})}>
+                <option value="">Film default · {m.outfit||'Profile'}</option>
+                {override&&!outfit&&<option value={override}>Saved draft · {override}</option>}
+                {options.map(o=><option key={o.name} value={[o.name,o.details].filter(Boolean).join(' — ')}>{o.name}</option>)}
+              </select>
+              {outfit?.image&&<img className="mt-2 h-28 rounded-lg object-contain" src={outfit.image} alt={outfit.name}/>}
+            </label>
+          })}
+          {index>0 && <button className="text-xs underline" onClick={()=>update({castIds:shots[index-1].castIds??[],outfits:shots[index-1].outfits??{}})}>Copy previous shot’s cast</button>}
+        </fieldset>}
+        <label className="block">Action<textarea aria-label="Action" className={field} value={active.action} onChange={e=>update({action:e.target.value})}/></label>
+        <CameraControls key={current.id+':'+index} shot={active} update={update}/>
+        <label className="block">Sound direction<input className={field} value={active.sound} onChange={e=>update({sound:e.target.value})}/></label>
+        <label className="block">Shot length<select className={field} value={active.seconds} onChange={e=>update({seconds:Number(e.target.value)})}>{[5,6,8,10,12,14,15,16,18,20].map(n=><option key={n} value={n}>{n} seconds</option>)}</select></label>
+      </section>
+    </div>
+    <p className="text-neutral-600">Storyboard editing is free. AI requests may use credits.</p>
+  </div></GuideContext.Provider>
+}

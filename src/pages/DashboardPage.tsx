@@ -20,6 +20,7 @@ const SocialPage        = lazy(() => import('./dashboard/SocialPage'))
 const StudioWorkspace   = lazy(() => import('./dashboard/StudioWorkspacePage'))
 const CustomStudioPage  = lazy(() => import('./dashboard/CustomStudioPage'))
 const CalendarPage      = lazy(() => import('./dashboard/CalendarPage'))
+const CinematicPage = lazy(() => import('./dashboard/CinematicPage'))
 const KidsPage          = lazy(() => import('./dashboard/KidsPage'))
 const AdminPage         = lazy(() => import('./dashboard/AdminPage'))
 const CommunityPage     = lazy(() => import('./dashboard/CommunityPage'))
@@ -84,6 +85,7 @@ function AccountDashboard() {
           <Route path="/studio" element={<StudioWorkspace />} />
           <Route path="/studio/custom" element={<CustomStudioPage />} />
           <Route path="/calendar" element={<CalendarPage />} />
+          <Route path="/cinematic" element={<CinematicPage />} />
           <Route path="/kids" element={<KidsPage />} />
           <Route path="/admin" element={<AdminPage />} />
           <Route path="/community" element={<CommunityPage />} />

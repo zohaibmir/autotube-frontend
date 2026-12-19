@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { FrameCover } from '@components/studio/FrameCover'
+import { StoryboardRoughCut } from '@components/studio/StoryboardRoughCut'
+import { CreativeHelp } from '@components/studio/CreativeHelp'
 import { CaptionWaveform, useCaptionWaveform } from '@components/studio/CaptionWaveform'
 import { suggestCaptionTiming, suggestTimingFromTranscript, type CaptionTimingSuggestion } from '@lib/captionTimingSuggestions'
 import { isAxiosError } from 'axios'
@@ -36,6 +38,11 @@ interface GenData {
   message?: string
   title?: string
   suno_prompt?: string
+  rough_cut?: import('@api/services').SavedRoughCut | null
+  resume_requested?: boolean
+  sample_of?: string
+  sample_shots?: number[]
+  retry_settings?: {coverage_ratio: number; resolution: AnimationResolution}
   kling_prompt?: {
     consistency_lock?: string
     animation_style?: string
@@ -88,6 +95,8 @@ interface EpisodeQuote {
   cost_usd: number
   video_cost_usd?: number
   kling_units?: number | null
+  full_render_credits?: number
+  retry_video?: {reusable_shots: number[]; missing_shots: number[]; video_cost_usd: number; kling_units: number | null} | null
   kling_units_per_clip?: number | null
   /** What THIS user pays, given their own keys and plan. */
   credits: number
@@ -115,8 +124,11 @@ interface EpisodeQuote {
 const DEFAULT_COVERAGE = 0.3
 
 interface SceneSegment {
+  audio_direction?: string
   performance_note?: string
   performance_type?: string
+  supporting_cast?: string
+  wardrobe?: string
   visible_cast?: string[]
   continue_from_previous?: boolean
   segment_number: number
@@ -243,7 +255,7 @@ function CastVoiceAuditions({cast, audioMode, onEdit}: {
 }) {
   const owner = useAuthStore(state => state.user?.id)
   const native = audioMode === 'native'
-  const voices = useQuery({queryKey: ['kids-kling-voices', owner],
+  const voices = useQuery({queryKey: ['kling-character-voices', owner],
     enabled: native && !!owner && cast.some(profile => profile.kling_voice_id),
     queryFn: characterApi.klingVoices, retry: false})
   if (!cast.length) return null
@@ -262,7 +274,8 @@ function CastVoiceAuditions({cast, audioMode, onEdit}: {
         </button>
         {voice?.preview_url && <audio controls preload="none" src={voice.preview_url}
           aria-label={`Voice preview for ${profile.profile_name}`} className="w-full" />}
-        {native && id && voices.isSuccess && !voice?.preview_url && <p>No sample available.</p>}
+        {native && id && voices.isSuccess && !voice && <p className="text-amber-800">Saved voice is unavailable in the current catalogue.</p>}
+        {native && id && voices.isSuccess && voice && !voice.preview_url && <p>No sample available.</p>}
       </div>
     })}
     {native && voices.isFetching && <p role="status">Loading voice samples…</p>}
@@ -270,6 +283,122 @@ function CastVoiceAuditions({cast, audioMode, onEdit}: {
       <button type="button" className="underline" onClick={() => void voices.refetch()}>Retry</button>
     </p>}
   </div>
+}
+
+const SETUP_DRAFT_FIELDS = [
+  ['outline', 'Outline'], ['supportingCast', 'Supporting cast'],
+  ['wardrobe', 'Wardrobe'], ['songTiming', 'Recording cues'],
+] as const
+
+type SetupDraft = Awaited<ReturnType<typeof kidsApi.draftSetup>>
+type SetupDraftField = keyof SetupDraft
+
+function SetupPlanHelp({form, cast, onApply}: {
+  form: SetupValues
+  cast: string[]
+  onApply: (draft: SetupDraft) => void
+}) {
+  const [review, setReview] = useState<{brief: string; draft: SetupDraft; selected: SetupDraftField[]}>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const purpose = form.purpose === 'rhyme' ? 'rhyme' : 'movie'
+  const brief = JSON.stringify({
+    title: form.title, purpose,
+    duration: purpose === 'rhyme' && form.lyricChoice
+      ? form.lyrics.split(/\r?\n/).filter(line => line.trim()).length * 5 : form.targetDuration,
+    format: form.aspectRatio, style: form.style, cast, outline: form.outline, supportingCast: form.supportingCast,
+    wardrobe: form.wardrobe, lyrics: form.lyrics.slice(0, 6000), songTiming: form.songTiming,
+  })
+
+  async function draftPlan() {
+    setBusy(true)
+    setError('')
+    setReview(undefined)
+    try {
+      const draft = await kidsApi.draftSetup({purpose, brief})
+      const selected = SETUP_DRAFT_FIELDS.filter(([field]) => draft[field] && !form[field].trim())
+        .map(([field]) => field)
+      setReview({brief, draft, selected})
+    } catch (error) {
+      setError(apiErrorMessage(error, 'Could not draft a production plan.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <section className="col-span-2 space-y-3 rounded-md border p-3 text-sm">
+    <button type="button" className="rounded border px-3 py-1.5" onClick={() => void draftPlan()}
+      disabled={busy || (!form.title.trim() && !form.outline.trim())}>
+      {busy ? 'Drafting plan…' : 'Draft production plan with AI · 1 credit'}
+    </button>
+    {error && <p role="alert">{error}</p>}
+    {review && review.brief !== brief && <p role="status">Setup changed. Draft again to review suggestions for the current setup.</p>}
+    {review && review.brief === brief && <>
+      {SETUP_DRAFT_FIELDS.map(([field, label]) => {
+        const suggestion = review.draft[field]
+        if (!suggestion || suggestion === form[field]) return null
+        return <label key={field} className="block rounded border p-2">
+          <input type="checkbox" className="mr-2" checked={review.selected.includes(field)}
+            onChange={event => {
+              const selected = event.currentTarget.checked
+              setReview({...review, selected: selected
+                ? [...review.selected, field] : review.selected.filter(item => item !== field)})
+            }} />
+          <strong>{label}</strong>
+          {form[field] && <span className="mt-1 block whitespace-pre-wrap text-neutral-600">Current · {form[field]}</span>}
+          <span className="mt-1 block whitespace-pre-wrap">{suggestion}</span>
+        </label>
+      })}
+      <div className="flex gap-3">
+        <button type="button" disabled={!review.selected.length} onClick={() => {
+          onApply(Object.fromEntries(review.selected.map(field => [field, review.draft[field]])))
+          setReview(undefined)
+        }}>Apply selected suggestions</button>
+        <button type="button" onClick={() => setReview(undefined)}>Dismiss plan</button>
+      </div>
+    </>}
+  </section>
+}
+
+function AnimationRecommendations({channel, format, purpose, duration, onApply}: {
+  channel: string
+  format: '16:9' | '9:16'
+  purpose: string
+  duration: number
+  onApply: (recommendation: string) => void
+}) {
+  const owner = useAuthStore(state => state.user?.id)
+  const [open, setOpen] = useState(false)
+  const query = useQuery({
+    queryKey: ['kids-animation-recommendations', owner, channel, format, purpose, duration],
+    queryFn: () => kidsApi.animationRecommendations(channel, format, purpose, duration),
+    enabled: open && !!owner && !!channel && duration > 0 && duration <= 180,
+    staleTime: 300_000, retry: false,
+  })
+  const data = query.data
+  return <details onToggle={event => setOpen(event.currentTarget.open)} className="col-span-2 space-y-3 rounded border p-3 text-sm">
+    <summary className="cursor-pointer font-medium">Suggestions from channel performance</summary>
+    <p className="text-xs text-neutral-600">Uses cached retention and click-through data from your published Kids Studio videos in this format.</p>
+    {!channel && <p className="text-xs">Select a channel first.</p>}
+    {channel && query.isFetching && <p role="status">Checking published videos…</p>}
+    {query.isError && <p role="alert">Could not load suggestions.{' '}
+      <button type="button" className="underline" onClick={() => void query.refetch()}>Retry</button>
+    </p>}
+    {data && <div className="space-y-2 text-xs">
+      <p>{data.curves} of {data.indexed} recent published videos have cached retention curves.</p>
+      {data.recommendation ? <>
+        <p>{data.pattern.videos} videos with a clear drop were examined. Review the shared pattern as a pacing experiment.</p>
+        <p className="rounded border bg-neutral-50 p-2 whitespace-pre-wrap">{data.recommendation}</p>
+        <button type="button" className="rounded border px-2 py-1" onClick={() => onApply(data.recommendation!)}>Add pacing suggestion to outline</button>
+      </> : <p>{data.pattern.state === 'not_enough_data'
+        ? 'More published videos with usable retention data are needed before suggesting a pacing change.'
+        : 'No consistent drop-off pattern was found in the comparable videos.'}</p>}
+      {data.packaging && <p>{data.packaging}</p>}
+      <p>{data.paired} videos have paired retention and click-through readings.{' '}
+        <Link className="underline" to={'/app/analytics?' + new URLSearchParams({channel})}>Open channel analytics</Link>
+      </p>
+    </div>}
+  </details>
 }
 
 function SetupForm({
@@ -301,7 +430,7 @@ function SetupForm({
     const initial: SetupValues = {
       title: handoff?.title ?? '', style: 'bright kids-friendly animation',
       lyricChoice: '', lyrics: '', aspectRatio: '16:9', purpose: 'movie', tempoBpm: 96,
-      outline: handoff?.outline ?? '', channel: handoff?.channel ?? '', audioMode: 'native', targetDuration: 20,
+      outline: handoff?.outline ?? '', supportingCast: '', wardrobe: '', songTiming: '', castIds: null, channel: handoff?.channel ?? '', audioMode: 'native', targetDuration: 20,
     }
     try { return { ...initial, ...JSON.parse(localStorage.getItem(draftStorage) || '{}') } }
     catch { return initial }
@@ -326,7 +455,7 @@ function SetupForm({
   useEffect(() => {
     if (!channels.length || channels.some(channel => channel.slug === form.channel)) return
     const preferred = channels.find(channel => channel.is_default) ?? channels[0]
-    if (preferred?.slug) setForm(current => ({ ...current, channel: preferred.slug }))
+    if (preferred?.slug) setForm(current => ({ ...current, channel: preferred.slug, castIds: null }))
   }, [channels, form.channel])
 
   const castQuery = useQuery<CharProfile[]>({
@@ -334,7 +463,12 @@ function SetupForm({
     queryFn: () => characterApi.list(form.channel),
     enabled: !!ownerId && channels.some(channel => channel.slug === form.channel),
   })
-  const activeCast = (castQuery.data ?? []).filter(profile => profile.is_active)
+  const channelCast = castQuery.data ?? []
+  const activeCast = channelCast.filter(profile => form.castIds === null
+    ? profile.is_active : form.castIds.includes(profile.id))
+  const castReady = form.castIds === null || (castQuery.isSuccess
+    && form.castIds.every(id => channelCast.some(profile => profile.id === id)))
+
 
   const titleInput = useRef<HTMLInputElement>(null)
   function chooseProduction(purpose: SetupValues['purpose']) {
@@ -383,7 +517,7 @@ function SetupForm({
           <select
             id="kids-video-channel"
             value={form.channel}
-            onChange={set('channel')}
+            onChange={event => setForm(current => ({...current, channel: event.target.value, castIds: null}))}
             className="w-full h-9 px-3 text-[13px] text-[#0A0A0A] bg-white border border-[#E5E5E5] rounded-md focus:outline-none focus:border-[#0A0A0A] transition-colors"
           >
             <option value="">Default channel</option>
@@ -401,8 +535,27 @@ function SetupForm({
                   ? 'Loading channel characters…'
                   : activeCast.length
                     ? `Active cast: ${activeCast.map(profile => profile.profile_name).join(', ')}.`
-                    : 'No active characters on this channel.'}
+                    : form.castIds !== null ? 'No saved characters selected for this project.' : 'No active characters on this channel.'}
             </p>
+            {(channelCast.length > 0 || form.castIds !== null) && <details className="space-y-2 text-xs">
+              <summary className="cursor-pointer underline">Choose cast for this project</summary>
+              {channelCast.map(profile => {
+                const selected = activeCast.some(member => member.id === profile.id)
+                return <label key={profile.id} className="flex items-center gap-2">
+                  <input type="checkbox" checked={selected} onChange={event => setForm(current => ({
+                    ...current,
+                    castIds: event.target.checked ? [...activeCast.map(member => member.id), profile.id]
+                      : activeCast.filter(member => member.id !== profile.id).map(member => member.id),
+                  }))} />
+                  {profile.profile_name}
+                </label>
+              })}
+              {form.castIds !== null && <button type="button" className="underline"
+                onClick={() => setForm(current => ({...current, castIds: null}))}>Use channel’s active cast</button>}
+            </details>}
+            {!castReady && castQuery.isSuccess && <p role="alert" className="text-xs text-red-700">
+              A selected profile is unavailable. Reset the cast or choose available characters.
+            </p>}
             <CastVoiceAuditions cast={activeCast} audioMode={form.audioMode} onEdit={profile => onEditCharacter(form.channel, profile)} />
             <button type="button" className="text-xs underline" onClick={() => onAddCharacter(form.channel)}>Add character to cast</button>
           </div>}
@@ -419,7 +572,7 @@ function SetupForm({
             onChange={event => {
               const choice = event.target.value
               setForm(previous => ({ ...previous, lyricChoice: choice, lyrics: RHYME_VERSES[choice] ?? '',
-                audioMode: choice ? 'native' : previous.audioMode,
+                audioMode: previous.audioMode === 'music' ? 'music' : 'native',
                 title: previous.title || (RHYME_VERSES[choice] ? choice : '') }))
             }}>
             <option value="">Write an original song</option>
@@ -429,9 +582,56 @@ function SetupForm({
           {exactLyrics && <label className="block">Confirm the words to sing
             <textarea value={form.lyrics} maxLength={6000} onChange={set('lyrics')} rows={6}
               className="block w-full rounded border p-2" />
-            <span className="text-xs">One five-second shot per line. Use 2–36 lines of up to 14 words each. Generating locks these lyrics.</span>
+            <span className="text-xs">Use 2–36 lines of up to 14 words each. Creating the storyboard locks these lyrics.</span>
           </label>}
+          {exactLyrics && <div className="space-y-1">
+            <label className="block">Song soundtrack
+              <select value={form.audioMode} onChange={set('audioMode')} className="block w-full rounded border p-2">
+                <option value="music">Continuous song · ElevenLabs Music</option>
+                <option value="native">Kling sound per shot</option>
+              </select>
+            </label>
+            <p className="text-xs text-neutral-600">{form.audioMode === 'music'
+              ? 'Use one sung soundtrack across the rhyme. The storyboard groups two lines per shot.'
+              : 'Kling generates the singing and mouth movements separately for each shot.'}</p>
+          </div>}
         </div>}
+        <details className="col-span-2 space-y-3 rounded-md border p-3 text-sm">
+          <summary className="cursor-pointer font-medium">Supporting cast and wardrobe</summary>
+          <label className="block">Who else appears?
+            <input maxLength={400} value={form.supportingCast} onChange={set('supportingCast')}
+              placeholder="e.g. Classmates on the bus or neighbors at a fair" className="block w-full rounded border p-2" />
+          </label>
+          <CreativeHelp field="supporting cast" value={form.supportingCast}
+            context={JSON.stringify({title: form.title, purpose: form.purpose, duration: form.targetDuration})}
+            onApply={value => setForm(current => ({...current, supportingCast: value}))} />
+          <label className="block">What do they wear?
+            <input maxLength={400} value={form.wardrobe} onChange={set('wardrobe')}
+              placeholder="e.g. All students wear navy school uniforms" className="block w-full rounded border p-2" />
+          </label>
+          <CreativeHelp field="wardrobe" value={form.wardrobe}
+            context={JSON.stringify({title: form.title, purpose: form.purpose, duration: form.targetDuration})}
+            onApply={value => setForm(current => ({...current, wardrobe: value}))} />
+        </details>
+
+        {form.purpose === 'rhyme' && <div className="col-span-2 text-sm"><label>Recording cues (optional)
+          <textarea maxLength={1400} rows={2} value={form.songTiming} onChange={set('songTiming')}
+            placeholder="e.g. 0–5 sec: children board the bus; 5–10 sec: clap on “round and round”"
+            className="block w-full rounded border p-2" />
+          <span className="text-xs text-neutral-600">Plan the visuals from your recording before rendering. Add the file later in Sound.</span>
+        </label><CreativeHelp field="recording cues" value={form.songTiming}
+          context={JSON.stringify({title: form.title, lyrics: form.lyrics, outline: form.outline})}
+          onApply={value => setForm(current => ({...current, songTiming: value}))} /></div>}
+
+        <AnimationRecommendations channel={form.channel} format={form.aspectRatio} purpose={form.purpose}
+          duration={exactLyrics ? lines.length * 5 : form.targetDuration}
+          onApply={recommendation => setForm(current => ({
+            ...current, outline: current.outline.includes(recommendation)
+              ? current.outline : [current.outline.trim(), recommendation].filter(Boolean).join('\n'),
+          }))} />
+        <SetupPlanHelp form={form} cast={activeCast.map(profile => profile.profile_name)}
+          onApply={draft => setForm(current => ({...current, ...draft}))} />
+
         {/* Outline */}
         <div className="col-span-2">
           <label htmlFor="kids-outline" className="block text-[11px] font-medium text-[#525252] mb-1">
@@ -442,9 +642,12 @@ function SetupForm({
             value={form.outline}
             onChange={set('outline')}
             rows={2}
-            placeholder={form.purpose === 'movie' ? 'Ayra hands a red kite to Arham. He untangles the string and returns it.' : 'One chorus about five ducks, with one counting gesture per line.'}
+            placeholder={form.purpose === 'movie' ? 'Two friends get their kite stuck in a tree and work together to free it.' : 'One chorus about five ducks, with one counting gesture per line.'}
             className="w-full px-3 py-2 text-[13px] text-[#0A0A0A] bg-white border border-[#E5E5E5] rounded-md focus:outline-none focus:border-[#0A0A0A] transition-colors placeholder-[#A3A3A3] resize-none"
           />
+          <CreativeHelp field="outline" value={form.outline}
+            context={JSON.stringify({title: form.title, purpose: form.purpose, duration: form.targetDuration})}
+            onApply={value => setForm(current => ({...current, outline: value}))} />
         </div>
 
         <div className="col-span-2">
@@ -457,6 +660,7 @@ function SetupForm({
               { seconds: 10, label: '10 sec', note: '2 scenes' },
               { seconds: 20, label: '20 sec', note: '4 scenes' },
               { seconds: 30, label: '30 sec', note: '6 scenes' },
+              { seconds: 50, label: '50 sec', note: '10 scenes' },
               { seconds: 60, label: '1 min', note: '12 scenes' },
               { seconds: 120, label: '2 min', note: '24 scenes' },
               { seconds: 180, label: '3 min', note: '36 scenes' },
@@ -519,6 +723,9 @@ function SetupForm({
               placeholder="Custom style (optional)"
               className="w-full h-9 px-3 text-[13px] text-[#0A0A0A] bg-white border border-[#E5E5E5] rounded-md focus:outline-none focus:border-[#0A0A0A] transition-colors placeholder-[#A3A3A3]"
             />
+            <CreativeHelp field="animation style" value={form.style}
+              context={JSON.stringify({title: form.title, purpose: form.purpose, outline: form.outline})}
+              onApply={value => setForm(current => ({...current, style: value}))} />
           </div>
 
           {form.purpose === 'rhyme' && <label className="text-sm">Song tempo (BPM)
@@ -527,18 +734,19 @@ function SetupForm({
               onBlur={() => setForm(current => ({ ...current, tempoBpm: Math.min(180, Math.max(50, current.tempoBpm || 96)) }))} />
           </label>}
           {/* Audio mode */}
-          <div className="col-span-2">
+          {!exactLyrics && <div className="col-span-2">
             <label className="block text-[11px] font-medium text-[#525252] mb-1">Audio type</label>
             <div className="grid gap-2 sm:grid-cols-2">
               {[
-                { value: 'native', icon: Sparkles, label: 'Kling sound', desc: 'Default: original singing, voices and lip movements; no repeated clips' },
+                { value: 'native', icon: Sparkles, label: 'Kling sound', desc: form.purpose === 'rhyme'
+                  ? 'Generate singing separately for each clip with native mouth movement'
+                  : 'Generate voices, ambience and mouth movement with each clip' },
                 { value: 'music', icon: Music2, label: 'Song / Music', desc: 'Create a soundtrack, then compare versions after preview' },
                 { value: 'voice', icon: Mic,    label: 'Narrator', desc: 'One scene-locked voice across the story' },
                 { value: 'dialogue', icon: User, label: 'Character dialogue', desc: 'Replace Kling sound using saved TTS character voice IDs' },
               ].map(opt => (
                 <button
                   key={opt.value}
-                  disabled={exactLyrics && opt.value !== 'native'}
                   onClick={() => setForm(p => ({ ...p, audioMode: opt.value }))}
                   aria-pressed={form.audioMode === opt.value}
                   className={cn(
@@ -556,7 +764,7 @@ function SetupForm({
                 </button>
               ))}
             </div>
-          </div>
+          </div>}
         </div>
       </details>
 
@@ -566,11 +774,13 @@ function SetupForm({
       <div className="flex items-center justify-between pt-1">
         <p className="text-[11px] text-[#A3A3A3]">
           {saveError && <span role="alert" className="block text-red-700">This browser could not save the brief.</span>}
-          AI will generate {exactLyrics ? lines.length : form.targetDuration / 5} exact 5-second animation scenes
+          {exactLyrics && form.audioMode === 'music'
+            ? `Storyboard · ${Math.ceil(lines.length / 2)} shots across ${lines.length * 5} seconds`
+            : `Storyboard · ${exactLyrics ? lines.length : form.targetDuration / 5} five-second shots`}
         </p>
         <button
           onClick={() => form.title.trim() && onSubmit(form)}
-          disabled={loading || !validLyrics || !form.title.trim() || readiness?.ready === false}
+          disabled={loading || !validLyrics || !castReady || !form.title.trim() || readiness?.ready === false}
           className="flex items-center gap-2 h-9 px-5 bg-[#0A0A0A] text-white text-[13px] font-medium rounded-md hover:bg-[#262626] disabled:opacity-40 transition-colors"
         >
           {loading
@@ -593,6 +803,10 @@ interface SetupValues {
   title: string
   style: string
   outline: string
+  supportingCast: string
+  wardrobe: string
+  songTiming: string
+  castIds: number[] | null
   channel: string
   audioMode: string
   targetDuration: number
@@ -608,6 +822,12 @@ function captionTimestamp(seconds: number) {
 function renderedStoryboardScenes(data: GenData) {
   const segments = data.kling_prompt?.segments ?? []
   const indices = data.result?.animation?.scene_indices as number[] | undefined
+  const pictureTimeline = data.result?.animation?.picture_timeline as Array<{index: number; duration: number}> | undefined
+  if (pictureTimeline?.length && !Array.isArray(indices)) {
+    return pictureTimeline.flatMap(item => segments[item.index]
+      ? [{...segments[item.index], duration_seconds: item.duration}]
+      : [])
+  }
   return Array.isArray(indices) ? indices.map(index => segments[index]).filter(Boolean) : segments
 }
 
@@ -666,7 +886,13 @@ function CaptionEditor({ genId, data, duration, player, previewUrl, onPlayRange,
 }) {
   const source = data.result?.video?.path
   const saved = data.caption_versions?.[source]
-  const scenes = renderedStoryboardScenes(data)
+  const shots = renderedStoryboardScenes(data)
+  const scenes = data.locked_lyrics ? shots.flatMap(scene => {
+    const lines = scene.narration.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+    return lines.map(narration => ({
+      ...scene, narration, duration_seconds: (scene.duration_seconds || 5) / lines.length,
+    }))
+  }) : shots
   const [cues, setCues] = useState<CaptionCue[]>(() => {
     if (saved) return saved.cues
     let time = 0
@@ -1019,7 +1245,7 @@ function PortraitPublishPanel({genId, version, item, video, channels, title, sou
 }) {
   const hasTrack = item.captions !== 'off'
   const [form, setForm] = useState<PortraitPublishForm>(() => ({
-    title: title.slice(0, 70), channel: channels.find(c => c.slug === sourceChannel)?.slug ??
+    title: title.slice(0, 70), description: '', tags: '', channel: channels.find(c => c.slug === sourceChannel)?.slug ??
       channels.find(c => c.is_default)?.slug ?? (channels.length === 1 ? channels[0].slug : ''),
     visibility: 'private', made_for_kids: true, caption_language: 'en', include_captions: hasTrack, cover_revision: '',
   }))
@@ -1032,9 +1258,66 @@ function PortraitPublishPanel({genId, version, item, video, channels, title, sou
     refetchInterval: query => busy || ['uploading', 'preparing', 'delivering'].includes(query.state.data?.publication.status ?? '') ? 3000 : false,
   })
   const [error, setError] = useState('')
+  const [generatingMetadata, setGeneratingMetadata] = useState(false)
+  const [metadataError, setMetadataError] = useState('')
   const [customLanguage, setCustomLanguage] = useState(false)
   const [videoId, setVideoId] = useState('')
   const state = review.data?.publication
+  const autoMetadataAttemptedFor = useRef<string | null>(null)
+  const hydratedMetadata = useRef(false)
+
+  useEffect(() => {
+    if (!state || hydratedMetadata.current || (!state.description && !state.tags)) return
+    hydratedMetadata.current = true
+    setForm(current => ({
+      ...current,
+      title: state.title ?? current.title,
+      channel: state.channel ?? current.channel,
+      description: state.description ?? current.description,
+      tags: state.tags ?? current.tags,
+    }))
+  }, [state])
+
+  const generateMetadata = useCallback(async (automatic = false) => {
+    if (!form.title.trim() || !form.channel || generatingMetadata) return
+    if (!automatic && (form.description.trim() || form.tags.trim()) &&
+      !window.confirm('Replace the current description and tags with new AI suggestions?')) return
+    setGeneratingMetadata(true)
+    setMetadataError('')
+    try {
+      const result = await studioApi.generateMetadata(form.title.trim(), form.channel, 'short')
+      if (!result?.ok || typeof result.description !== 'string' || !result.description.trim() ||
+        !Array.isArray(result.tags) || !result.tags.length ||
+        !result.tags.every((tag: unknown) => typeof tag === 'string' && tag.trim())) {
+        throw new Error(result?.error || 'AI did not return a description and tags.')
+      }
+      setForm(current => automatic
+        ? {
+          ...current,
+          description: current.description.trim() || result.description,
+          tags: current.tags.trim() || result.tags.join(', '),
+        }
+        : {...current, description: result.description, tags: result.tags.join(', ')})
+    } catch (metadataFailure) {
+      setMetadataError(apiErrorMessage(metadataFailure, 'Could not generate short-video metadata.'))
+    } finally {
+      setGeneratingMetadata(false)
+    }
+  }, [form.channel, form.description, form.tags, form.title, generatingMetadata])
+
+  useEffect(() => {
+    if (!review.data || !state || !['ready', 'failed'].includes(state.status) ||
+      !form.title.trim() || !form.channel || generatingMetadata) return
+    const description = state.description ?? form.description
+    const tags = state.tags ?? form.tags
+    if (description.trim() && tags.trim()) return
+    const key = `${version}:${item.id}:${form.channel}`
+    if (autoMetadataAttemptedFor.current === key) return
+    autoMetadataAttemptedFor.current = key
+    void generateMetadata(true)
+  }, [form.channel, form.description, form.tags, form.title, generateMetadata, generatingMetadata,
+    item.id, review.data, state, version])
+
   async function submit(action: 'publish' | 'retry' | 'reconnect') {
     if (!review.data || busy) return
     setBusy(true)
@@ -1070,9 +1353,11 @@ function PortraitPublishPanel({genId, version, item, video, channels, title, sou
     {state && ['ready', 'failed'].includes(state.status) && <fieldset disabled={busy} className="space-y-3">
       {state.status === 'failed' && <p role="alert">Upload failed. Check the channel connection and try again.</p>}
       <label className="block">Clip title<input className={inputStyle} value={form.title} maxLength={70}
+        disabled={generatingMetadata}
         onChange={event => setForm({...form, title: event.target.value})} /></label>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label>Destination channel<select className={inputStyle} value={form.channel} onChange={e => setForm({...form, channel: e.target.value})}>
+        <label>Destination channel<select className={inputStyle} value={form.channel} disabled={generatingMetadata}
+          onChange={e => setForm({...form, channel: e.target.value})}>
           <option value="">Select a channel</option>
           {channels.map(c => <option key={c.slug} value={c.slug}>{c.name || c.slug}</option>)}
         </select></label>
@@ -1080,6 +1365,21 @@ function PortraitPublishPanel({genId, version, item, video, channels, title, sou
           onChange={e => setForm({...form, visibility: e.target.value as PortraitPublishForm['visibility']})}>
           <option value="private">Private</option><option value="unlisted">Unlisted</option><option value="public">Public</option>
         </select></label>
+      </div>
+      <div className="space-y-2">
+        <button type="button" className="rounded-md border px-3 py-1.5 text-xs disabled:opacity-50"
+          disabled={busy || generatingMetadata || !form.title.trim() || !form.channel}
+          onClick={() => void generateMetadata()}>
+          {generatingMetadata ? 'Generating short-video metadata…' : 'Generate description and tags with AI'}
+        </button>
+        <p className="text-xs text-neutral-600">Suggestions are tailored for a vertical Short and the selected channel. Aim for 200+ description characters and review before publishing.</p>
+        {metadataError && <p role="alert" className="text-red-700">{metadataError}</p>}
+        <label className="block">Description<textarea className={inputStyle} rows={4} maxLength={5000}
+          value={form.description} disabled={generatingMetadata}
+          onChange={event => setForm({...form, description: event.target.value})} /></label>
+        <label className="block">Tags (comma-separated)<input className={inputStyle} maxLength={2000}
+          value={form.tags} disabled={generatingMetadata}
+          onChange={event => setForm({...form, tags: event.target.value})} /></label>
       </div>
       <label className="block"><input type="checkbox" checked={form.made_for_kids}
         onChange={e => setForm({...form, made_for_kids: e.target.checked})} /> Made for kids</label>
@@ -1108,7 +1408,9 @@ function PortraitPublishPanel({genId, version, item, video, channels, title, sou
       }} />
       {!channels.length && <p>Connect a YouTube channel to publish this clip.</p>}
       <button type="button" className={buttonStyle}
-        disabled={busy || !form.channel || !form.title.trim() || (form.include_captions && !/^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(form.caption_language))}
+        disabled={busy || generatingMetadata || !form.channel || !form.title.trim() ||
+          !form.description.trim() || !form.tags.trim() ||
+          (form.include_captions && !/^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(form.caption_language))}
         onClick={() => void submit('publish')}>{busy ? 'Uploading clip…' : `Upload ${form.visibility} clip`}</button>
     </fieldset>}
     {state && ['preparing', 'uploading'].includes(state.status) && <p role="status">Upload in progress for {state.channel}…</p>}
@@ -1141,6 +1443,82 @@ function PortraitPublishPanel({genId, version, item, video, channels, title, sou
 }
 
 
+type TeachingCue = {text: string; start: number; end: number}
+
+function TeachingGraphicsEditor({genId, sourceVersion, duration, player, saved, onOpen}: {
+  genId: string
+  sourceVersion: string
+  duration: number
+  player: React.RefObject<HTMLVideoElement | null>
+  saved?: TeachingCue[]
+  onOpen: (id: string) => void
+}) {
+  const [cues, setCues] = useState<TeachingCue[]>(() => saved ?? [])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const sorted = [...cues].sort((a, b) => a.start - b.start)
+  const valid = sorted.length > 0 && sorted.every((cue, index) =>
+    cue.text.trim() && cue.start >= (sorted[index - 1]?.end ?? 0) && cue.end > cue.start && cue.end <= duration,
+  )
+
+  function update(index: number, patch: Partial<TeachingCue>) {
+    setCues(current => current.map((cue, position) => position === index ? {...cue, ...patch} : cue))
+  }
+
+  async function save() {
+    setBusy(true)
+    setError('')
+    try {
+      const result = await kidsApi.saveTeachingGraphics(genId, sourceVersion, sorted)
+      onOpen(result.gen_id)
+    } catch (error) {
+      setError(apiErrorMessage(error, 'Could not save this cut.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <details className="space-y-3 rounded border bg-white p-3 text-sm">
+    <summary className="cursor-pointer font-medium">Teaching graphics</summary>
+    <p className="text-xs text-neutral-600">Add letters, words or numbers at specific times. The text appears near the top of a new private cut, with the original sound.</p>
+    <fieldset disabled={busy} className="space-y-3">
+      {cues.map((cue, index) => <fieldset key={index} className="space-y-2 rounded border p-2">
+        <legend className="px-1">Graphic {index + 1}</legend>
+        <label className="block">Text
+          <input value={cue.text} maxLength={80} onChange={event => update(index, {text: event.target.value})}
+            className="block w-full rounded border p-1" />
+        </label>
+        <div className="flex flex-wrap gap-3">
+          {(['start', 'end'] as const).map(field => <label key={field}>
+            {field === 'start' ? 'Starts at (seconds)' : 'Ends at (seconds)'}
+            <input type="number" step="0.01" min={0} max={duration} value={cue[field]}
+              onChange={event => update(index, {[field]: Number(event.target.value)})}
+              className="block w-24 rounded border p-1" />
+          </label>)}
+          <button type="button" className="self-end underline" onClick={() =>
+            setCues(current => current.filter((_, position) => position !== index))}>Remove graphic</button>
+        </div>
+      </fieldset>)}
+      {!!cues.length && !valid && <p className="text-xs text-neutral-600">Enter text and choose times that fit the video without overlapping.</p>}
+      <div className="flex flex-wrap gap-3">
+        <button type="button" className="underline" disabled={cues.length >= 30} onClick={() => {
+          const start = Math.min(Math.floor((player.current?.currentTime ?? 0) * 100) / 100, Math.max(0, duration - .1))
+          setCues(current => [...current, {text: '', start, end: Math.min(duration, start + 2)}])
+        }}>Add graphic at playhead</button>
+        <button type="button" className="underline" disabled={cues.length >= 30} onClick={() => {
+          const start = Math.max(0, Math.round((duration - 3) * 100) / 100)
+          setCues(current => [...current, {
+            text: 'A B C D E F G H I J K L M N O P Q R S T U V W X Y Z', start, end: duration,
+          }])
+        }}>Add A–Z closing card</button>
+        <button type="button" className="rounded border px-2 py-1 disabled:opacity-50" disabled={!valid}
+          onClick={() => void save()}>{busy ? 'Rendering graphics…' : 'Save new cut with graphics'}</button>
+      </div>
+    </fieldset>
+    {error && <p role="alert">{error}</p>}
+  </details>
+}
+
 function PortraitExport({genId, sourceVersion, duration, player, captionRevision, channels, title, sourceChannel, lineSelection, initialPortrait}: {
   genId: string; sourceVersion: string; duration: number; player: React.RefObject<HTMLVideoElement | null>; captionRevision: number
   channels: PublishChannel[]; title: string; sourceChannel?: string; lineSelection?: PreviewRange; initialPortrait?: string
@@ -1157,7 +1535,10 @@ function PortraitExport({genId, sourceVersion, duration, player, captionRevision
   const [captions, setCaptions] = useState<PortraitSettings['captions']>('off')
   const [selected, setSelected] = useState<SavedPortrait>()
   const [urls, setUrls] = useState({video: '', captions: ''})
+  const [showSafeArea, setShowSafeArea] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [suggested, setSuggested] = useState<{time: number; framing: CropPosition; reason: string}[]>([])
+  const [suggesting, setSuggesting] = useState(false)
   const [error, setError] = useState('')
   const owner = useAuthStore(state => state.user?.id)
   const queryClient = useQueryClient()
@@ -1174,6 +1555,7 @@ function PortraitExport({genId, sourceVersion, duration, player, captionRevision
 
   function selectPortrait(item?: SavedPortrait) {
     setError('')
+    setSuggested([])
     setSelected(item)
     if (!item) return
     setStart(item.start_seconds)
@@ -1214,12 +1596,11 @@ function PortraitExport({genId, sourceVersion, duration, player, captionRevision
   }, [lineSelection, busy, player, captionRevision])
 
   const positionOptions = <><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></>
-  const visibleChanges = framing === 'fit' ? [] : changes.filter(change => change.time > start && change.time < end)
+  const visibleChanges = changes.filter(change => change.time > start && change.time < end)
   const hasUnsavedCrop = selected && (selected.start_seconds !== start || selected.end_seconds !== end ||
     selected.framing !== framing || selected.captions !== captions ||
     JSON.stringify(selected.changes) !== JSON.stringify(visibleChanges))
   function mark() {
-    if (framing === 'fit') return
     const time = Math.round((player.current?.currentTime ?? 0) * 1000) / 1000
     if (time <= start || time >= end) {
       setError('Pause the widescreen preview inside the excerpt to mark a crop change.')
@@ -1229,6 +1610,18 @@ function PortraitExport({genId, sourceVersion, duration, player, captionRevision
     if (!changes.some(change => change.time === time)) {
       setChanges([...changes, {time, framing}].sort((a, b) => a.time - b.time))
     }
+  }
+  async function suggest() {
+    setSuggesting(true)
+    setError('')
+    try {
+      const result = await kidsApi.suggestPortrait(genId, sourceVersion, start, end)
+      setFraming(result.framing)
+      setChanges(result.changes)
+      setSuggested(result.shots)
+    } catch (issue) {
+      setError(apiErrorMessage(issue, 'Could not suggest framing.'))
+    } finally { setSuggesting(false) }
   }
   async function save() {
     setBusy(true)
@@ -1244,24 +1637,34 @@ function PortraitExport({genId, sourceVersion, duration, player, captionRevision
   }
   return <details ref={editor} open={initialPortrait ? true : undefined} className="space-y-3 rounded border bg-white p-3 text-sm">
     <summary>Make a vertical version · 0 additional Kling units</summary>
-    <fieldset disabled={busy} className="mt-3 space-y-3">
+    <fieldset disabled={busy || suggesting} className="mt-3 space-y-3">
       <div className="flex flex-wrap gap-3">
         <label>Start (seconds)<input ref={startInput} type="number" step="0.001" min="0" max={duration} value={start}
-          className="block rounded border p-1 w-24" onChange={e => setStart(Number(e.target.value))} /></label>
+          className="block rounded border p-1 w-24" onChange={e => { setStart(Number(e.target.value)); setSuggested([]) }} /></label>
         <label>End (seconds)<input type="number" step="0.001" min="0" max={duration} value={end}
-          className="block rounded border p-1 w-24" onChange={e => setEnd(Number(e.target.value))} /></label>
+          className="block rounded border p-1 w-24" onChange={e => { setEnd(Number(e.target.value)); setSuggested([]) }} /></label>
         <label>Opening crop<select className="block rounded border p-1" value={framing}
           onChange={e => setFraming(e.target.value as PortraitSettings['framing'])}>{positionOptions}
           <option value="fit">Fit full shot</option>
         </select></label>
       </div>
-      {framing === 'fit'
-        ? <p className="text-xs text-neutral-600">Keeps the entire widescreen shot inside the vertical frame with space above and below.</p>
-        : <button type="button" className="underline" onClick={mark}>Add crop change at widescreen playhead</button>}
+      <button type="button" className="rounded border px-2 py-1 disabled:opacity-50"
+        disabled={end <= start || start < 0 || end > duration || end - start > 180}
+        onClick={() => void suggest()}>{suggesting ? 'Analysing shots…' : 'Suggest framing by shot'}</button>
+      {!!suggested.length && <details open className="rounded border p-2 text-xs">
+        <summary>Suggested shot framing</summary>
+        <p>Review these estimates in the vertical preview before publishing.</p>
+        <ul className="mt-2 space-y-1">
+          {suggested.map((shot, index) => <li key={index}>{shot.time.toFixed(2)}s · {shot.framing} · {shot.reason}</li>)}
+        </ul>
+      </details>}
+      {framing === 'fit' &&
+        <p className="text-xs text-neutral-600">Keeps the entire widescreen shot inside the vertical frame with space above and below.</p>}
+      <button type="button" className="underline" onClick={mark}>Add crop change at widescreen playhead</button>
       {visibleChanges.map(change => <div className="flex gap-2" key={change.time}>
         <label>Crop at {change.time}s <select value={change.framing} onChange={event => {
           setChanges(changes.map(item => item.time === change.time ? {...item, framing: event.target.value as CropPosition} : item))
-        }}>{positionOptions}</select></label>
+        }}>{positionOptions}<option value="fit">Fit full shot</option></select></label>
         <button type="button" className="underline" aria-label={`Remove crop change at ${change.time}s`}
           onClick={() => setChanges(changes.filter(item => item.time !== change.time))}>Remove</button>
       </div>)}
@@ -1277,18 +1680,28 @@ function PortraitExport({genId, sourceVersion, duration, player, captionRevision
     {!!library.data?.length && <label className="block">Saved vertical clips <select value={selected?.id ?? ''}
       onChange={event => selectPortrait(library.data?.find(entry => entry.id === event.target.value))}>
       <option value="">Choose a clip</option>
-      {library.data.map(item => <option key={item.id} value={item.id}>{item.youtube_video_id ? 'Uploaded · ' : ''}{item.start_seconds}–{item.end_seconds}s · {item.framing} · {item.changes.length} crop changes · captions {item.captions} · {new Date(item.created_at).toLocaleString()}</option>)}
+      {library.data.map(item => <option key={item.id} value={item.id}>
+        {item.youtube_video_id ? 'Uploaded · ' : ''}{item.start_seconds}–{item.end_seconds}s · {item.label || `${item.framing} · ${item.changes.length} crop changes`} · captions {item.captions} · {new Date(item.created_at).toLocaleString()}
+      </option>)}
     </select></label>}
     {error && <p role="alert">{error}</p>}
     {urls.video && selected && <div className="grid items-start gap-4 lg:grid-cols-[minmax(12rem,1fr)_minmax(18rem,2fr)]">
-      <div className="space-y-2"><video ref={portraitPlayer} controls playsInline src={urls.video} className="mx-auto max-h-96 max-w-full rounded-lg bg-black">
-      {urls.captions && <track default kind="captions" label="Timed words" src={urls.captions} />}
-    </video>
+      <div className="space-y-2">
+        <div className="relative mx-auto w-fit">
+          <video ref={portraitPlayer} controls playsInline src={urls.video} className="block max-h-96 max-w-full rounded-lg bg-black">
+            {urls.captions && <track default kind="captions" label="Timed words" src={urls.captions} />}
+          </video>
+          {showSafeArea && <div aria-hidden className="pointer-events-none absolute left-[8%] right-[18%] top-[10%] bottom-[23%] rounded border-2 border-dashed border-white shadow-[0_0_0_1px_#000]" />}
+        </div>
+        <label className="block text-xs"><input type="checkbox" checked={showSafeArea}
+          onChange={event => setShowSafeArea(event.target.checked)} /> Show safe-area guide</label>
+        {showSafeArea && <p className="text-xs text-neutral-600">Keep faces and text inside the guide. App controls can cover the right and bottom edges.</p>}
       <a href={urls.video} download={`${genId}-portrait.mp4`} className="underline">Download vertical clip</a>
       {urls.captions && <a className="ml-3 underline" href={urls.captions} download={`${genId}-portrait.vtt`}>Download caption track</a>}
       </div>
       {hasUnsavedCrop ? <p role="status" className="rounded border bg-neutral-50 p-4 text-sm">
-        This preview shows the saved clip. Save and preview your changes to publish the edited version.
+        This preview shows the saved clip. Save and preview your changes to publish the edited version.{' '}
+        <button type="button" className="underline" disabled={busy} onClick={() => selectPortrait(selected)}>Restore saved settings</button>
       </p> : <PortraitPublishPanel key={selected.id} genId={genId} version={sourceVersion} item={selected}
         video={portraitPlayer} channels={channels} title={title} sourceChannel={sourceChannel} />}
     </div>}
@@ -1367,6 +1780,216 @@ const COVERAGE_PRESETS = [
   { label: 'Every scene', detail: 'Maximum detail', ratio: 1.0 },
 ]
 
+type StoryboardDirectionReview = Awaited<ReturnType<typeof kidsApi.reviewStoryboardDirection>>
+type StoryboardDirectionChange = StoryboardDirectionReview['changes'][number]
+
+function StoryboardDirectionPanel({genId, segments, disabled, onApply, hasRecording}: {
+  genId: string
+  segments: SceneSegment[]
+  disabled: boolean
+  hasRecording: boolean
+  onApply: (signature: string, changes: StoryboardDirectionChange[]) => Promise<boolean>
+}) {
+  const [review, setReview] = useState<StoryboardDirectionReview>()
+  const [snapshot, setSnapshot] = useState('')
+  const [selected, setSelected] = useState<number[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const current = JSON.stringify(segments)
+  const stale = !!review && snapshot !== current
+
+  async function draft() {
+    setBusy(true)
+    setError('')
+    setReview(undefined)
+    try {
+      const result = await kidsApi.reviewStoryboardDirection(genId)
+      setSnapshot(current)
+      setReview(result)
+      setSelected(result.changes.map(change => change.scene_number))
+    } catch (issue) {
+      setError(apiErrorMessage(issue, 'Could not review the storyboard.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function update(scene: number, patch: Partial<StoryboardDirectionChange>) {
+    setReview(previous => previous && ({
+      ...previous,
+      changes: previous.changes.map(change => change.scene_number === scene ? {...change, ...patch} : change),
+    }))
+  }
+
+  return <section aria-label="Cinematic storyboard review" className="space-y-3 rounded border bg-white p-3 text-sm">
+    <div>
+      <h3 className="font-medium">Review the whole storyboard</h3>
+      <p className="text-xs text-neutral-600">AI reviews camera coverage, pacing, screen direction and continuity across shots. Review its suggestions before changing the draft.</p>
+    </div>
+    <button type="button" className="rounded border px-3 py-1.5 disabled:opacity-50"
+      disabled={busy || disabled || !segments.length} onClick={() => void draft()}>
+      {busy ? 'Reviewing storyboard…' : 'Review storyboard with AI · 1 credit'}
+    </button>
+    {error && <p role="alert">{error}</p>}
+    {stale && <p role="status">The storyboard has changed. Request a fresh review for the current shots.</p>}
+    {review && !stale && <>
+      <p>{review.summary}</p>
+      {!review.changes.length && <p className="text-xs text-neutral-600">No shot changes were suggested.</p>}
+      <div className="max-h-[28rem] space-y-3 overflow-y-auto">
+        {review.changes.map(change => {
+          const shot = segments.find(item => item.segment_number === change.scene_number)
+          if (!shot) return null
+          return <fieldset key={change.scene_number} disabled={disabled || busy} className="space-y-2 rounded border p-3">
+            <label className="flex items-center gap-2 font-medium">
+              <input type="checkbox" checked={selected.includes(change.scene_number)} onChange={event => {
+                const enabled = event.currentTarget.checked
+                setSelected(previous => enabled ? [...previous, change.scene_number] : previous.filter(id => id !== change.scene_number))
+              }} /> Apply shot {change.scene_number}
+            </label>
+            {change.reason && <p className="text-xs text-neutral-600">{change.reason}</p>}
+            <div className="grid gap-2 sm:grid-cols-2">
+              <div><p className="text-xs font-medium">Current action and camera</p>
+                <p className="whitespace-pre-wrap text-xs">{shot.visual_keyword}</p></div>
+              <label className="block text-xs font-medium">Suggested action and camera
+                <textarea className="mt-1 block w-full rounded border p-2 font-normal" rows={4} maxLength={1800}
+                  value={change.visual_keyword} onChange={event => update(change.scene_number, {visual_keyword: event.target.value})} />
+              </label>
+            </div>
+            {change.performance_note !== undefined && <label className="block text-xs font-medium">Suggested performance
+              {shot.performance_note && <span className="block font-normal text-neutral-600">Current · {shot.performance_note}</span>}
+              <textarea className="mt-1 block w-full rounded border p-2 font-normal" rows={2} maxLength={300}
+                value={change.performance_note} onChange={event => update(change.scene_number, {performance_note: event.target.value})} />
+            </label>}
+            {change.continue_from_previous !== undefined && <p className="text-xs">
+              Suggested transition · {change.continue_from_previous ? 'Continue previous shot' : 'Deliberate cut'}
+            </p>}
+          </fieldset>
+        })}
+      </div>
+      {hasRecording && selected.length > 0 && <p className="text-xs text-neutral-600">Review and approve the rough cut again after changing the storyboard.</p>}
+      <div className="flex flex-wrap gap-3">
+        <button type="button" className="rounded border px-3 py-1.5 disabled:opacity-50"
+          disabled={busy || disabled || !selected.length || review.changes.some(change => selected.includes(change.scene_number) && !change.visual_keyword.trim())}
+          onClick={async () => {
+            setBusy(true)
+            try {
+              if (await onApply(review.signature, review.changes.filter(change => selected.includes(change.scene_number)))) {
+                setReview(undefined)
+              } else {
+                setError('Could not apply the selected suggestions. Review the current storyboard and try again.')
+              }
+            } finally { setBusy(false) }
+          }}>Apply selected shot suggestions</button>
+        <button type="button" disabled={busy} onClick={() => setReview(undefined)}>Dismiss review</button>
+      </div>
+    </>}
+  </section>
+}
+
+function ShotDirectionHelp({genId, context, disabled, onApply}: {
+  genId: string
+  context: string
+  disabled: boolean
+  onApply: (patch: Pick<SceneSegment, 'visual_keyword' | 'performance_note'>) => Promise<void>
+}) {
+  const [result, setResult] = useState<{context: string; draft: Awaited<ReturnType<typeof kidsApi.draftShotDirection>>}>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const draft = result?.context === context ? result.draft : undefined
+  return <div className="space-y-2 text-xs">
+    <button type="button" className="rounded border px-2 py-1" disabled={busy || disabled} onClick={async () => {
+      setBusy(true)
+      setError('')
+      setResult(undefined)
+      try {
+        setResult({context, draft: await kidsApi.draftShotDirection(genId, context.slice(0, 4000))})
+      } catch (error) {
+        setError(apiErrorMessage(error, 'Could not draft shot direction.'))
+      } finally {
+        setBusy(false)
+      }
+    }}>{busy ? 'Drafting…' : 'Draft shot direction · 1 credit'}</button>
+    {error && <p role="alert">{error}</p>}
+    {draft && <div className="space-y-2 rounded border bg-neutral-50 p-2">
+      <p className="whitespace-pre-wrap"><strong>Action and camera</strong><br />{draft.visual_keyword}</p>
+      {draft.performance_note && <p><strong>Performance</strong><br />{draft.performance_note}</p>}
+      <button type="button" disabled={disabled} onClick={async () => {
+        await onApply(draft)
+        setResult(undefined)
+      }}>Apply shot direction</button>
+      <button type="button" className="ml-3" onClick={() => setResult(undefined)}>Dismiss suggestion</button>
+    </div>}
+  </div>
+}
+
+function ShotAudioSource({shot, cast, mode, hasRecording}: {
+  shot: SceneSegment
+  cast: CharProfile[]
+  mode?: string
+  hasRecording: boolean
+}) {
+  const speaker = shot.speaker?.trim()
+  const profile = speaker && cast.find(item => item.profile_name.trim().toLowerCase() === speaker.toLowerCase())
+  let source: string
+  if (hasRecording) {
+    source = 'Approved recording'
+  } else if (mode === 'music') {
+    source = 'Music soundtrack · Lip sync needs review'
+  } else if (mode === 'voice') {
+    source = 'Episode narrator'
+  } else if (mode === 'dialogue') {
+    source = speaker
+      ? `${speaker} · ${profile && profile.voice_assignments?.[profile.profile_name] ? 'Saved dialogue voice' : 'No saved dialogue voice on this profile'}`
+      : 'Dialogue · No speaker selected'
+  } else if (mode === 'native') {
+    source = speaker
+      ? `${speaker} · ${profile && profile.kling_voice_id ? 'Saved Kling voice' : 'No saved Kling voice on this profile'}`
+      : 'Kling native sound · No speaker selected'
+  } else {
+    return null
+  }
+  return <p className="text-xs text-neutral-600">Planned audio · {source}</p>
+}
+
+const TEACHING_TEXT = /\b(alphabet|abc|letters?|spelling|spell out|on-screen text|word cards?|number cards?)\b/i
+
+function StoryboardReferences({data, shots}: {data: GenData; shots: SceneSegment[]}) {
+  const profiles = episodeProfiles(data)
+  const setting = data.episode_setting || data.series_card?.setting || data.kling_prompt?.world_description
+  const settingArtwork = data.episode_setting ? undefined : data.series_card?.setting_artwork
+  const outfits = shots.filter(shot => shot.wardrobe?.trim())
+  if (!profiles.length && !setting && !settingArtwork && !outfits.length) return null
+
+  return <details className="space-y-3 rounded border p-3 text-sm">
+    <summary className="cursor-pointer font-medium">Cast, wardrobe and setting references</summary>
+    {setting && <p><strong>Setting</strong> · {setting}</p>}
+    {settingArtwork && <img className="h-24 rounded object-contain" src={settingArtwork}
+      alt="Setting reference for this episode" />}
+    {!!profiles.length && <ul className="grid gap-2 sm:grid-cols-2">
+      {profiles.map(profile => {
+        const member = data.series_card?.cast.find(entry => entry.name === profile.profile_name)
+        return <li key={profile.id ?? profile.profile_name} className="flex items-start gap-2 rounded border p-2">
+          {profile.image_data_url && <img className="h-14 w-14 rounded object-cover"
+            src={profile.image_data_url} alt={`${profile.profile_name} saved reference`} loading="lazy" />}
+          <div>
+            <strong>{profile.profile_name}</strong>
+            <p className="text-xs text-neutral-600">{member?.outfit || 'No outfit saved in the series card'}</p>
+            {!profile.image_data_url && <p className="text-xs">No reference image saved</p>}
+          </div>
+        </li>
+      })}
+    </ul>}
+    {shots.some((shot, index) => {
+      const previous = shots[index - 1]?.wardrobe?.trim().toLowerCase()
+      const current = shot.wardrobe?.trim().toLowerCase()
+      return previous && current && previous !== current
+    }) && <p className="text-xs text-neutral-600">Wardrobe directions change between some neighboring shots. Check that each change is intentional.</p>}
+    {!!outfits.length && <ul className="space-y-1 text-xs">
+      {outfits.map(shot => <li key={shot.segment_number}><strong>Shot {shot.segment_number}</strong> · {shot.wardrobe}</li>)}
+    </ul>}
+  </details>
+}
+
 function ReviewCard({
   genData,
   genId,
@@ -1379,6 +2002,7 @@ function ReviewCard({
   coverage,
   onCoverageChange,
   onStoryboardChanged,
+  onOpenProject,
   resolution,
   onResolutionChange,
   quote,
@@ -1393,6 +2017,7 @@ function ReviewCard({
   creditsCost?: number | null
   coverage: number
   onStoryboardChanged: (data: GenData) => void
+  onOpenProject: (id: string) => Promise<void>
   onCoverageChange: (ratio: number) => void
   resolution: AnimationResolution
   onResolutionChange: (res: AnimationResolution) => void
@@ -1400,6 +2025,8 @@ function ReviewCard({
 }) {
   const [showSegments, setShowSegments] = useState(true)
   const kp = genData.kling_prompt
+  const approvedRoughCut = genData.rough_cut
+  const usesNativeAudio = genData.audio_mode === 'native' && !approvedRoughCut
 
   // Local copy so edits and reorders render immediately. The backend persists
   // the same values and the render worker reads them from there, so this state
@@ -1407,6 +2034,7 @@ function ReviewCard({
   const [segments, setSegments] = useState<SceneSegment[]>(
     () => genData.kling_prompt?.segments ?? [],
   )
+  const [roughCutRevision, setRoughCutRevision] = useState(0)
   const [busyScene, setBusyScene] = useState<number | null>(null)
   const [savedScene, setSavedScene] = useState<number | null>(null)
   const [sceneError, setSceneError] = useState<string | null>(null)
@@ -1525,6 +2153,9 @@ function ReviewCard({
         narration: patch.narration,
         visualKeyword: patch.visual_keyword,
         performanceNote: patch.performance_note,
+        audioDirection: patch.audio_direction,
+        supportingCast: patch.supporting_cast,
+        wardrobe: patch.wardrobe,
         visibleCast: patch.visible_cast,
         continueFromPrevious: patch.continue_from_previous,
         speaker: patch.speaker,
@@ -1569,6 +2200,7 @@ function ReviewCard({
     try {
       const res = await kidsApi.reorderScenes({ genId, order })
       setSegments(res.segments)
+      setRoughCutRevision(revision => revision + 1)
       setQuality(res.quality)
     } catch (e) {
       setSceneError(sceneErrorText(e))
@@ -1576,6 +2208,19 @@ function ReviewCard({
       setBusyScene(null)
     }
   }
+
+  const timingWarnings = quality?.warnings?.filter(issue =>
+    issue.code === 'narration_too_dense' && !!issue.scene && !!segments[issue.scene - 1],
+  ) ?? []
+  const [timingFocus, setTimingFocus] = useState<number>()
+  const lineInputs = useRef(new Map<number, HTMLTextAreaElement>())
+  const lineBeforeEdit = useRef<string | undefined>(undefined)
+
+  useEffect(() => {
+    if (timingFocus === undefined || !showSegments) return
+    lineInputs.current.get(timingFocus)?.focus()
+    setTimingFocus(undefined)
+  }, [showSegments, timingFocus])
 
   // W8: block approval up front when the balance can't cover the episode; the
   // backend would 402 anyway -- this avoids a pointless click.
@@ -1617,6 +2262,65 @@ function ReviewCard({
           </p>
         </div>
       )}
+      {genData.sample_of && <section className="rounded border p-3 text-sm space-y-1">
+        <p>Animation sample · shots {genData.sample_shots?.join(', ')}. The full episode is available separately.</p>
+        <button type="button" className="underline" onClick={() => void onOpenProject(genData.sample_of!)}>Return to full storyboard</button>
+      </section>}
+      <StoryboardReferences data={genData} shots={segments} />
+      <StoryboardDirectionPanel key={genId} genId={genId} segments={segments}
+        disabled={busyScene !== null || approving} hasRecording={!!approvedRoughCut}
+        onApply={async (signature, changes) => {
+          setBusyScene(-1)
+          setSceneError(null)
+          try {
+            const updated: GenData = await kidsApi.applyStoryboardDirection(genId, signature, changes)
+            setSegments(updated.kling_prompt?.segments ?? [])
+            setQuality(updated.quality_report)
+            setRoughCutRevision(revision => revision + 1)
+            onStoryboardChanged(updated)
+            return true
+          } catch (issue) {
+            setSceneError(apiErrorMessage(issue, 'Could not apply storyboard suggestions.'))
+            return false
+          } finally {
+            setBusyScene(null)
+          }
+        }} />
+
+      {!!timingWarnings.length && <section aria-label="Line timing review" className="space-y-2 rounded border border-amber-300 p-3 text-sm">
+        <h3 className="font-medium">Lines to check before rendering</h3>
+        <p className="text-xs text-neutral-600">These estimates use word count and shot length. Listen for pauses, delivery and singing pace during preview.</p>
+        <ul className="space-y-2 text-xs">
+          {timingWarnings.map(issue => {
+            const shot = segments[(issue.scene ?? 0) - 1]
+            return <li key={shot.segment_number} className="flex flex-wrap items-center gap-2">
+              <span>{issue.message}</span>
+              <button type="button" className="underline" onClick={() => {
+                setShowSegments(true)
+                setTimingFocus(shot.segment_number)
+              }}>Review line in shot {shot.segment_number}</button>
+            </li>
+          })}
+        </ul>
+      </section>}
+
+      {segments.some(shot => TEACHING_TEXT.test(shot.visual_keyword)) && <details className="rounded border p-3 text-sm">
+        <summary className="cursor-pointer font-medium">Teaching text to review</summary>
+        <p className="mt-2">Check spelling, order, and timing against the spoken line. Use a separate text graphic when the generated text needs to be exact. Check the final text at phone size.</p>
+        <ul className="mt-2 space-y-1 text-xs">
+          {segments.filter(shot => TEACHING_TEXT.test(shot.visual_keyword)).map(shot =>
+            <li key={shot.segment_number}><strong>Shot {shot.segment_number}</strong> · {shot.visual_keyword}
+              <span className="block text-neutral-600">Review window · {shot.duration_seconds ?? 5}s
+                {shot.narration.trim() ? ` · Spoken line: ${shot.narration}` : ' · No spoken line'}
+              </span>
+            </li>)}
+        </ul>
+      </details>}
+      <StoryboardRoughCut key={`${genId}:${roughCutRevision}`} genId={genId} shots={segments} cast={episodeProfiles(genData)}
+        onApprovalChanged={saved => onStoryboardChanged({...genData, rough_cut: saved, kling_prompt: {...kp, segments}})}
+        settingImage={genData.episode_setting ? undefined : genData.series_card?.setting_artwork}
+        vertical={genData.aspect_ratio === '9:16'} song={genData.purpose === 'rhyme'}
+        onOpenSample={!genData.sample_of ? onOpenProject : undefined} />
       {genData.purpose === 'rhyme' && <details className="space-y-3 rounded border bg-white p-3 text-sm">
         <summary className="cursor-pointer font-medium">Add saved characters</summary>
         <p className="text-xs text-neutral-600">Add a saved character to a song shot alongside its planned cast. The lyric and singer stay the same.</p>
@@ -1677,7 +2381,7 @@ function ReviewCard({
           klingUnits={quote?.kling_units}
           klingUnitsPerClip={quote?.kling_units_per_clip}
           generatedClips={quote?.clips}
-          outputDuration={genData.audio_mode === 'native' ? quote?.generated_seconds : undefined}
+          outputDuration={approvedRoughCut?.durations.reduce((total, seconds) => total + seconds, 0) ?? (usesNativeAudio ? quote?.generated_seconds : undefined)}
           byokProviders={quote?.byok_providers}
           resolution={quote?.resolution ?? resolution}
           credits={quote?.credits ?? creditsCost ?? null}
@@ -1688,7 +2392,7 @@ function ReviewCard({
       <div>
         <div className="flex items-center justify-between mb-1.5">
           <p className="text-[11px] font-medium text-[#525252] uppercase tracking-wide">
-            {genData.audio_mode === 'dialogue'
+            {approvedRoughCut ? 'Storyboard script' : genData.audio_mode === 'dialogue'
               ? 'Character Dialogue'
               : genData.audio_mode === 'voice'
                 ? 'Narration Script'
@@ -1705,7 +2409,7 @@ function ReviewCard({
           className="w-full px-3 py-2 text-[12px] text-[#0A0A0A] bg-[#FAFAFA] border border-[#E5E5E5] rounded-md resize-none font-mono leading-relaxed"
         />
         <p className="text-[10px] text-[#A3A3A3] mt-1">
-          {genData.audio_mode === 'voice'
+          {approvedRoughCut ? 'Final render uses the approved recording and shot timings.' : genData.audio_mode === 'voice'
             ? 'Narration is synchronized one line per scene. Read-only - edit individual scene lines below.'
             : genData.audio_mode === 'dialogue'
               ? 'Each scene names the speaking character and uses their saved voice ID.'
@@ -1820,14 +2524,35 @@ function ReviewCard({
                             {speakers.map(s => <option key={s} value={s} />)}
                           </datalist>
                         </div>
-                        {seg.performance_type && <label className="block text-xs">Performance direction
+                        <ShotAudioSource shot={seg} cast={episodeProfiles(genData)}
+                          mode={genData.audio_mode} hasRecording={!!approvedRoughCut} />
+                        {usesNativeAudio && <div className="space-y-1">
+                          <label className="block text-xs">Native audio direction
+                            <textarea key={seg.audio_direction ?? ''} defaultValue={seg.audio_direction ?? ''} maxLength={960}
+                              rows={2} className="block w-full rounded border p-2"
+                              onBlur={event => {
+                                if (event.currentTarget.value !== (seg.audio_direction ?? '')) {
+                                  void saveScene(seg, {audio_direction: event.currentTarget.value})
+                                }
+                              }} />
+                          </label>
+                          <CreativeHelp field="audio direction" value={seg.audio_direction ?? ''} projectId={genId}
+                            context={JSON.stringify({line: seg.narration, speaker: seg.speaker, action: seg.visual_keyword,
+                              duration: seg.duration_seconds ?? 5, performance: seg.performance_type})}
+                            disabled={busyScene !== null || approving}
+                            onApply={value => void saveScene(seg, {audio_direction: value})} />
+                        </div>}
+                        {seg.performance_type && <div><label className="block text-xs">Performance direction
                           <input className="block w-full border rounded p-2" value={seg.performance_note ?? ''} maxLength={300}
                             placeholder={seg.performance_type === 'sing' ? 'Joyful lift; clap on the word “four”' : 'Quiet surprise; pause before the reply'}
                             onChange={event => setSegments(current => current.map(s => s.segment_number === seg.segment_number ? {...s, performance_note: event.target.value} : s))}
                             onBlur={() => saveScene(seg, {performance_note: seg.performance_note || ''})} />
-                        </label>}
+                        </label><CreativeHelp field="performance" projectId={genId} value={seg.performance_note ?? ''}
+                          context={JSON.stringify({line: seg.narration, speaker: seg.speaker, action: seg.visual_keyword, seconds: seg.duration_seconds ?? 5})}
+                          disabled={busyScene !== null || approving}
+                          onApply={value => void saveScene(seg, {performance_note: value})} /></div>}
                         {!!genData.character_profile_names?.length && <fieldset className="flex flex-wrap gap-3 text-xs">
-                          <legend>Characters visible in this shot</legend>
+                          <legend>Saved characters visible in this shot</legend>
                           {genData.purpose === 'rhyme' && <p className="w-full text-neutral-600">
                             Unchecked characters stay off screen. The singer can still be heard.
                           </p>}
@@ -1839,6 +2564,32 @@ function ReviewCard({
                                 ? [...cast, name] : cast.filter(member => member !== name) })} /> {name}</label>
                           })}
                         </fieldset>}
+                        {episodeProfiles(genData).some(profile => profile.image_data_url) && (
+                          <div className="flex flex-wrap gap-2">
+                            {episodeProfiles(genData).filter(profile => profile.image_data_url &&
+                              (!seg.visible_cast || seg.visible_cast.includes(profile.profile_name))).map(profile => (
+                              <img key={profile.profile_name} src={profile.image_data_url}
+                                alt={`${profile.profile_name} reference`} loading="lazy"
+                                className="h-10 w-10 rounded border object-cover" />
+                            ))}
+                          </div>
+                        )}
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {([['supporting_cast', 'Supporting cast', 'Classmates in the rear seats'],
+                             ['wardrobe', 'Wardrobe', 'Everyone wears navy school uniforms']] as const).map(([field, label, example]) => (
+                            <div key={field}><label className="block text-xs">{label}
+                              <input key={seg[field]} defaultValue={seg[field] || ''} maxLength={400} placeholder={example}
+                                className="block w-full rounded border p-2"
+                                onBlur={event => {
+                                  const value = event.currentTarget.value.trim()
+                                  if (value !== (seg[field] || '')) void saveScene(seg, {[field]: value})
+                                }} />
+                            </label><CreativeHelp field={field === 'wardrobe' ? 'wardrobe' : 'supporting cast'} projectId={genId} value={seg[field] ?? ''}
+                              context={JSON.stringify({action: seg.visual_keyword, cast: seg.visible_cast, wardrobe: seg.wardrobe})}
+                              disabled={busyScene !== null || approving}
+                              onApply={value => void saveScene(seg, {[field]: value})} /></div>
+                          ))}
+                        </div>
                         {i > 0 && quote?.video_provider === 'kling' &&
                           ['kling-4.0', 'kling-4.0-flash'].includes(quote.video_model ?? '') && (
                             <label className="flex items-center gap-2 text-[11px] text-[#525252]">
@@ -1851,16 +2602,36 @@ function ReviewCard({
                             </label>
                           )}
                         <textarea
+                          ref={element => {
+                            if (element) lineInputs.current.set(seg.segment_number, element)
+                            else lineInputs.current.delete(seg.segment_number)
+                          }}
                           readOnly={!!genData.locked_lyrics}
                           value={seg.narration}
                           onChange={e => setSegments(prev => prev.map(s =>
                             s.segment_number === seg.segment_number
                               ? { ...s, narration: e.target.value } : s))}
-                          onBlur={e => saveScene(seg, { narration: e.target.value })}
+                          onFocus={event => { lineBeforeEdit.current = event.currentTarget.value }}
+                          onBlur={event => {
+                            if (!genData.locked_lyrics && lineBeforeEdit.current !== event.currentTarget.value) {
+                              void saveScene(seg, {narration: event.currentTarget.value})
+                            }
+                          }}
                           rows={2}
                           placeholder="Narration"
                           className="w-full px-2 py-1 text-[11px] italic text-[#525252] bg-white border border-[#E5E5E5] rounded resize-none focus:outline-none focus:border-[#0A0A0A]"
                         />
+                        {timingWarnings.some(issue => issue.scene === i + 1) && <p className="text-xs text-amber-800">
+                          {genData.locked_lyrics
+                            ? 'Check the sung phrasing and timing for this approved lyric.'
+                            : 'Consider shortening this line or giving it more time.'}
+                        </p>}
+                        {!genData.locked_lyrics && <>
+                        <CreativeHelp field="dialogue" projectId={genId} value={seg.narration}
+                          context={JSON.stringify({shot: seg.segment_number, seconds: seg.duration_seconds ?? 5, action: seg.visual_keyword, line: seg.narration, speaker: seg.speaker, wardrobe: seg.wardrobe, cast: seg.visible_cast})}
+                          disabled={busyScene !== null || approving}
+                          onApply={value => void saveScene(seg, {narration: value})} />
+                        </>}
                         <textarea
                           value={seg.visual_keyword}
                           onChange={e => setSegments(prev => prev.map(s =>
@@ -1871,6 +2642,18 @@ function ReviewCard({
                           placeholder="What is on screen"
                           className="w-full px-2 py-1 text-[11px] text-[#0A0A0A] bg-white border border-[#E5E5E5] rounded resize-none focus:outline-none focus:border-[#0A0A0A]"
                         />
+                        <ShotDirectionHelp key={genId} genId={genId}
+                          context={JSON.stringify({
+                            title: genData.title, purpose: genData.purpose, cast: genData.character_profile_names,
+                            shot: seg, previousAction: segments[i - 1]?.visual_keyword?.slice(0, 500),
+                            nextAction: segments[i + 1]?.visual_keyword?.slice(0, 500),
+                          })}
+                          disabled={busyScene !== null || approving}
+                          onApply={patch => saveScene(seg, patch)} />
+                        <CreativeHelp field="visible action" projectId={genId} value={seg.visual_keyword}
+                          context={JSON.stringify({shot: seg.segment_number, seconds: seg.duration_seconds ?? 5, action: seg.visual_keyword, line: seg.narration, speaker: seg.speaker, wardrobe: seg.wardrobe, cast: seg.visible_cast})}
+                          disabled={busyScene !== null || approving}
+                          onApply={value => void saveScene(seg, {visual_keyword: value})} />
                       </div>
                     ))}
                   </div>
@@ -1919,7 +2702,7 @@ function ReviewCard({
         <div className="border border-[#E5E5E5] rounded-md p-3 space-y-2">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <p className="text-[11px] font-medium text-[#525252] uppercase tracking-wide">
-              {genData.audio_mode === 'native' ? 'Generated scenes / length' : 'Animation quality'}
+              {usesNativeAudio ? 'Generated scenes / length' : 'Animation quality'}
             </p>
             <span className="text-[10px] text-[#525252]">
               {coverageClips} of {segments.length} scenes
@@ -1931,7 +2714,7 @@ function ReviewCard({
               <button
                 key={p.label}
                 onClick={() => onCoverageChange(p.ratio)}
-                disabled={(!!genData.locked_lyrics && p.ratio !== 1) || busyScene !== null || approving}
+                disabled={((!!genData.locked_lyrics || !!genData.sample_of) && p.ratio !== 1) || busyScene !== null || approving}
                 className={`h-8 text-[10px] rounded border transition-colors disabled:opacity-40 ${
                   coverage === p.ratio
                     ? 'border-[#0A0A0A] bg-[#0A0A0A] text-white'
@@ -1965,7 +2748,7 @@ function ReviewCard({
             })}
           </div>
           <p className="text-[10px] text-[#A3A3A3]">
-            {genData.audio_mode === 'native'
+            {approvedRoughCut ? 'Final picture follows the approved rough-cut timing. Longer shots can hold on the last frame.' : usesNativeAudio
               ? `Native output: ${quote?.generated_seconds ?? coverageClips * 5} seconds from ${coverageClips} generated clips, played once with their original sound. No repeats, holds or soundtrack replacement.`
               : 'Scenes without their own clip hold the previous one for the full scene duration.'}
             {' '}1080p clips cost more to generate than 720p.
@@ -1985,6 +2768,26 @@ function ReviewCard({
         </div>
       )}
 
+      {quote?.picks?.length && quote.clips < segments.length ? <p className="text-sm">
+        Scheduled for this preview · {quote.picks.map(index => segments[index]?.segment_number ?? index + 1).join(', ')}
+      </p> : null}
+      {quote?.retry_video && <section aria-label="Retry estimate" className="space-y-1 rounded border p-3 text-sm">
+        <p><strong>Reusable shots</strong> · {quote.retry_video.reusable_shots.join(', ') || 'None found'}</p>
+        <p><strong>Shots still needed</strong> · {quote.retry_video.missing_shots.join(', ') || 'None'}</p>
+        <p><strong>Estimated new video usage</strong> · {quote.retry_video.kling_units != null
+          ? `${quote.retry_video.kling_units} Kling units` : `$${quote.retry_video.video_cost_usd.toFixed(2)} provider cost`}</p>
+        <p className="text-xs text-neutral-600">{quote.full_render_credits != null
+          ? `Reduced reservation · ${quote.credits} credits (full render: ${quote.full_render_credits}). Includes applicable audio and metadata costs. If a quoted cache hit becomes unavailable, rendering stops before regenerating it.`
+          : 'No reusable video discount is available for this quote. Audio is priced separately.'}</p>
+      </section>}
+      {quote && <dl aria-label="Render estimate" className="grid grid-cols-2 gap-3 rounded border p-3 text-sm sm:grid-cols-4">
+        <div><dt>Generated footage</dt><dd>{quote.clips} of {segments.length} shots · {quote.generated_seconds}s</dd></div>
+        <div><dt>Provider</dt><dd className="capitalize">{quote.video_provider} · {quote.resolution}</dd>
+          {quote.video_provider === 'kling' && quote.kling_units != null &&
+            <dd>{quote.kling_units} Kling units</dd>}</div>
+        <div><dt>Vidora estimate</dt><dd>{quote.credits} credits</dd></div>
+        <div><dt>Vidora balance</dt><dd>{creditsRemaining ?? quote.credits_remaining ?? 'Unavailable'}</dd></div>
+      </dl>}
       <div className="flex items-center justify-between pt-1">
         <button
           onClick={onBack}
@@ -2001,7 +2804,7 @@ function ReviewCard({
             ? <Loader2 size={13} strokeWidth={1.5} className="animate-spin" />
             : <Check size={13} strokeWidth={1.5} />
           }
-          Approve & Render Private Preview
+          {genData.sample_of ? 'Render animation sample' : coverage === 1 ? 'Render full episode' : `Render preview · ${coverageClips ?? 0} generated shots`}
         </button>
       </div>
     </div>
@@ -2355,6 +3158,55 @@ function StorySeriesLibrary({onOpen}: {onOpen: (id: string, continueSeries?: boo
   </details>
 }
 
+function FinishedCutReview({genId, sourceVersion, duration, onPlayRange, onRepair}: {
+  genId: string
+  sourceVersion: string
+  duration: number
+  onPlayRange: (range: PreviewRange) => Promise<void>
+  onRepair?: (time: number) => void
+}) {
+  const [report, setReport] = useState<Awaited<ReturnType<typeof kidsApi.reviewFinishedCut>>>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function analyse() {
+    setBusy(true)
+    setReport(undefined)
+    setError('')
+    try {
+      setReport(await kidsApi.reviewFinishedCut(genId, sourceVersion))
+    } catch (issue) {
+      setError(apiErrorMessage(issue, 'Could not check the finished cut.'))
+    } finally { setBusy(false) }
+  }
+  return <section aria-label="Finished cut quality review" className="space-y-2 rounded border p-3 text-sm">
+    <h3 className="font-medium">Check finished video</h3>
+    <p className="text-xs text-neutral-600">Scan the rendered picture and sound for black frames, held images, quiet intervals and recorded voice fallbacks. Character likeness, lip sync, spelling and story quality still need a viewing pass.</p>
+    <button type="button" className="rounded border px-3 py-1 disabled:opacity-50" disabled={busy}
+      onClick={() => void analyse()}>{busy ? 'Checking video…' : 'Check video quality'}</button>
+    {error && <p role="alert">{error}</p>}
+    {report && <>
+      <p className="text-xs">{report.width} × {report.height} · {report.duration.toFixed(2)}s · {report.has_audio ? 'Audio present' : 'No audio stream'}</p>
+      {!report.issues.length && <p>No technical issues detected by this scan.</p>}
+      <ol className="max-h-80 space-y-2 overflow-y-auto">
+        {report.issues.map((issue, index) => {
+          const start = Math.max(0, Math.min(issue.start, duration))
+          const end = Math.min(duration, Math.max(issue.end, start + .25))
+          return <li key={index} className="space-y-1 rounded border p-2 text-xs">
+            <p><strong>{start.toFixed(2)}–{end.toFixed(2)}s</strong> · {issue.message}</p>
+            <div className="flex flex-wrap gap-3">
+              <button type="button" className="underline" disabled={end <= start} onClick={() => {
+                setError('')
+                void onPlayRange({start, end}).catch(() => setError('Could not play this interval.'))
+              }}>Play flagged interval</button>
+              {onRepair && end > start && <button type="button" className="underline" onClick={() => onRepair(start)}>Review correction</button>}
+            </div>
+          </li>
+        })}
+      </ol>
+    </>}
+  </section>
+}
+
 function MovieShotReview({genId, sourceVersion, player, hasInitialSeek, scenes, duration, playRange, makeClip, onRepair, isMovie}: {
   genId: string; sourceVersion: string; player: React.RefObject<HTMLVideoElement | null>
   hasInitialSeek: boolean; scenes: SceneSegment[]; duration: number; playRange: PlayPreviewRange
@@ -2507,6 +3359,12 @@ function MovieShotReview({genId, sourceVersion, player, hasInitialSeek, scenes, 
       </label>
       <p className="text-xs text-neutral-600">Scene {shot.scene_index + 1} · {shot.start.toFixed(2)}–{shot.end.toFixed(2)} s</p>
       <div className="flex flex-wrap gap-3">
+        {onRepair && <button type="button" className="underline" disabled={repairing} onClick={() => {
+          remember(index)
+          setManualRange({start: shot.start, end: shot.end})
+          setError('')
+          setManualOpen(true)
+        }}>Repair this shot</button>}
         {index > 0 && <button type="button" className="underline" onClick={() => void playWith(index - 1)}>Play with previous shot</button>}
         {index + 1 < shots.length && <button type="button" className="underline" onClick={() => void playWith(index + 1)}>Play with next shot</button>}
         {makeClip && <button type="button" className="underline" onClick={() => {
@@ -2557,6 +3415,10 @@ function PublishForm({
   const player = useRef<HTMLVideoElement>(null)
   const playRange = usePreviewRangePlayback(player, previewUrl)
   const [previewDuration, setPreviewDuration] = useState(0)
+  const pictureDuration = result.animation?.duration_seconds
+  const portraitDuration = typeof pictureDuration === 'number' && Number.isFinite(pictureDuration) && pictureDuration > 0
+    ? Math.min(previewDuration, Math.floor(pictureDuration * 1000) / 1000)
+    : previewDuration
   const workspaceStorage = `vidora.kids.workspace.${genId}.${genData.result?.video?.path}`
   const [workspace, setWorkspace] = useState<StudioWorkspace>(() => {
     if (initialPortrait) return 'clips'
@@ -2607,9 +3469,9 @@ function PublishForm({
   }
   const sequelStorage = `vidora.sequel.${ownerId}.${genId}.${sourceVersion}`
   const [sequel, setSequel] = useState(() => {
-    const initial: {title: string; ending: string; idea: string; setting: string; key: string; revision: number} = {
+    const initial: {title: string; ending: string; idea: string; setting: string; key: string; revision: number; duration: number} = {
       title: '', ending: savedSummary?.text ?? closingSceneDraft(genData),
-      idea: '', setting: '', key: crypto.randomUUID(), revision: savedSummary?.revision ?? 0,
+      idea: '', setting: '', key: crypto.randomUUID(), revision: savedSummary?.revision ?? 0, duration: 20,
     }
     try {
       const draft = JSON.parse(localStorage.getItem(sequelStorage) || '{}')
@@ -2654,6 +3516,25 @@ function PublishForm({
     } finally { setSavingBrief(false) }
   }
 
+  async function draftNextIdea() {
+    if (draftingIdea || !ending.trim()) return
+    setDraftingIdea(true)
+    setIdeaError('')
+    try {
+      const result = await kidsApi.draftSequelIdea(genId, sourceVersion, {
+        summary: ending,
+        title: sequel.title,
+        idea: sequel.idea,
+        setting: sequel.setting,
+        durationSeconds: sequel.duration,
+      })
+      if (!result.idea?.trim()) throw new Error('The AI returned an empty scene outline.')
+      setSequel(current => ({...current, idea: result.idea.trim()}))
+    } catch (error) {
+      setIdeaError(apiErrorMessage(error, 'Could not draft a scene outline. Your current idea is unchanged.'))
+    } finally { setDraftingIdea(false) }
+  }
+
   const { title: nextTitle, ending, idea: nextIdea } = sequel
   const summaryConfirmed = !!savedSummary && ending.trim() === savedSummary.text
   const storySummaryInput = useRef<HTMLTextAreaElement>(null)
@@ -2673,6 +3554,8 @@ function PublishForm({
   }, [ownerId, genData.purpose, sequelStorage, sequel])
   const [starting, setStarting] = useState(false)
   const [savingSummary, setSavingSummary] = useState(false)
+  const [draftingIdea, setDraftingIdea] = useState(false)
+  const [ideaError, setIdeaError] = useState('')
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [generatingMetadata, setGeneratingMetadata] = useState(false)
   const [metadataError, setMetadataError] = useState<string | null>(null)
@@ -2746,9 +3629,9 @@ function PublishForm({
         draftKey: sequel.key, predecessorId: genId, predecessorVersion: sourceVersion, summaryRevision: savedSummary?.revision, seriesCardRevision: savedCard?.revision ?? 0,
         episodeSetting: savedCard ? sequel.setting.trim() || undefined : undefined,
         title: nextTitle, outline: nextIdea, channel: genData.channel, purpose: 'movie',
-        style: genData.style, audioMode: genData.audio_mode ?? 'native',
+        style: genData.style, audioMode: 'native',
         aspectRatio: genData.aspect_ratio === '16:9' ? '16:9' : '9:16',
-        targetDurationSeconds: 20,
+        targetDurationSeconds: sequel.duration,
       })
       if (!result.gen_id) throw new Error('Could not start the next episode.')
       localStorage.removeItem(sequelStorage)
@@ -2757,30 +3640,49 @@ function PublishForm({
     finally { setStarting(false) }
   }
 
-  const generateMetadata = async () => {
-    if (!form.title.trim()) return
-    if ((form.description.trim() || form.tags.trim()) &&
+  const generateMetadata = useCallback(async (automatic = false) => {
+    if (!form.title.trim() || generatingMetadata) return
+    if (!automatic && (form.description.trim() || form.tags.trim()) &&
       !window.confirm('Replace the current description and tags with AI suggestions?')) return
 
     setGeneratingMetadata(true)
     setMetadataError(null)
     setMetadataWarning(null)
     try {
-      const result = await studioApi.generateMetadata(form.title.trim(), form.channel || undefined)
+      const contentFormat = genData.aspect_ratio === '9:16' ? 'short' : 'video'
+      const result = await studioApi.generateMetadata(form.title.trim(), form.channel || undefined, contentFormat)
       if (!result?.ok) throw new Error(result?.error || 'Could not generate metadata')
       if (typeof result.description !== 'string' || !result.description.trim() ||
         !Array.isArray(result.tags) || !result.tags.length ||
         !result.tags.every((tag: unknown) => typeof tag === 'string' && tag.trim())) {
         throw new Error('AI did not return a description and tags. Please try again.')
       }
-      setForm(prev => ({ ...prev, description: result.description, tags: result.tags.join(', ') }))
+      setForm(prev => automatic
+        ? {
+          ...prev,
+          description: prev.description.trim() || result.description,
+          tags: prev.tags.trim() || result.tags.join(', '),
+        }
+        : {...prev, description: result.description, tags: result.tags.join(', ')})
       setMetadataWarning(result.warning || null)
     } catch (error) {
       setMetadataError(apiErrorMessage(error, 'Could not generate metadata'))
     } finally {
       setGeneratingMetadata(false)
     }
-  }
+  }, [form.channel, form.description, form.tags, form.title, genData.aspect_ratio, generatingMetadata])
+
+  const autoMetadataAttemptedFor = useRef<string | null>(null)
+  useEffect(() => {
+    if (workspace !== 'publish' || genData.status === 'published' || !form.title.trim() ||
+      !form.channel || generatingMetadata ||
+      (form.description.trim() && form.tags.trim())) return
+    const key = `${sourceVersion ?? genId}:${form.channel}`
+    if (autoMetadataAttemptedFor.current === key) return
+    autoMetadataAttemptedFor.current = key
+    void generateMetadata(true)
+  }, [form.channel, form.description, form.tags, form.title, genId, generateMetadata,
+    generatingMetadata, sourceVersion, workspace])
 
   return (
     <div className="space-y-4">
@@ -2835,6 +3737,10 @@ function PublishForm({
         ))}
       </nav>
 
+      {workspace === 'review' && previewUrl && sourceVersion && previewDuration > 0 &&
+        <FinishedCutReview key={sourceVersion} genId={genId} sourceVersion={sourceVersion}
+          duration={previewDuration} onPlayRange={playRange}
+          onRepair={canCorrect ? time => setCorrectionMoment({time}) : undefined} />}
       {workspace === 'review' && previewUrl && previewDuration > 0 && sourceVersion && (genData.purpose === 'movie' || canUploadRepair) &&
         <MovieShotReview key={sourceVersion} genId={genId} sourceVersion={sourceVersion} player={player}
           hasInitialSeek={startAt !== undefined} scenes={genData.kling_prompt?.segments ?? []} duration={previewDuration} playRange={playRange}
@@ -2849,6 +3755,8 @@ function PublishForm({
         <SceneCorrectionEditor key={sourceVersion} genId={genId} source={sourceVersion} player={player}
           moment={correctionMoment} saved={genData.correction_notes} lockByDefault={genData.purpose === 'rhyme'}
           pictureOnly={!!genData.result?.locked_recording || sourceVersion !== genData.result?.native_video?.path} onOpen={onNewEpisode} />}
+      {genData.sample_of && <button type="button" className="text-sm underline"
+        onClick={() => onNewEpisode(genData.sample_of!)}>Return to full storyboard</button>}
       {workspace === 'review' && previewUrl && previewDuration > 0 && <CaptionEditor key={`captions-${previewUrl}`} genId={genId} data={genData}
         duration={previewDuration} player={player} previewUrl={previewUrl} onPlayRange={playRange}
         onFixMoment={canCorrect ? time => setCorrectionMoment({time}) : undefined}
@@ -2863,11 +3771,28 @@ function PublishForm({
           onAudioRemixed({...genData, approved_cut: undefined,
             caption_versions: {...genData.caption_versions, [sourceVersion]: version}})
         }} />}
+      {workspace === 'clips' && previewUrl && sourceVersion && previewDuration > 0 &&
+        <TeachingGraphicsEditor key={sourceVersion} genId={genId} sourceVersion={sourceVersion}
+          duration={previewDuration} player={player} onOpen={onNewEpisode}
+          saved={genData.result?.teaching_graphics?.output === sourceVersion ? genData.result?.teaching_graphics.cues : undefined} />}
       {workspace === 'clips' && previewUrl && genData.status === 'media_ready' && <FrameCover key={`cover-${previewUrl}`} video={player} name={genId}
         load={() => kidsApi.loadCover(genId, sourceVersion)}
         save={image => kidsApi.saveCover(genId, genData.result?.video?.path, image)} />}
+      {workspace === 'publish' && previewUrl && sourceVersion && genData.status === 'media_ready' && <section className="space-y-2 rounded-md border bg-white p-3">
+        <div>
+          <p className="text-sm font-medium">Thumbnail from the animation</p>
+          <p className="mt-1 text-xs text-neutral-600">
+            Kling provides the rendered video, not a separate cover image. Compare frames from this exact cut,
+            choose one with a clear character and action, then save it for upload. If you skip this, YouTube
+            chooses a frame automatically.
+          </p>
+        </div>
+        <FrameCover key={`publish-cover-${sourceVersion}`} video={player} name={genId}
+          load={() => kidsApi.loadCover(genId, sourceVersion)}
+          save={image => kidsApi.saveCover(genId, sourceVersion, image)} />
+      </section>}
       {workspace === 'clips' && previewUrl && previewDuration > 0 && genData.aspect_ratio === '16:9' &&
-        <PortraitExport key={`portrait-${previewUrl}`} genId={genId} sourceVersion={sourceVersion} duration={previewDuration} player={player}
+        <PortraitExport key={`portrait-${previewUrl}`} genId={genId} sourceVersion={sourceVersion} duration={portraitDuration} player={player}
           lineSelection={lineSelection} captionRevision={genData.caption_versions?.[sourceVersion]?.revision ?? 0} channels={channels} title={genData.title || ''} sourceChannel={genData.channel} initialPortrait={initialPortrait} />}
 
       {workspace === 'publish' && genData.status === 'published' && genData.cover_delivery && <CoverDelivery genData={genData} genId={genId} />}
@@ -2883,6 +3808,7 @@ function PublishForm({
 
       {workspace === 'sound' && <AudioRemixPanel key={genId}
         lockedLyrics={genData.locked_lyrics}
+        title={genData.title}
         genId={genId}
         sourceVersion={sourceVersion}
         masterPlayer={player}
@@ -2913,7 +3839,11 @@ function PublishForm({
           {generatingMetadata ? <Loader2 size={13} className="animate-spin" /> : <Wand2 size={13} />}
           {generatingMetadata ? 'Generating description and tags…' : 'Generate description and tags with AI'}
         </button>
-        <p className="mt-1 text-[10px] text-[#737373]">Uses the title and selected channel. Review the suggestions before publishing.</p>
+        <p className="mt-1 text-[10px] text-[#737373]">
+          {genData.aspect_ratio === '9:16'
+            ? 'Tailored for a vertical Short and selected channel. Aim for 200+ description characters and review before publishing.'
+            : 'Uses the title and selected channel. Review the suggestions before publishing.'}
+        </p>
         {metadataError && <p role="alert" className="mt-1 text-[11px] text-red-700">{metadataError}</p>}
         {metadataWarning && <p role="status" className="mt-1 text-[11px] text-amber-700">{metadataWarning}</p>}
       </div>}
@@ -2995,7 +3925,9 @@ function PublishForm({
           onChange={event => void reviewCut(event.target.checked)} /> I reviewed this cut’s picture and sound</label>
         {workspace === 'publish' && <button
           onClick={() => onPublish({ ...form, reviewedVersion: sourceVersion })}
-          disabled={!previewUrl || savingReview || reviewedCut !== previewUrl || publishing || generatingMetadata || genData.status === 'published' || !form.channel || !form.title.trim()}
+          disabled={!previewUrl || savingReview || reviewedCut !== previewUrl || publishing || generatingMetadata ||
+            genData.status === 'published' || !form.channel || !form.title.trim() ||
+            !form.description.trim() || !form.tags.trim()}
           className="flex min-h-11 items-center gap-2 rounded-md bg-[#0A0A0A] px-6 text-[13px] font-medium text-white transition-colors hover:bg-[#262626] disabled:opacity-40"
         >
           {publishing
@@ -3011,6 +3943,13 @@ function PublishForm({
         <textarea ref={storySummaryInput} id="kids-episode-summary" value={ending} maxLength={1600}
           disabled={savingSummary || starting} onChange={event => setSequel({...sequel, ending: event.target.value})}
           className="block w-full rounded border p-2 font-normal" />
+        <CreativeHelp field="episode summary" projectId={genId} value={ending}
+          context={JSON.stringify({title: genData.title, storyboard: renderedStoryboardScenes(genData).map(scene => ({
+            line: scene.narration, action: scene.visual_keyword,
+          })), priorFacts: genData.story_history})}
+          disabled={savingSummary || starting}
+          onApply={value => setSequel(current => ({...current, ending: value}))} />
+        <p className="text-xs text-neutral-600">AI uses the storyboard and your notes. Verify the summary against the finished cut.</p>
         <p>{summaryConfirmed ? 'Approved for this cut. Future episodes can use these facts.' :
           'Check this draft against the finished movie. Include what changed and what the characters should remember.'}</p>
         <button type="button" className="underline" disabled={!ending.trim() || savingCard || savingSummary || starting || summaryConfirmed}
@@ -3022,6 +3961,10 @@ function PublishForm({
           <fieldset disabled={savingSummary || savingCard || starting || readingCardAssets > 0} className="space-y-3">
             <label className="block">Recurring setting<input className="block w-full rounded border p-2"
               value={card.setting} maxLength={1600} onChange={event => setCard({...card, setting: event.target.value})} /></label>
+            <CreativeHelp field="setting" projectId={genId} value={card.setting}
+              context={JSON.stringify({title: genData.title, summary: ending, currentSetting: genData.episode_setting})}
+              disabled={savingCard || savingSummary || starting}
+              onApply={value => setCard(current => ({...current, setting: value}))} />
             <label className="block">Setting reference image (optional)
               <input className="block w-full" type="file" accept="image/jpeg,image/png" onChange={event => {
                 readCardAsset(event.target.files?.[0], false, setting_artwork => setCard(current => ({...current, setting_artwork})))
@@ -3045,6 +3988,15 @@ function PublishForm({
                 <label key={field} className="block">{label}<input className="block w-full rounded border p-1"
                   value={card.cast[index]?.[field] ?? ''} maxLength={maxLength}
                   onChange={event => setCard({...card, cast: card.cast.map((row, i) => i === index ? {...row, [field]: event.target.value} : row)})} /></label>)}
+              {(['outfit', 'personality'] as const).map(field => <CreativeHelp key={field}
+                field={field === 'outfit' ? 'wardrobe' : 'personality'} projectId={genId}
+                value={card.cast[index]?.[field] ?? ''}
+                context={JSON.stringify({name: profile.profile_name, appearance: profile.character_lock,
+                  setting: card.setting, outfit: card.cast[index]?.outfit, personality: card.cast[index]?.personality})}
+                disabled={savingCard || savingSummary || starting}
+                onApply={value => setCard(current => ({...current,
+                  cast: current.cast.map((row, i) => i === index ? {...row, [field]: value} : row),
+                }))} />)}
               <label className="block">Pronunciation sample (optional)
                 <input className="block w-full" type="file" accept=".wav,audio/wav" onChange={event => {
                   readCardAsset(event.target.files?.[0], true, pronunciation_audio =>
@@ -3066,11 +4018,33 @@ function PublishForm({
           </fieldset>
         </details>
         <details open={continueSeries || undefined}><summary>Create next episode</summary>
-        <p className="my-2">Episode {(genData.episode_number ?? 1) + 1} follows {genData.title} with the saved cast, voices, setting and story summary.</p>
-        <label className="block">Next episode title<input ref={nextTitleInput} maxLength={180} value={nextTitle} onChange={event => setSequel({...sequel, title: event.target.value})}
+        <p className="my-2">Episode {(genData.episode_number ?? 1) + 1} follows {genData.title} with the saved cast, setting and story summary. Kling generates the dialogue.</p>
+        <label className="block">Next episode title<input ref={nextTitleInput} maxLength={180} value={nextTitle} disabled={draftingIdea} onChange={event => setSequel({...sequel, title: event.target.value})}
           className="block w-full border rounded p-2" /></label>
-        <label className="block">What happens next?<textarea maxLength={6000} value={nextIdea} onChange={event => setSequel({...sequel, idea: event.target.value})}
-          className="block w-full border rounded p-2" /></label>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <label htmlFor="next-episode-outline" className="font-medium">What happens next?</label>
+          <button type="button" className="underline disabled:opacity-40"
+            disabled={draftingIdea || starting || !ending.trim()}
+            onClick={() => void draftNextIdea()}>
+            {draftingIdea ? 'Drafting scene outline…' : `${nextIdea.trim() ? 'Improve' : 'Draft'} scene outline with AI · 1 credit`}
+          </button>
+        </div>
+        <p className="text-xs text-neutral-600">AI uses this episode summary, your idea, and saved series facts. Leave your idea blank for a suggested next adventure. Review and edit the outline before preparing the storyboard.</p>
+        <textarea id="next-episode-outline" maxLength={6000} value={nextIdea} disabled={draftingIdea}
+          onChange={event => setSequel({...sequel, idea: event.target.value})}
+          className="block w-full border rounded p-2" />
+        {ideaError && <p role="alert" className="text-sm text-red-700">{ideaError}</p>}
+        <label className="mt-2 block">Episode length
+          <select value={sequel.duration} onChange={event => setSequel(current => ({...current, duration: Number(event.target.value)}))}
+            disabled={starting || draftingIdea} className="block w-full rounded border p-2">
+            <option value={20}>20 seconds</option>
+            <option value={30}>30 seconds</option>
+            <option value={50}>50 seconds</option>
+            <option value={60}>1 minute</option>
+            <option value={120}>2 minutes</option>
+            <option value={180}>3 minutes</option>
+          </select>
+        </label>
         <div className="my-3 space-y-2 rounded border bg-neutral-50 p-3">
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" className="underline disabled:opacity-40"
@@ -3094,12 +4068,12 @@ function PublishForm({
         </div>
         {savedCard && <label className="block">Setting for this episode (optional)
           <input value={sequel.setting} maxLength={1600} placeholder={savedCard.setting}
-            onChange={event => setSequel({...sequel, setting: event.target.value})}
+            disabled={draftingIdea} onChange={event => setSequel({...sequel, setting: event.target.value})}
             className="block w-full rounded border p-2" />
         </label>}
         {cardDirty && <p>Confirm or discard your series card edits before continuing.</p>}
         <button type="button" className="mt-2 underline" disabled={cardDirty || savingCard || savingReview || savingSummary || savingBrief || starting || !summaryConfirmed || !nextTitle.trim() || !nextIdea.trim()}
-          onClick={() => void continueEpisode()}>Prepare 20-second storyboard</button>
+          onClick={() => void continueEpisode()}>Prepare {sequel.duration}-second storyboard</button>
         </details>
       </div>}
       {workspace === 'series' && genData.purpose === 'movie' && (!previewUrl || reviewedCut !== previewUrl) && (
@@ -3112,22 +4086,46 @@ function PublishForm({
   )
 }
 
+type RecordedVoiceTurn = {
+  scene: number
+  start_seconds: number
+  duration_seconds: number
+  speaker?: string
+  requested_voice_id?: string
+  actual_voice_id?: string
+  provider?: string
+  fallback?: boolean
+}
+
 type SavedAudioVersion = {
   id: string
   video_path?: string
-  audio_mode: 'voice' | 'dialogue' | 'music' | 'native'
-  audio?: {provider?: string; model?: string}
+  label?: string
+  audio_mode: 'voice' | 'dialogue' | 'music' | 'native' | 'recording'
+  audio?: {provider?: string; model?: string; scene_timeline?: RecordedVoiceTurn[]; voice_fallbacks?: string[]}
+  lyrics?: string | null
+  music_direction?: string | null
 }
 
-function SavedAudioComparison({genId, versions, sourceVersion, masterPlayer, masterUrl, busy, onApply}: {
+function SavedAudioComparison({genId, versions, sourceVersion, masterPlayer, masterUrl, busy, autoSelectVersionId, onApply}: {
   genId: string; versions: SavedAudioVersion[]; sourceVersion?: string
   masterPlayer: React.RefObject<HTMLVideoElement | null>; masterUrl: string | null; busy: boolean; onApply: (id: string) => void
+  autoSelectVersionId?: string
 }) {
   const [selected, setSelected] = useState('')
   const [preview, setPreview] = useState<{id: string; url?: string; error?: string}>()
   const [attempt, setAttempt] = useState(0)
   const playhead = useRef(0)
   const player = useRef<HTMLVideoElement>(null)
+  const auditionEnd = useRef<number | null>(null)
+  useEffect(() => {
+    if (!autoSelectVersionId) return
+    playhead.current = masterPlayer.current?.currentTime ?? 0
+    player.current?.pause()
+    setPreview(undefined)
+    setSelected(autoSelectVersionId)
+  }, [autoSelectVersionId, masterPlayer])
+
   useEffect(() => {
     if (!selected || selected === 'current') return
     let cancelled = false
@@ -3149,8 +4147,12 @@ function SavedAudioComparison({genId, versions, sourceVersion, masterPlayer, mas
   const current = versions.find(version => version.video_path && version.video_path === sourceVersion)
   const url = selected === 'current' ? masterUrl :
     preview?.id === selected ? preview?.url : undefined
+  const selectedAudio = (match ?? (selected === 'current' ? current : undefined))?.audio
+  const turns = selectedAudio?.scene_timeline ?? []
+  const changedProvider = !!current?.audio?.provider && !!match?.audio?.provider &&
+    current.audio.provider !== match.audio.provider
   const canApply = !!match && match.video_path !== sourceVersion && !!url
-  const labels = {native: 'Kling native sound', music: 'Music soundtrack', voice: 'Voice narration', dialogue: 'Character dialogue'}
+  const labels = {native: 'Kling native sound', music: 'Music soundtrack', voice: 'Voice narration', dialogue: 'Character dialogue', recording: 'Uploaded recording'}
 
   return <section aria-label="Compare saved audio" className="space-y-3 rounded-md border bg-white p-3 text-sm">
     <h3 className="font-semibold">Compare saved audio</h3>
@@ -3160,19 +4162,26 @@ function SavedAudioComparison({genId, versions, sourceVersion, masterPlayer, mas
         onChange={event => {
           playhead.current = player.current?.currentTime ?? (selected ? playhead.current : masterPlayer.current?.currentTime ?? 0)
           player.current?.pause()
+          auditionEnd.current = null
           setPreview(undefined)
           setSelected(event.target.value)
         }}>
         <option value="">Select a take</option>
         {!current && sourceVersion && <option value="current">Current cut</option>}
         {versions.map((version, index) => <option key={version.id} value={version.id}>
-          {index + 1}. {labels[version.audio_mode]}{version.audio?.provider ? ' · ' + version.audio.provider : ''}
+          {index + 1}. {labels[version.audio_mode]}{version.label ? ' · ' + version.label : version.audio?.provider ? ' · ' + version.audio.provider : ''}
           {version.video_path === sourceVersion ? ' · Current cut' : ''}
         </option>)}
       </select>
     </label>
     {selected && (url ? <video key={url} ref={player} src={url} controls playsInline aria-label="Audio take preview"
-      className="max-h-64 w-full rounded bg-black" onPlay={() => masterPlayer.current?.pause()}
+      className="w-full max-h-[420px] rounded bg-black" onPlay={() => masterPlayer.current?.pause()}
+      onTimeUpdate={event => {
+        if (auditionEnd.current != null && event.currentTarget.currentTime >= auditionEnd.current) {
+          event.currentTarget.pause()
+          auditionEnd.current = null
+        }
+      }}
       onLoadedMetadata={event => {
         const media = event.currentTarget
         if (Number.isFinite(media.duration)) {
@@ -3184,13 +4193,41 @@ function SavedAudioComparison({genId, versions, sourceVersion, masterPlayer, mas
           setAttempt(value => value + 1)
         }}>Retry</button></p>
         : <p role="status">Loading take…</p>)}
+    {url && turns.length > 0 && <details className="space-y-2 rounded border p-2 text-xs">
+      <summary className="cursor-pointer font-medium">Recorded speakers and voices</summary>
+      <p>These are the recorded TTS assignments. Check lip sync against the picture during playback.</p>
+      <ol className="space-y-2">
+        {turns.map((turn, index) => <li key={index} className="rounded border p-2">
+          <p><strong>Scene {turn.scene}</strong> · {turn.speaker || 'Narrator'} · {turn.provider || 'Provider not recorded'}</p>
+          {turn.actual_voice_id && <p className="break-all">Voice · {turn.actual_voice_id}</p>}
+          {turn.fallback && <p className="text-amber-800">Fallback from {turn.requested_voice_id || 'the requested voice'}</p>}
+          {turns[index + 1] && <button type="button" className="underline" onClick={() => {
+            const media = player.current
+            if (!media) return
+            const next = turns[index + 1]
+            auditionEnd.current = next.start_seconds + next.duration_seconds
+            media.currentTime = turn.start_seconds
+            void media.play().catch(() => { auditionEnd.current = null })
+          }}>Audition scenes {turn.scene} and {turns[index + 1].scene}</button>}
+        </li>)}
+      </ol>
+    </details>}
+    {url && !turns.length && !!selectedAudio?.voice_fallbacks?.length && <p className="text-xs text-amber-800">
+      Recorded fallback voices · {selectedAudio.voice_fallbacks.join(', ')}
+    </p>}
+    {canApply && changedProvider && <p className="text-xs text-neutral-600">Applying this take changes audio from {current?.audio?.provider} to {match?.audio?.provider}.</p>}
     {canApply && <button type="button" disabled={busy} className="rounded bg-neutral-900 px-3 py-2 text-white disabled:opacity-50"
-      onClick={() => { player.current?.pause(); onApply(selected) }}>Use this take</button>}
+      onClick={() => {
+        player.current?.pause()
+        if (changedProvider && !window.confirm(`Use ${match?.audio?.provider} instead of the current ${current?.audio?.provider} take?`)) return
+        onApply(selected)
+      }}>Use this take</button>}
   </section>
 }
 
 function AudioRemixPanel({
   lockedLyrics,
+  title,
   genId,
   versions,
   sourceVersion,
@@ -3200,27 +4237,129 @@ function AudioRemixPanel({
 }: {
   genId: string
   lockedLyrics?: string
+  title?: string
   versions: SavedAudioVersion[]
   sourceVersion?: string
   masterPlayer: React.RefObject<HTMLVideoElement | null>
   masterUrl: string | null
   onRemixed: (generation: GenData) => void
 }) {
-  const [mode, setMode] = useState<'voice' | 'dialogue' | 'music' | 'native'>('native')
+  const activeMusicVersion = [...versions].reverse().find(
+    version => version.video_path === sourceVersion && version.audio_mode === 'music',
+  )
+  const initialLyrics = activeMusicVersion?.lyrics !== undefined
+    ? activeMusicVersion.lyrics ?? ''
+    : lockedLyrics ?? ''
+  const initialMusicVocalMode: 'instrumental' | 'song' = initialLyrics.trim() ? 'song' : 'instrumental'
+  const savedProvider = activeMusicVersion?.audio?.provider?.toLowerCase() ?? ''
+  const initialMusicProvider: 'auto' | 'elevenlabs' | 'suno' = savedProvider.includes('suno')
+    ? 'suno'
+    : savedProvider.includes('eleven')
+      ? 'elevenlabs'
+      : lockedLyrics ? 'elevenlabs' : 'auto'
+  const [mode, setMode] = useState<'voice' | 'dialogue' | 'music' | 'native'>(
+    lockedLyrics || activeMusicVersion ? 'music' : 'native',
+  )
   const [voiceId, setVoiceId] = useState('')
-  const [musicPrompt, setMusicPrompt] = useState(lockedLyrics || 'Warm, playful instrumental story music with a gentle uplifting ending')
+  const [customDirection, setCustomDirection] = useState<string | undefined>(activeMusicVersion?.music_direction ?? undefined)
+  const [musicLyrics, setMusicLyrics] = useState(initialLyrics)
+  const [musicVocalMode, setMusicVocalMode] = useState<'instrumental' | 'song'>(initialMusicVocalMode)
+  const [draftingDirection, setDraftingDirection] = useState(false)
+  const [draftingLyrics, setDraftingLyrics] = useState(false)
+  const [directionError, setDirectionError] = useState('')
+  const [lyricsError, setLyricsError] = useState('')
   const [musicSyncMode, setMusicSyncMode] = useState<'trim' | 'loop'>('trim')
-  const [musicProvider, setMusicProvider] = useState<'auto' | 'elevenlabs' | 'suno'>(lockedLyrics ? 'suno' : 'auto')
+  const [musicProvider, setMusicProvider] = useState<'auto' | 'elevenlabs' | 'suno'>(initialMusicProvider)
   const [quote, setQuote] = useState<{ credits: number; duration_seconds: number } | null>(null)
   const [busy, setBusy] = useState(false)
   const [previewing, setPreviewing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [recording, setRecording] = useState<File>()
+  const [recordingSaved, setRecordingSaved] = useState(false)
+  const [autoSelectVersionId, setAutoSelectVersionId] = useState<string>()
+  const recordingInput = useRef<HTMLInputElement>(null)
+  const draftingMusic = draftingDirection || draftingLyrics
+  useEffect(() => {
+    setMusicLyrics(initialLyrics)
+    setMusicVocalMode(initialMusicVocalMode)
+    setCustomDirection(activeMusicVersion?.music_direction ?? undefined)
+    setMusicProvider(initialMusicProvider)
+  }, [genId, sourceVersion, activeMusicVersion?.id, activeMusicVersion?.music_direction,
+    initialLyrics, initialMusicProvider, initialMusicVocalMode, lockedLyrics])
+
+  async function saveRecording() {
+    if (!sourceVersion || !recording || busy) return
+    const existingVersionIds = new Set(versions.map(version => version.id))
+    setBusy(true)
+    setError(null)
+    setRecordingSaved(false)
+    try {
+      const result = await kidsApi.saveRecording(genId, sourceVersion, recording)
+      onRemixed(result.generation)
+      const savedVersion = (result.generation.result?.audio_versions ?? []).find(
+        (version: SavedAudioVersion) => version.audio_mode === 'recording' && !existingVersionIds.has(version.id),
+      )
+      if (savedVersion) setAutoSelectVersionId(savedVersion.id)
+      else setError('Recording saved, but its take could not be selected. Choose it under Compare saved audio.')
+      setRecording(undefined)
+      if (recordingInput.current) recordingInput.current.value = ''
+      setRecordingSaved(true)
+    } catch (error) {
+      setError(apiErrorMessage(error, 'Could not save your recording.'))
+    } finally { setBusy(false) }
+  }
   const musicSetting = useQuery({
     queryKey: ['music-provider'],
     queryFn: settingsApi.getMusicProvider,
     enabled: mode === 'music',
   })
   const effectiveMusicProvider = musicProvider === 'auto' ? musicSetting.data?.provider : musicProvider
+  const ownerId = useAuthStore(state => state.user?.id)
+  const vocals = musicVocalMode === 'song'
+  const directionQuery = useQuery({
+    queryKey: ['kids-music-direction', ownerId, genId, sourceVersion, vocals],
+    queryFn: () => kidsApi.musicDirection(genId, sourceVersion!, vocals),
+    enabled: mode === 'music' && !!sourceVersion && !!ownerId,
+    retry: false,
+  })
+  const defaultDirection = directionQuery.data?.direction || (
+    `Follow the pacing of "${title || 'this video'}". `
+    + (vocals ? 'Use one expressive lead voice with clear diction. ' : 'Leave space for dialogue with a gentle instrumental score. ')
+    + 'Introduce a simple theme, develop it with the action, and give the ending a clear resolution.'
+  )
+  const musicDirection = customDirection ?? defaultDirection
+
+  const updateLyrics = (value: string) => {
+    setLyricsError('')
+    setMusicLyrics(value)
+  }
+
+  const draftDirection = async () => {
+    if (!sourceVersion || !effectiveMusicProvider) return
+    setDraftingDirection(true)
+    setDirectionError('')
+    try {
+      const {direction} = await kidsApi.draftMusicDirection(genId, sourceVersion, effectiveMusicProvider, vocals, customDirection)
+      if (!direction) throw new Error('The writing model returned an empty direction.')
+      setCustomDirection(direction)
+    } catch (issue) {
+      setDirectionError(apiErrorMessage(issue, 'Could not draft music direction.'))
+    } finally { setDraftingDirection(false) }
+  }
+  const draftLyrics = async () => {
+    if (!sourceVersion || !effectiveMusicProvider) return
+    setDraftingLyrics(true)
+    setLyricsError('')
+    try {
+      const {lyrics} = await kidsApi.draftMusicLyrics(
+        genId, sourceVersion, effectiveMusicProvider, musicLyrics.trim(), musicDirection.trim(),
+      )
+      if (!lyrics?.trim()) throw new Error('The writing model returned empty lyrics.')
+      updateLyrics(lyrics.trim())
+    } catch (issue) {
+      setLyricsError(apiErrorMessage(issue, 'Could not draft lyrics. Your current lyrics are unchanged.'))
+    } finally { setDraftingLyrics(false) }
+  }
   const { data: voices } = useQuery({
     queryKey: ['voices-for-animation-remix'],
     queryFn: () => voiceApi.list(),
@@ -3261,7 +4400,8 @@ function AudioRemixPanel({
         genId,
         audioMode: mode,
         voiceId: mode === 'voice' ? voiceId || undefined : undefined,
-        prompt: mode === 'music' ? musicPrompt : undefined,
+        musicDirection: mode === 'music' ? musicDirection.trim() : undefined,
+        musicLyrics: mode === 'music' && musicVocalMode === 'song' ? musicLyrics.trim() : '',
         syncMode: mode === 'music' ? musicSyncMode : undefined,
         musicProvider: mode === 'music' ? musicProvider : undefined,
       })
@@ -3276,6 +4416,7 @@ function AudioRemixPanel({
   return (
     <div className="rounded-lg border border-[#E5E5E5] p-4 space-y-3 bg-[#FAFAFA]">
       {versions.length > 0 && <SavedAudioComparison genId={genId} versions={versions} sourceVersion={sourceVersion}
+        autoSelectVersionId={autoSelectVersionId}
         masterPlayer={masterPlayer} masterUrl={masterUrl} busy={busy} onApply={async id => {
           setBusy(true)
           setError(null)
@@ -3288,6 +4429,21 @@ function AudioRemixPanel({
             setBusy(false)
           }
         }} />}
+      {sourceVersion && <details className="space-y-2 rounded-md border bg-white p-3 text-sm">
+        <summary className="cursor-pointer font-medium">Add a recorded soundtrack</summary>
+        <p className="text-xs text-neutral-600">Use a recording you have permission to publish. Match it to the picture duration within 0.25 seconds.
+          The recording starts at the first frame and keeps its timing. Review any visible singing or dialogue after applying the take.</p>
+        <label className="block">MP3 or WAV recording
+          <input ref={recordingInput} type="file" accept=".mp3,.wav" disabled={busy}
+            onChange={event => {
+              setRecording(event.target.files?.[0])
+              setRecordingSaved(false)
+            }} className="block max-w-full" />
+        </label>
+        <button type="button" className="rounded border px-3 py-2 disabled:opacity-50" disabled={!recording || busy}
+          onClick={() => void saveRecording()}>Save recording as a take</button>
+        {recordingSaved && <p role="status">Recording saved. Find it under Compare saved audio.</p>}
+      </details>}
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-[12px] font-semibold text-[#0A0A0A]">Change video audio</p>
@@ -3363,25 +4519,89 @@ function AudioRemixPanel({
       ) : mode === 'music' ? (
         <div className="space-y-2">
           <select
-            disabled={!!lockedLyrics}
+            aria-label="Music provider"
             value={musicProvider}
+            disabled={draftingMusic || busy}
             onChange={event => setMusicProvider(event.target.value as typeof musicProvider)}
             className="w-full h-8 px-2 text-[11px] border border-[#E5E5E5] rounded bg-white"
           >
-            <option value="auto">Account default{musicSetting.data ? ` (${musicSetting.data.provider === 'suno' ? 'Suno' : 'ElevenLabs Music'})` : ''}</option>
+            {!lockedLyrics && <option value="auto">Account default{musicSetting.data ? ` (${musicSetting.data.provider === 'suno' ? 'Suno' : 'ElevenLabs Music'})` : ''}</option>}
             <option value="elevenlabs">ElevenLabs Music</option>
             <option value="suno">Suno</option>
           </select>
+          <div role="group" aria-label="Soundtrack type" className="grid grid-cols-2 gap-2">
+            {([
+              ['instrumental', 'Instrumental score', 'Music only, no lyrics or singing'],
+              ['song', 'Song with vocals', 'A custom song that follows this story'],
+            ] as const).map(([value, label, description]) => (
+              <button key={value} type="button" aria-pressed={musicVocalMode === value}
+                onClick={() => setMusicVocalMode(value)}
+                className={cn(
+                  'rounded border px-2.5 py-2 text-left',
+                  musicVocalMode === value ? 'border-[#0A0A0A] bg-white' : 'border-[#E5E5E5] bg-white',
+                )}>
+                <span className="block text-[10px] font-medium text-[#262626]">{label}</span>
+                <span className="block text-[9px] text-[#737373]">{description}</span>
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="kids-music-direction" className="text-[11px] font-medium text-neutral-800">Music direction</label>
+            <div className="flex flex-wrap gap-2">
+              {customDirection !== undefined && <button type="button" disabled={draftingMusic || busy}
+                onClick={() => { setCustomDirection(undefined); setDirectionError('') }}
+                className="px-2 py-1 text-[11px] underline disabled:opacity-40">Reset to video</button>}
+              <button type="button" onClick={draftDirection}
+                disabled={!sourceVersion || !effectiveMusicProvider || draftingMusic || busy}
+                className="flex items-center gap-1 rounded border bg-white px-2 py-1 text-[11px] disabled:opacity-40">
+                {draftingDirection ? <Loader2 className="animate-spin" size={12} /> : <Wand2 size={12} />}
+                {draftingDirection ? 'Drafting…' : 'Draft with AI · 1 credit'}
+              </button>
+            </div>
+          </div>
           <textarea
-            readOnly={!!lockedLyrics}
-            value={musicPrompt}
-            onChange={event => setMusicPrompt(event.target.value)}
-            rows={2}
-            placeholder={effectiveMusicProvider === 'suno' ? 'Enter song lyrics…' : 'Describe the music mood…'}
-            className="w-full px-3 py-2 text-[11px] border border-[#E5E5E5] rounded bg-white resize-none"
+            id="kids-music-direction"
+            value={musicDirection}
+            onChange={event => setCustomDirection(event.target.value)}
+            disabled={draftingMusic || busy}
+            maxLength={effectiveMusicProvider === 'suno' ? 1000 : 2000}
+            rows={4}
+            className="w-full min-h-20 px-3 py-2 text-[11px] border border-[#E5E5E5] rounded bg-white resize-y"
           />
-          {effectiveMusicProvider === 'suno' && (
-            <p className="text-[10px] text-[#737373]">Suno uses this text as lyrics. Use only material you have the right to use.</p>
+          <p className="text-[10px] text-[#737373]">
+            {directionQuery.isFetching ? 'Loading direction from the cut…' : 'Sets mood, instruments and how the music follows the scene changes. Lyrics are separate; AI can draft either field from the story.'}
+          </p>
+          {directionError && <p role="alert" className="text-[10px] text-red-600">{directionError}</p>}
+          {musicVocalMode === 'song' && <details open className="rounded border bg-white px-2.5 py-2 text-[11px]">
+            <summary className="cursor-pointer">
+              {lockedLyrics && musicLyrics.trim() === lockedLyrics.trim()
+                ? 'Approved lyrics'
+                : musicLyrics.trim() ? 'Song lyrics' : 'Add lyrics for a vocal track'}
+            </summary>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="kids-music-lyrics" className="font-medium">What should the singer sing?</label>
+              <button type="button" onClick={draftLyrics}
+                disabled={!sourceVersion || !effectiveMusicProvider || draftingMusic || busy}
+                className="flex items-center gap-1 rounded border bg-white px-2 py-1 disabled:opacity-40">
+                {draftingLyrics ? <Loader2 className="animate-spin" size={12} /> : <Wand2 size={12} />}
+                {draftingLyrics ? 'Writing…' : musicLyrics.trim() ? 'Improve with AI · 1 credit' : 'Draft lyrics with AI · 1 credit'}
+              </button>
+            </div>
+            <textarea id="kids-music-lyrics" aria-label="Song lyrics" value={musicLyrics}
+              onChange={event => updateLyrics(event.target.value)}
+              disabled={draftingMusic || busy} maxLength={5000} rows={5}
+              placeholder="Write your own lyrics, or draft an original song from this story."
+              className="mt-2 w-full rounded border px-2 py-1" />
+            <p className="mt-1 text-[10px] text-[#737373]">
+              AI follows each shot’s visible action and dialogue in order, keeping lyrics brief for its duration. Review and edit the words before remixing; this changes only the soundtrack. New vocals are not lip-synced to the existing animation.
+            </p>
+            {!musicLyrics.trim() && <p role="status" className="mt-1 text-[10px] text-amber-700">
+              Draft lyrics with AI or add your own before creating a vocal song.
+            </p>}
+            {lyricsError && <p role="alert" className="mt-1 text-[10px] text-red-600">{lyricsError}</p>}
+          </details>}
+          {lockedLyrics && effectiveMusicProvider === 'elevenlabs' && (
+            <p className="text-[10px] text-[#737373]">ElevenLabs receives these as sung lyrics, but vocals and exact wording are not guaranteed. Audition the take and check it before publishing.</p>
           )}
           {musicProvider === 'auto' && musicSetting.isError && (
             <p className="text-[10px] text-red-600">Could not load the account default. Select a provider explicitly.</p>
@@ -3398,7 +4618,7 @@ function AudioRemixPanel({
               )}
             >
               <span className="block text-[10px] font-medium text-[#262626]">Fit music to video</span>
-              <span className="block text-[9px] text-[#737373]">Keep the rendered story length; trim or fade the track.</span>
+              <span className="block text-[9px] text-[#737373]">Keep the rendered story length; loop a short track or trim a long track.</span>
             </button>
             <button
               type="button"
@@ -3434,7 +4654,9 @@ function AudioRemixPanel({
         <button
           type="button"
           onClick={remix}
-          disabled={busy || (mode === 'music' && (!musicPrompt.trim() || (musicProvider === 'auto' && !musicSetting.data)))}
+          disabled={busy || (mode === 'music' && (draftingMusic || !musicDirection.trim()
+            || (musicVocalMode === 'song' && !musicLyrics.trim())
+            || (customDirection === undefined && directionQuery.isFetching) || !effectiveMusicProvider))}
           className="shrink-0 h-8 px-3 bg-[#0A0A0A] text-white text-[11px] rounded disabled:opacity-40 flex items-center gap-1.5"
         >
           {busy ? <Loader2 size={11} className="animate-spin" /> : <Wand2 size={11} />}
@@ -3602,18 +4824,20 @@ function CharEditPanel({
   fromBrief?: boolean | null
   onSave: (data: Partial<CharProfile>) => void
   onClose: () => void
-  onGenerateImage: (characterLock: string, styleLock: string) => Promise<string | null>
+  onGenerateImage: (characterLock: string, styleLock: string, name: string, referenceImage?: string) => Promise<string>
   onAnalyzeImage: (imageDataUrl: string, characterName: string) => Promise<Record<string, string> | null>
   saving: boolean
   generatingImage: boolean
   analyzingImage: boolean
 }) {
+  const [imageError, setImageError] = useState('')
   const isNew = !profile?.id
   const voiceOwner = useAuthStore(state => state.user?.id)
   const { data: klingVoices = [], isFetching: loadingKlingVoices, error: klingVoiceError, refetch: refetchKlingVoices } = useQuery({
     queryKey: ['kling-character-voices', voiceOwner],
     queryFn: characterApi.klingVoices,
-    enabled: false,
+    enabled: !!voiceOwner,
+    staleTime: 60_000,
     retry: false,
   })
   const [form, setForm] = useState({
@@ -3625,11 +4849,12 @@ function CharEditPanel({
     voice_id: profile?.voice_assignments?.[profile.profile_name ?? ''] ?? '',
     kling_voice_id: profile?.kling_voice_id ?? '',
     reference_image_data_url: '',
-    generated_image_data_url: profile?.image_data_url ?? '',
+    artwork_data_url: profile?.image_data_url ?? '',
   })
 
   // Reset form when profile changes
   useEffect(() => {
+    setImageError('')
     setForm({
       profile_name: profile?.profile_name ?? '',
       character_lock: profile?.character_lock ?? '',
@@ -3639,7 +4864,7 @@ function CharEditPanel({
       voice_id: profile?.voice_assignments?.[profile.profile_name ?? ''] ?? '',
       kling_voice_id: profile?.kling_voice_id ?? '',
       reference_image_data_url: '',
-      generated_image_data_url: profile?.image_data_url ?? '',
+      artwork_data_url: profile?.image_data_url ?? '',
     })
   }, [profile?.id])
 
@@ -3647,24 +4872,35 @@ function CharEditPanel({
     setForm(prev => ({ ...prev, [k]: e.target.value }))
 
   const handleReferenceUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
+    const file = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
     if (!file) return
+    setImageError('')
     if (!['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(file.type)) {
-      window.alert('Use a JPEG, PNG, GIF, or WebP image.')
+      setImageError('Use a JPEG, PNG, GIF, or WebP image.')
       return
     }
     if (file.size > 5 * 1024 * 1024) {
-      window.alert('Reference images must be 5 MB or smaller.')
+      setImageError('Reference images must be 5 MB or smaller.')
       return
     }
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(String(reader.result || ''))
-      reader.onerror = () => reject(reader.error)
-      reader.readAsDataURL(file)
-    })
-    setForm(prev => ({ ...prev, reference_image_data_url: dataUrl }))
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result || ''))
+        reader.onerror = () => reject(reader.error)
+        reader.readAsDataURL(file)
+      })
+      setForm(prev => ({ ...prev, reference_image_data_url: dataUrl }))
+    } catch {
+      setImageError('Could not read the reference picture. Choose another file.')
+    }
   }
+
+  const previewImage = form.reference_image_data_url || form.artwork_data_url
+  const usingUpload = Boolean(form.reference_image_data_url) && form.reference_image_data_url === form.artwork_data_url
+  const canSaveUpload = /^data:image\/(png|jpeg);base64,/.test(form.reference_image_data_url)
+  const canGenerateFromReference = canSaveUpload || form.reference_image_data_url.startsWith('data:image/webp;base64,')
 
   return (
     <aside className={cn('w-full flex-shrink-0 bg-white border-[#E5E5E5] flex flex-col',
@@ -3687,20 +4923,21 @@ function CharEditPanel({
           ? 'Saving adds the character to this channel’s active cast and returns to your brief.'
           : 'Save your changes to return to the brief.'}</p>}
         {/* Character image preview */}
-        {form.generated_image_data_url || form.reference_image_data_url ? (
+        {previewImage ? (
           <div className="w-full aspect-square rounded-md overflow-hidden bg-[#F5F5F5]">
             <img
-              src={form.generated_image_data_url || form.reference_image_data_url}
-              alt={form.generated_image_data_url ? 'Generated character' : 'Uploaded reference'}
+              src={previewImage}
+              alt={form.reference_image_data_url && !usingUpload ? 'Uploaded reference' : 'Character artwork'}
               className="w-full h-full object-cover"
             />
           </div>
         ) : null}
         <div>
-          <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-wide mb-1">
+          <label htmlFor="kids-character-reference" className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-wide mb-1">
             Reference picture
           </label>
           <input
+            id="kids-character-reference"
             type="file"
             accept="image/jpeg,image/png,image/gif,image/webp"
             onChange={handleReferenceUpload}
@@ -3732,8 +4969,14 @@ function CharEditPanel({
               </button>
             )}
           </div>
-          <p className="text-[9px] text-[#A3A3A3] mt-1">
-            Upload is analysis-only. It fills editable locks and is not saved as the character image.
+          {form.reference_image_data_url && <button type="button" disabled={!canSaveUpload || usingUpload || generatingImage}
+            onClick={() => setForm(prev => ({...prev, artwork_data_url: prev.reference_image_data_url}))}
+            className="mt-2 w-full rounded border px-2 py-1.5 text-xs disabled:opacity-50">
+            {usingUpload ? 'Selected as character artwork' : 'Use as character artwork'}
+          </button>}
+          <p className="mt-1 text-[10px] text-neutral-600">
+            {usingUpload ? 'Save the character to keep this picture with the profile.'
+              : 'Analyze any reference picture, or select a JPEG or PNG as character artwork.'}
           </p>
         </div>
 
@@ -3743,7 +4986,7 @@ function CharEditPanel({
             type="text"
             value={form.profile_name}
             onChange={set('profile_name')}
-            placeholder="e.g. Ayra"
+            placeholder="e.g. Riley"
             className="w-full h-8 px-2.5 text-[12px] text-[#0A0A0A] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors"
           />
         </div>
@@ -3757,6 +5000,10 @@ function CharEditPanel({
             placeholder="e.g. 3-year-old girl, curly brown hair, coral sweater, bright eyes"
             className="w-full px-2.5 py-1.5 text-[11px] text-[#0A0A0A] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors resize-none"
           />
+          <CreativeHelp key={profile.id} field="character appearance" value={form.character_lock}
+            context={JSON.stringify({name: form.profile_name, appearance: form.character_lock, style: form.style_lock, setting: form.world_lock, notes: form.continuity_notes})}
+            disabled={saving || generatingImage || analyzingImage}
+            onApply={value => setForm(current => ({...current, character_lock: value}))} />
         </div>
 
         <div>
@@ -3768,6 +5015,10 @@ function CharEditPanel({
             placeholder="e.g. Pixar-style 3D animation, warm lighting, bright colors"
             className="w-full px-2.5 py-1.5 text-[11px] text-[#0A0A0A] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors resize-none"
           />
+          <CreativeHelp key={profile.id} field="animation style" value={form.style_lock}
+            context={JSON.stringify({name: form.profile_name, appearance: form.character_lock, style: form.style_lock, setting: form.world_lock, notes: form.continuity_notes})}
+            disabled={saving || generatingImage || analyzingImage}
+            onApply={value => setForm(current => ({...current, style_lock: value}))} />
         </div>
 
         <div>
@@ -3779,6 +5030,10 @@ function CharEditPanel({
             placeholder="e.g. colorful classroom, sunny playground, magical forest"
             className="w-full px-2.5 py-1.5 text-[11px] text-[#0A0A0A] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors resize-none"
           />
+          <CreativeHelp key={profile.id} field="setting" value={form.world_lock}
+            context={JSON.stringify({name: form.profile_name, appearance: form.character_lock, style: form.style_lock, setting: form.world_lock, notes: form.continuity_notes})}
+            disabled={saving || generatingImage || analyzingImage}
+            onApply={value => setForm(current => ({...current, world_lock: value}))} />
         </div>
 
         <div>
@@ -3790,6 +5045,10 @@ function CharEditPanel({
             placeholder="e.g. always wears red shoes, has a pet dog named Biscuit"
             className="w-full px-2.5 py-1.5 text-[11px] text-[#0A0A0A] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors resize-none"
           />
+          <CreativeHelp key={profile.id} field="continuity" value={form.continuity_notes}
+            context={JSON.stringify({name: form.profile_name, appearance: form.character_lock, style: form.style_lock, setting: form.world_lock, notes: form.continuity_notes})}
+            disabled={saving || generatingImage || analyzingImage}
+            onApply={value => setForm(current => ({...current, continuity_notes: value}))} />
         </div>
 
         <div>
@@ -3818,11 +5077,12 @@ function CharEditPanel({
             {form.kling_voice_id && !klingVoices.some(voice => voice.voice_id === form.kling_voice_id) && (
               <option value={form.kling_voice_id}>Saved voice: {form.kling_voice_id}</option>
             )}
-            {klingVoices.map(voice => (
-              <option key={voice.voice_id} value={voice.voice_id}>
-                {voice.name} ({voice.source === 'preset' ? 'preset' : 'existing custom'})
-              </option>
-            ))}
+            {(['preset', 'custom'] as const).map(source => {
+              const available = klingVoices.filter(voice => voice.source === source)
+              return available.length > 0 && <optgroup key={source} label={source === 'preset' ? 'Kling presets' : 'Custom voices'}>
+                {available.map(voice => <option key={voice.voice_id} value={voice.voice_id}>{voice.name}</option>)}
+              </optgroup>
+            })}
           </select>
           <button
             type="button"
@@ -3842,37 +5102,54 @@ function CharEditPanel({
               controls
               preload="none"
               src={klingVoices.find(voice => voice.voice_id === form.kling_voice_id)?.preview_url}
+              aria-label="Selected Kling voice preview"
               className="mt-2 w-full h-8"
             />
           )}
           <p className="mt-1 text-[10px] text-[#737373]">
-            Uses presets or existing Kling voices in new Kids and animated Shorts storyboards.
-            No voice is cloned or generated here. Regular Kling 4.0/Flash video charges still apply.
-            Up to three distinct voices per clip. Audition voices before using them for children.
-            Replacement music or TTS replaces this voice; singing consistency is not guaranteed.
+            Shows the presets and custom voices available to your Kling API account. To add a custom voice,
+            create it for the same account, then refresh this list. Audition it before assigning it to a character.
+            Replacement audio uses its own performers.
+            {' '}<a href="https://kling.ai/document-api/api/video/3-0-omni/voice-customization" target="_blank"
+              rel="noreferrer" className="underline">Kling voice management</a>
           </p>
         </div>
 
-        {/* Generate a reference only when the customer did not upload one. */}
-        {form.character_lock && (
+        {(form.character_lock.trim() || form.reference_image_data_url) && (
           <button
+            type="button"
             onClick={async () => {
-              const imageDataUrl = await onGenerateImage(form.character_lock, form.style_lock)
-              if (imageDataUrl) setForm(prev => ({ ...prev, generated_image_data_url: imageDataUrl }))
+              setImageError('')
+              try {
+                const imageDataUrl = await onGenerateImage(
+                  form.character_lock, form.style_lock, form.profile_name, form.reference_image_data_url,
+                )
+                setForm(prev => ({ ...prev, artwork_data_url: imageDataUrl, reference_image_data_url: '' }))
+              } catch (issue) {
+                setImageError(apiErrorMessage(issue, 'Could not save the character image.'))
+              }
             }}
-            disabled={generatingImage}
+            disabled={generatingImage || (Boolean(form.reference_image_data_url) && !canGenerateFromReference)}
             className="w-full flex items-center justify-center gap-1.5 h-8 border border-[#E5E5E5] text-[11px] text-[#525252] rounded hover:border-[#D4D4D4] disabled:opacity-40 transition-colors"
           >
             {generatingImage
               ? <Loader2 size={11} strokeWidth={1.5} className="animate-spin" />
               : <Image size={11} strokeWidth={1.5} />
             }
-            Generate character image
+            {generatingImage ? 'Generating artwork…' : form.reference_image_data_url ? 'Generate from reference' : 'Generate character image'}
           </button>
         )}
-        {form.generated_image_data_url && (
+        {form.reference_image_data_url && (
+          <p className="text-[10px] text-[#737373]">
+            {canGenerateFromReference
+              ? 'Sends this picture to OpenAI using your connected API key.'
+              : 'Choose a JPEG, PNG, or WebP to generate artwork from a reference.'}
+          </p>
+        )}
+        {imageError && <p role="alert" className="text-xs text-red-700">{imageError}</p>}
+        {form.artwork_data_url && (
           <p className="text-[9px] text-[#A3A3A3]">
-            The generated character image will be saved. The uploaded picture is only used as analysis input.
+            Selected artwork is included when you save the character.
           </p>
         )}
       </div>
@@ -3881,9 +5158,9 @@ function CharEditPanel({
         <button
           onClick={() => onSave({
             ...form,
-            image_data_url: form.generated_image_data_url,
+            image_data_url: form.artwork_data_url,
           })}
-          disabled={saving || !form.profile_name.trim()}
+          disabled={saving || generatingImage || !form.profile_name.trim()}
           className="w-full flex items-center justify-center gap-1.5 h-8 bg-[#0A0A0A] text-white text-[12px] font-medium rounded hover:bg-[#262626] disabled:opacity-40 transition-colors"
         >
           {saving
@@ -3924,7 +5201,7 @@ function AIGenerateModal({
           <div>
             <label className="block text-[11px] text-[#525252] mb-1">Name <span className="text-red-500">*</span></label>
             <input type="text" value={form.characterName} onChange={set('characterName')}
-              placeholder="e.g. Ayra"
+              placeholder="e.g. Riley"
               className="w-full h-8 px-2.5 text-[12px] border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A]" />
           </div>
           <div>
@@ -3932,6 +5209,9 @@ function AIGenerateModal({
             <textarea value={form.characterDescription} onChange={set('characterDescription')} rows={2}
               placeholder="e.g. A curious 3-year-old girl who loves animals and singing"
               className="w-full px-2.5 py-1.5 text-[12px] border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] resize-none" />
+            <CreativeHelp field="character appearance" value={form.characterDescription}
+              context={JSON.stringify({name: form.characterName, age: form.age, personality: form.personality})}
+              disabled={loading} onApply={value => setForm(current => ({...current, characterDescription: value}))} />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -3944,6 +5224,9 @@ function AIGenerateModal({
               <input type="text" value={form.personality} onChange={set('personality')} placeholder="e.g. playful, brave"
                 className="w-full h-8 px-2.5 text-[12px] border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A]" />
             </div>
+            <div className="col-span-2"><CreativeHelp field="personality" value={form.personality}
+              context={JSON.stringify({name: form.characterName, age: form.age, description: form.characterDescription})}
+              disabled={loading} onApply={value => setForm(current => ({...current, personality: value}))} /></div>
           </div>
         </div>
         <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-[#E5E5E5]">
@@ -3977,6 +5260,7 @@ export default function KidsPage() {
   const [phase, setPhase] = useState<Phase>('setup')
   const [genId, setGenId] = useState<string | null>(null)
   const projectRequest = useRef(0)
+  const autoRestoreAttempted = useRef<string | null>(null)
   const [genData, setGenData] = useState<GenData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [approving, setApproving] = useState(false)
@@ -3989,14 +5273,6 @@ export default function KidsPage() {
   const linkedPortrait = projectParams.get('portrait')
   const handoff = location.state?.widescreenBrief
   const animationStorageKey = user?.id ? `vidora.animation.generation.${user.id}` : null
-
-  useEffect(() => {
-    if (!animationStorageKey || genId || handoff || linkedProject) return
-    const stored = window.localStorage.getItem(animationStorageKey)
-    if (!stored) return
-    setGenId(stored)
-    setPhase('gen_loading')
-  }, [animationStorageKey, genId, handoff, linkedProject])
 
   // ── Characters state ───────────────────────────────────────────────────────
   const [charChannel, setCharChannel] = useState('')
@@ -4053,7 +5329,7 @@ export default function KidsPage() {
   // from what the customer actually pays -- the old flat `anime_episode` recipe
   // was 6-13x below the real charge.
   const [preferredCoverage, setCoverage] = useState(DEFAULT_COVERAGE)
-  const coverage = genData?.locked_lyrics ? 1 : preferredCoverage
+  const coverage = genData?.locked_lyrics || genData?.sample_of ? 1 : preferredCoverage
   const [resolution, setResolution] = useState<AnimationResolution>('720p')
   const [quote, setQuote] = useState<EpisodeQuote | null>(null)
   const storyboard = genData?.kling_prompt
@@ -4090,7 +5366,7 @@ export default function KidsPage() {
   }, [phase, genId, coverage, resolution, storyboard])
 
   useEffect(() => {
-    if (!genData || phase !== 'review') return
+    if (!genData || phase !== 'review' || genData.resume_requested) return
     const sceneCount = genData.kling_prompt?.segments?.length ?? 0
     if (sceneCount > 0 && sceneCount <= 6 &&
         (genData.audio_mode !== 'native' || genData.kling_prompt?.segments?.some(scene => scene.performance_type))) setCoverage(1)
@@ -4116,14 +5392,21 @@ export default function KidsPage() {
     async function poll() {
       if (!isCurrent()) return
       try {
-        const data: GenData = await kidsApi.poll(genId!, controller.signal)
+        const status = await kidsApi.pollStatus(genId!, controller.signal)
         if (!isCurrent()) return
-        setGenData(data)
+        if (!status.status) throw new Error(status.error || 'Animation status is unavailable.')
+        setError(null)
+        setGenData(current => current ? {...current, ...status} : current)
 
-        switch (data.status) {
+        if (['prompts_ready', 'media_ready', 'published', 'failed', 'interrupted'].includes(status.status)) {
+          const full = await kidsApi.poll(genId!, controller.signal)
+          if (!isCurrent()) return
+          setGenData(full)
+        }
+        switch (status.status) {
           case 'failed':
           case 'interrupted':
-            setError(data.message ?? data.error ?? 'This generation needs recovery.')
+            setError(status.message ?? status.error ?? 'This generation needs recovery.')
             setPhase('setup')
             return
           case 'prompts_ready': setPhase('review'); return
@@ -4147,6 +5430,7 @@ export default function KidsPage() {
           setPhase('setup')
           return
         }
+        setError(apiErrorMessage(error, 'Could not check animation progress. Retrying…'))
       }
       timer = setTimeout(poll, 3000)
     }
@@ -4173,10 +5457,15 @@ export default function KidsPage() {
         aspectRatio: form.aspectRatio, purpose: form.purpose, tempoBpm: form.tempoBpm,
         title: form.title,
         style: form.style,
-        outline: [form.outline, form.purpose === 'rhyme'
+        outline: [form.outline,
+          form.supportingCast.trim() && `Supporting cast: ${form.supportingCast.trim()}. Keep the saved leads recognizable alongside them.`,
+          form.wardrobe.trim() && `Requested wardrobe: ${form.wardrobe.trim()}.`,
+          form.purpose === 'rhyme' && form.songTiming.trim() && `Recording cues for these five-second shots: ${form.songTiming.trim()}.`,
+          form.purpose === 'rhyme'
           ? 'Sing-along rhyme: plan verses and a repeatable chorus. Give each lyric phrase a clear visible gesture. Match counts and colors precisely.'
-          : 'Character movie: establish a goal, an obstacle and a resolution. Name the visible cast and speaker per shot. Track props and screen position across cuts.'].join('\n'),
+          : 'Character movie: establish a goal, an obstacle and a resolution. Name the visible cast and speaker per shot. Track props and screen position across cuts.'].filter(Boolean).join('\n'),
         channel: form.channel,
+        castIds: form.castIds ?? undefined,
         audioMode: form.audioMode,
         targetDurationSeconds: form.targetDuration,
       })
@@ -4199,16 +5488,22 @@ export default function KidsPage() {
     try {
       const provider = await checkProvider(true)
       if (!provider?.ready) return
-      await kidsApi.approve(genId, coverageRatio, resolution)
+      const retry = genData?.resume_requested && quote?.retry_video
+        ? {missingShots: quote.retry_video.missing_shots, expectedCredits: quote.credits} : undefined
+      await kidsApi.approve(genId, coverageRatio, resolution, retry)
       setPhase('media_loading')
       // W8: the episode charge happens in the worker; refresh the sidebar chip.
       qc.invalidateQueries({ queryKey: ['billing-usage'] })
     } catch (e: any) {
       setError(apiErrorMessage(e, 'Approve failed'))
+      if (genData?.resume_requested) {
+        try { setQuote(await kidsApi.quote(genId, coverageRatio ?? coverage, resolution)) }
+        catch { setQuote(null) }
+      }
     } finally {
       setApproving(false)
     }
-  }, [checkProvider, genId, qc, resolution])
+  }, [checkProvider, genId, qc, resolution, genData?.resume_requested, quote, coverage])
 
   const handlePublish = useCallback(async (form: PublishValues) => {
     if (!genId) return
@@ -4258,11 +5553,18 @@ export default function KidsPage() {
     try {
       const data: GenData = await kidsApi.poll(generationId)
       if (request !== projectRequest.current) return
+      if (!data || typeof data.status !== 'string' || !data.status) {
+        throw new Error(data?.error || 'Animation status is unavailable.')
+      }
       setContinueSeriesId(continueSeries ? generationId : undefined)
       setGenId(generationId)
       setGenData(data)
       setSavedForLater(false)
       setError(null)
+      if (data.resume_requested && data.retry_settings) {
+        setCoverage(data.retry_settings.coverage_ratio)
+        setResolution(data.retry_settings.resolution)
+      }
       if (data.status === 'prompts_ready') setPhase('review')
       else if (['media_ready', 'published'].includes(data.status)) setPhase('publish_form')
       else if (['failed', 'interrupted'].includes(data.status)) {
@@ -4271,9 +5573,28 @@ export default function KidsPage() {
       } else setPhase('gen_loading')
       if (animationStorageKey) window.localStorage.setItem(animationStorageKey, generationId)
     } catch (e: any) {
-      if (request === projectRequest.current) setError(apiErrorMessage(e, 'Could not open this animation'))
+      if (request !== projectRequest.current) return
+      const missing = isAxiosError(e) && e.response?.status === 404
+      if (missing && animationStorageKey && localStorage.getItem(animationStorageKey) === generationId) {
+        localStorage.removeItem(animationStorageKey)
+      }
+      setGenId(null)
+      setGenData(null)
+      setSavedForLater(false)
+      setPhase('setup')
+      setError(missing
+        ? 'This project could not be found. Open another project or create a storyboard.'
+        : apiErrorMessage(e, 'Could not open this animation'))
     }
   }, [animationStorageKey])
+
+  useEffect(() => {
+    if (!animationStorageKey || genId || handoff || linkedProject) return
+    const stored = window.localStorage.getItem(animationStorageKey)
+    if (!stored || autoRestoreAttempted.current === stored) return
+    autoRestoreAttempted.current = stored
+    void handleOpenGeneration(stored)
+  }, [animationStorageKey, genId, handoff, linkedProject, handleOpenGeneration])
 
   useEffect(() => {
     if (linkedProject && user?.id) void handleOpenGeneration(linkedProject)
@@ -4283,6 +5604,10 @@ export default function KidsPage() {
     if (!genId) return
     try {
       const result = await kidsApi.resume(genId)
+      if (result.generation.retry_settings) {
+        setCoverage(result.generation.retry_settings.coverage_ratio)
+        setResolution(result.generation.retry_settings.resolution)
+      }
       setGenData(result.generation)
       setPhase('review')
       setError(null)
@@ -4373,23 +5698,18 @@ export default function KidsPage() {
     }
   }, [editChar, refetchChars])
 
-  const handleGenerateImage = useCallback(async (characterLock: string, styleLock: string) => {
+  const handleGenerateImage = useCallback(async (
+    characterLock: string, styleLock: string, characterName: string, referenceImageDataUrl?: string,
+  ) => {
     setCharGeneratingImage(true)
     try {
-      const res = await characterApi.generateImage({
-        characterLock,
-        styleLock,
-        characterName: (editChar as CharProfile)?.profile_name,
-        profileId: (editChar as CharProfile)?.id,
-      })
-      if (res.image_data_url && (editChar as CharProfile)?.id) {
-        await characterApi.update((editChar as CharProfile).id, { imageDataUrl: res.image_data_url })
-        refetchChars()
+      const profileId = (editChar as CharProfile)?.id
+      const result = await characterApi.generateImage({characterLock, styleLock, characterName, profileId, referenceImageDataUrl})
+      if (!result.ok || !result.image_data_url) {
+        throw new Error('The image provider did not return a savable image. Try generating it again.')
       }
-      return res.image_data_url ?? null
-    } catch (e: any) {
-      setError(apiErrorMessage(e, 'Could not generate the character image'))
-      return null
+      if (profileId) void refetchChars()
+      return result.image_data_url
     } finally {
       setCharGeneratingImage(false)
     }
@@ -4606,7 +5926,7 @@ export default function KidsPage() {
               )}
 
               {phase === 'review' && genData && (
-                <ReviewCard
+                <ReviewCard key={genId}
                   channels={channels}
                   genData={genData}
                   genId={genId ?? ''}
@@ -4617,6 +5937,7 @@ export default function KidsPage() {
                   creditsCost={episodeCost}
                   coverage={coverage}
                   onStoryboardChanged={data => { setQuote(null); setGenData(data) }}
+                  onOpenProject={handleOpenGeneration}
                   onCoverageChange={setCoverage}
                   resolution={resolution}
                   onResolutionChange={setResolution}

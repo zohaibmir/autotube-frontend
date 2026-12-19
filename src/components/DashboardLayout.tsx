@@ -62,6 +62,7 @@ const NAV_SECTIONS = [
     label: 'Tools',
     items: [
       { path: '/app/studio',   label: 'Studio',     icon: Film,        exact: false },
+      { path: '/app/cinematic', label: 'Cinematic Studio', icon: Clapperboard, exact: false },
       { path: '/app/kids',     label: 'Kids Studio', icon: Sparkles,    exact: false },
       { path: '/app/calendar', label: 'Calendar',    icon: CalendarDays, exact: false },
       { path: '/app/seo-generator', label: 'SEO Generator', icon: Sparkles, exact: false },

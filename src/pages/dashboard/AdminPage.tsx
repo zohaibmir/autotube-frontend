@@ -1,3 +1,4 @@
+import VideoSettings from "./VideoSettings"
 import React, { useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -884,6 +885,7 @@ function AdminDashboard() {
       </div>
 
       {/* ── Gross margin (W9) ─────────────────────────────────────────── */}
+      <VideoSettings />
       <MarginSection
         data={marginQuery.data}
         isLoading={marginQuery.isLoading}

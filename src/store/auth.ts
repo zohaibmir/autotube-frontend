@@ -8,6 +8,7 @@ interface AuthStore {
   user: User | null
   isLoading: boolean
   login: (email: string, password: string) => Promise<void>
+  completeEntraLogin: (accessToken: string, refreshToken: string) => Promise<void>
   signup: (email: string, password: string, name?: string) => Promise<{ confirmEmail: boolean }>
   forgotPassword: (email: string) => Promise<void>
   resetPassword: (accessToken: string, newPassword: string) => Promise<void>
@@ -61,6 +62,19 @@ export const useAuthStore = create<AuthStore>((set) => ({
       tokenStore.set(data.access_token, data.refresh_token, user as StoredUser)
       set({ user })
       await _refreshFromMe(set, { created_at: user.created_at })
+    } finally {
+      set({ isLoading: false })
+    }
+  },
+
+  completeEntraLogin: async (accessToken, refreshToken) => {
+    set({ isLoading: true })
+    try {
+      tokenStore.set(accessToken, refreshToken)
+      await _refreshFromMe(set)
+    } catch (error) {
+      tokenStore.clear()
+      throw error
     } finally {
       set({ isLoading: false })
     }

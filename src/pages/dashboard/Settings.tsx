@@ -1,3 +1,4 @@
+import { AnimationPreference } from './AnimationPanel'
 import React, { useState, useEffect, useRef } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Eye, EyeOff, Loader2, ExternalLink, Trash2, RefreshCw, Play, Square, RotateCw, Mic, Check, ChevronRight, Mail, SendHorizonal, LogOut, AlertTriangle, X } from 'lucide-react'
@@ -728,6 +729,7 @@ function PreferencesTab() {
       <h2 className="text-[15px] font-semibold text-[#0A0A0A] mb-1">Preferences</h2>
       <p className="text-[12px] text-[#525252] mb-5">AI model and notification settings.</p>
       <ScriptModelPanel />
+      <AnimationPreference />
       <div className="border border-[#E5E5E5] rounded-md bg-white p-5 mb-5">
         <label htmlFor="music-provider" className="block text-[12px] font-semibold text-[#0A0A0A]">Kids Studio music provider</label>
         <p className="text-[11px] text-[#737373] mt-1 mb-3">Used for new songs and automatic audio remixes. Suno uses the third-party sunoapi.org service; review its terms and your music rights.</p>

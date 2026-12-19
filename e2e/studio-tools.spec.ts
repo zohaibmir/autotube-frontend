@@ -47,6 +47,10 @@ test('Kids character editor saves Kling voices separately and surfaces catalogue
   } }))
   await page.route('**/api/character-profiles?**', route => route.fulfill({ json: { profiles: [profile] } }))
   await page.route('**/api/promo/animated/generations?**', route => route.fulfill({ json: { generations: [] } }))
+  await page.route('**/api/promo/animated/creative-draft', route => {
+    expect(route.request().postDataJSON().field).toBe('character appearance')
+    return route.fulfill({json: {text: 'Curly brown hair and a coral sweater.'}})
+  })
   let failCatalogue = false
   await page.route('**/api/character-profiles/kling-voices', route => route.fulfill({
     status: failCatalogue ? 502 : 200,
@@ -64,6 +68,14 @@ test('Kids character editor saves Kling voices separately and surfaces catalogue
   await gotoAuthed(page, '/app/kids')
   await page.getByRole('button', { name: 'Characters', exact: true }).click()
   await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  const appearance = page.getByRole('group', {name: 'character appearance AI assistance'})
+  const description = page.getByPlaceholder(/3-year-old girl, curly brown hair/)
+  await appearance.getByRole('button', {name: 'Draft with AI · 1 credit'}).click()
+  await expect(description).toHaveValue('')
+  await appearance.getByRole('button', {name: 'Apply suggestion'}).click()
+  await expect(description).toHaveValue('Curly brown hair and a coral sweater.')
+  await appearance.getByRole('button', {name: 'Undo AI edit'}).click()
+  await expect(description).toHaveValue('')
   await page.getByRole('button', { name: 'Load / refresh Kling voices' }).click()
   await page.getByLabel('Kling native character voice').selectOption('kling-milo')
   await page.getByRole('button', { name: 'Save Changes', exact: true }).click()
@@ -137,30 +149,45 @@ test('Kids native sound allows two clips and explains the shorter unrepeated out
     expect(route.request().postDataJSON().audio_mode).toBe('native')
     return route.fulfill({ json: { ok: true, gen_id: 'native-test' } })
   })
+  await page.route('**/api/promo/animated/generation/native-test/status', route =>
+    route.fulfill({json: {status: 'prompts_ready', step: 'prompts_ready'}}))
   await page.route('**/api/promo/animated/generation/native-test', route => route.fulfill({ json: {
-    status: 'prompts_ready', step: 'prompts_ready', title: 'Row Your Boat', audio_mode: 'native',
+    status: 'prompts_ready', step: 'prompts_ready', title: 'Row Your Boat', audio_mode: 'native', resume_requested: true,
     kling_prompt: { segments: Array.from({ length: 6 }, (_, i) => ({
       segment_number: i + 1, duration_seconds: 5, narration: 'We row our boat.',
-      visual_keyword: 'The children row their boat.',
+      visual_keyword: i === 1 ? 'The children hold letter cards.' : 'The children row their boat.',
+      wardrobe: i === 1 ? 'Navy school jumpers' : i === 0 ? 'Red raincoats' : undefined,
     })) },
     quality_report: { ready: true, score: 100, scene_count: 6, duration_seconds: 30,
-      summary: 'Ready.', blockers: [], warnings: [], scenes: [] },
+      summary: 'Ready.', blockers: [], warnings: [{
+        code: 'narration_too_dense', scene: 2, message: 'Scene 2 has about 20 words in 5s.',
+        action: 'Shorten the line or extend the scene.',
+      }], scenes: [] },
   } }))
   await page.route('**/api/promo/animated/quote', route => {
     expect(route.request().postDataJSON().coverage_ratio).toBe(0.3)
     return route.fulfill({ json: {
       ok: true, video_provider: 'kling', video_model: 'kling-4.0-flash', resolution: '720p',
       clips: 2, segments: 6, picks: [0, 5], generated_seconds: 10,
+      retry_video: {reusable_shots: [1], missing_shots: [6], kling_units: 3, video_cost_usd: 0.471},
+      full_render_credits: 10,
       credits: 0, cost_usd: 0.942, video_cost_usd: 0.942, kling_units: 6, kling_units_per_clip: 3,
       byok_providers: ['kling'], fee_credits: 0, platform_credits: 60, byok_credits: 0,
       credits_by_resolution: { '720p': 0, '1080p': 0 }, resolutions_allowed: ['720p', '1080p'],
       affordable: true,
     } })
   })
+  await page.route('**/api/promo/animated/shot-direction', route => {
+    expect(route.request().postDataJSON().context).toContain('We row our boat.')
+    return route.fulfill({json: {
+      visual_keyword: 'Hold wide as the oars touch the water.',
+      performance_note: 'Keep a steady rowing rhythm.',
+    }})
+  })
   let approvalAttempts = 0
   await page.route('**/api/promo/animated/approve', route => {
     expect(route.request().postDataJSON()).toEqual({
-      gen_id: 'native-test', coverage_ratio: 0.3, resolution: '720p',
+      gen_id: 'native-test', coverage_ratio: 0.3, resolution: '720p', retry_missing_shots: [6], expected_credits: 0,
     })
     approvalAttempts += 1
     if (approvalAttempts === 1) return route.fulfill({status: 409, json: {detail: 'This storyboard changed. Review the latest draft.'}})
@@ -175,12 +202,87 @@ test('Kids native sound allows two clips and explains the shorter unrepeated out
   await expect(page.getByText('Native output: 10 seconds from 2 generated clips', { exact: false })).toBeVisible()
   await expect(page.getByText('2 of 6 scenes · 0:10', { exact: false })).toBeVisible()
   await page.getByRole('button', { name: 'Recommended Balanced', exact: true }).click()
-  const render = page.getByRole('button', { name: 'Approve & Render Private Preview', exact: true })
+  await expect(page.getByText('Scheduled for this preview · 1, 6')).toBeVisible()
+  const retryEstimate = page.getByRole('region', {name: 'Retry estimate'})
+  await expect(retryEstimate).toContainText('Reusable shots · 1')
+  await expect(retryEstimate).toContainText('Shots still needed · 6')
+  await expect(retryEstimate).toContainText('3 Kling units')
+  await expect(retryEstimate).toContainText('Reduced reservation · 0 credits (full render: 10)')
+  await expect(page.getByRole('definition').filter({hasText: '6 Kling units'})).toBeVisible()
+  await expect(page.getByRole('definition').filter({hasText: '2 of 6 shots · 10s'})).toBeVisible()
+  await page.getByText('Cast, wardrobe and setting references', {exact: true}).click()
+  await expect(page.getByText('· Navy school jumpers', {exact: false})).toBeVisible()
+  await expect(page.getByText(/Wardrobe directions change/)).toBeVisible()
+  await page.getByText('Teaching text to review', {exact: true}).click()
+  await expect(page.getByText('· The children hold letter cards.', {exact: false})).toBeVisible()
+  await expect(page.getByText('Review window · 5s · Spoken line: We row our boat.')).toBeVisible()
+  await expect(page.getByText('Planned audio · Kling native sound · No speaker selected').first()).toBeVisible()
+  await page.getByRole('button', {name: 'Hide the 6 scenes'}).click()
+  await page.getByRole('button', {name: 'Review line in shot 2'}).click()
+  await expect(page.getByPlaceholder('Narration').nth(1)).toBeFocused()
+  await page.getByRole('button', {name: 'Draft shot direction · 1 credit'}).first().click()
+  await expect(page.getByText('Hold wide as the oars touch the water.')).toBeVisible()
+  await expect(page.getByPlaceholder('What is on screen').first()).toHaveValue('The children row their boat.')
+  await page.getByRole('button', {name: 'Dismiss suggestion'}).click()
+  const render = page.getByRole('button', { name: 'Render preview · 2 generated shots', exact: true })
   await render.click()
   await expect(page.getByRole('alert')).toContainText('This storyboard changed.')
   const approval = page.waitForRequest('**/api/promo/animated/approve')
   await render.click()
   await approval
+})
+
+test('Kids creative suggestion waits for approval and can be undone', async ({page}) => {
+  await page.route('**/api/promo/animated/creative-draft', route =>
+    route.fulfill({json: {text: 'The class builds a kite together.'}}))
+  await gotoAuthed(page, '/app/kids')
+  const outline = page.locator('#kids-outline')
+  await outline.fill('A school story')
+  await page.getByRole('button', {name: 'Improve with AI · 1 credit', exact: true}).click()
+  await expect(outline).toHaveValue('A school story')
+  await page.getByRole('button', {name: 'Apply suggestion', exact: true}).click()
+  await expect(outline).toHaveValue('The class builds a kite together.')
+  await page.getByRole('button', {name: 'Undo AI edit', exact: true}).click()
+  await expect(outline).toHaveValue('A school story')
+})
+
+test('Kids setup plan preserves existing text unless selected', async ({page}) => {
+  await page.route('**/api/promo/animated/setup-draft', route =>
+    route.fulfill({json: {outline: 'The class builds a kite.', wardrobe: 'Navy school jumpers.'}}))
+  await gotoAuthed(page, '/app/kids')
+  await page.getByLabel('Video title').fill('School story')
+  const outline = page.locator('#kids-outline')
+  await outline.fill('The class makes paper boats.')
+  await page.getByRole('button', {name: /Draft production plan with AI/}).click()
+  await expect(page.getByText('The class builds a kite.', {exact: true})).toBeVisible()
+  await expect(page.getByRole('checkbox', {name: /Outline.*paper boats/})).not.toBeChecked()
+  await page.getByRole('button', {name: 'Apply selected suggestions'}).click()
+  await expect(outline).toHaveValue('The class makes paper boats.')
+  await page.getByText('Supporting cast and wardrobe', {exact: true}).click()
+  await expect(page.getByLabel('What do they wear?')).toHaveValue('Navy school jumpers.')
+})
+
+test('Kids applies channel pacing recommendations only after review', async ({page}) => {
+  await page.route('**/api/channels**', route => route.fulfill({json: {channels: [
+    {slug: 'school', name: 'School', is_default: true},
+  ]}}))
+  await page.route('**/api/promo/animated/recommendations?**', route => {
+    const params = new URL(route.request().url()).searchParams
+    expect(params.get('channel')).toBe('school')
+    expect(params.get('aspect_ratio')).toBe('16:9')
+    return route.fulfill({json: {
+      indexed: 4, curves: 3, paired: 0, pattern: {state: 'ok', videos: 3, share: 1, window: [0, .1]},
+      recommendation: 'Show the main action earlier.', packaging: null,
+    }})
+  })
+  await gotoAuthed(page, '/app/kids')
+  const outline = page.locator('#kids-outline')
+  await outline.fill('A new school story.')
+  await page.getByText('Suggestions from channel performance', {exact: true}).click()
+  await expect(page.getByText('Show the main action earlier.', {exact: true})).toBeVisible()
+  await expect(outline).toHaveValue('A new school story.')
+  await page.getByRole('button', {name: 'Add pacing suggestion to outline'}).click()
+  await expect(outline).toHaveValue('A new school story.\nShow the main action earlier.')
 })
 
 test('Kids preview generates editable metadata without losing existing text on failure', async ({ page }) => {

@@ -38,6 +38,7 @@ const margin = {
 }
 
 async function primeRole(page: Page, role: 'user' | 'super_admin') {
+  await page.route('**/api/notifications/unread-count',route=>route.fulfill({json:{count:0}}))
   await page.addInitScript((nextRole) => {
     localStorage.setItem('vidora_access_token', 'e2e-token')
     localStorage.setItem('vidora_refresh_token', 'e2e-refresh')
@@ -64,6 +65,8 @@ async function primeRole(page: Page, role: 'user' | 'super_admin') {
 }
 
 async function mockAdminApis(page: Page, options: { marginFailsOnce?: boolean } = {}) {
+  await page.route('**/api/admin/video-keys',route=>route.fulfill({json:{}}))
+  await page.route('**/api/admin/video-settings',route=>route.fulfill({json:{settings:{fast:'off',pro:'off',wan:'off',budget_usd:10},prices:{}}}))
   let marginAttempts = 0
   const schedulerScopes: string[] = []
   const analyticsRequests: string[] = []
@@ -143,6 +146,12 @@ async function mockAdminApis(page: Page, options: { marginFailsOnce?: boolean } 
 }
 
 async function mockShellApis(page: Page) {
+  // The redirect mounts the regular dashboard with the fixture account.
+  await page.route('**/api/pipeline/dashboard*',route=>route.fulfill({json:{jobs:[],generations:[]}}))
+  await page.route('**/api/pipeline/status*',route=>route.fulfill({json:{running:false}}))
+  await page.route('**/api/user/api-keys*',route=>route.fulfill({json:{keys:{}}}))
+  await page.route('**/api/channels',route=>route.fulfill({json:{channels:[]}}))
+  await page.route('**/api/analytics/fleet*',route=>route.fulfill({json:{channels:[]}}))
   await page.route('**/api/billing/usage', (route) => route.fulfill({
     json: { plan: 'free', used: 0, limit: 100, pct: 0, credits_remaining: 100 },
   }))
@@ -226,4 +235,51 @@ test.describe('Admin operational workflow', () => {
       .analyze()
     expect(audit.violations).toEqual([])
   })
+})
+
+test('admin can stage LTX defaults and compare prices across reload', async ({page}) => {
+  await primeRole(page, 'super_admin')
+  await mockAdminApis(page)
+  let settings = {wan:'off',fast:'off', pro:'off', songs:'current', stories:'current', cinematic:'current', budget_usd:10}
+  await page.route('**/api/admin/video-settings', route => {
+    if(route.request().method()==='PUT') settings = route.request().postDataJSON()
+    return route.fulfill({json:{settings, ltx_configured:false, prices:{
+      'wan2.2-i2v-flash':{label:'Wan 2.2 Flash', estimates:[0.36,2.16,4.32].map(usd=>({usd,credits:10}))},
+      'ltx-2-3-fast':{label:'LTX 2.3 Fast', estimates:[0.3,1.8,3.6,0.6,3.6,7.2].map(usd=>({usd,credits:10}))}
+    }}})
+  })
+  await page.goto(BASE_URL+'/app/admin')
+  await page.getByLabel('Wan Flash access').selectOption('admin')
+  await page.getByLabel('Kids stories').selectOption('wan2.2-i2v-flash')
+  await expect(page.getByText('$4.32',{exact:true})).toBeVisible()
+  await page.getByLabel('LTX Fast access').selectOption('admin')
+  await page.getByLabel('Kids songs').selectOption('ltx-2-3-fast')
+  await expect(page.getByText('$3.60',{exact:true})).toBeVisible()
+  await page.getByLabel('Preview resolution').selectOption('1')
+  await expect(page.getByText('$7.20',{exact:true})).toBeVisible()
+  await page.getByText('Save pilot settings').click()
+  await expect(page.getByText('Pilot settings saved.')).toBeVisible()
+  await page.reload()
+  await expect(page.getByLabel('Kids stories')).toHaveValue('wan2.2-i2v-flash')
+  await expect(page.getByLabel('Kids songs')).toHaveValue('ltx-2-3-fast')
+  await page.getByLabel('LTX Fast access').selectOption('off')
+  await expect(page.getByText('Save pilot settings')).toBeDisabled()
+})
+
+test('admin can save a Cinematic Studio key without displaying it again',async({page})=>{
+  await primeRole(page,'super_admin')
+  await mockAdminApis(page)
+  await page.route('**/api/admin/video-settings',route=>route.fulfill({json:{settings:{wan:'off',fast:'off',pro:'off',budget_usd:10},prices:{}}}))
+  await page.route('**/api/admin/video-keys',route=>route.fulfill({json:{wan:'missing'}}))
+  await page.route('**/api/admin/video-keys/wan',route=>{
+    expect(route.request().postDataJSON()).toEqual({secret:'fake-key',workspace:'example'})
+    return route.fulfill({json:{wan:'saved'}})
+  })
+  await page.goto(BASE_URL+'/app/admin')
+  await page.getByRole('combobox',{name:'Video provider',exact:true}).selectOption('wan')
+  await page.getByLabel('Provider API key').fill('fake-key')
+  await page.getByLabel('Workspace ID').fill('example')
+  await page.getByRole('button',{name:'Save key',exact:true}).click()
+  await expect(page.getByText('Key saved. Connection unverified.')).toBeVisible()
+  await expect(page.getByLabel('Provider API key')).toHaveValue('')
 })

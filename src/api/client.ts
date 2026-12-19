@@ -1,5 +1,6 @@
 import axios, { AxiosInstance, InternalAxiosRequestConfig } from 'axios'
 import { tokenStore } from '@lib/tokenStore'
+import { entraAuthEnabled, refreshEntraToken } from '@lib/entraAuth'
 
 // FastAPI routers include /api/ in their own prefix, so baseURL is the bare host.
 // VITE_API_URL should be set to e.g. http://localhost:8080 (no trailing /api)
@@ -75,9 +76,12 @@ apiClient.interceptors.response.use(
     _refreshing = true
 
     try {
-      const { data } = await axios.post(`${API_BASE_URL}/api/auth/refresh`, {
-        refresh_token: refreshToken,
-      })
+      const data = entraAuthEnabled()
+        ? await refreshEntraToken(refreshToken)
+        : (await axios.post(`${API_BASE_URL}/api/auth/refresh`, {
+          refresh_token: refreshToken,
+        })).data
+      if (!data) throw new Error('Token refresh failed')
       tokenStore.set(data.access_token, data.refresh_token)
       _drainQueue(data.access_token)
       original.headers.Authorization = `Bearer ${data.access_token}`

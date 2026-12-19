@@ -1,0 +1,249 @@
+import ShotSuggestion from './ShotSuggestion'
+import { exportFilm } from './filmExport'
+import { useGuidePanel } from './FilmGuide'
+import { useEffect, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import apiClient from '@api/client'
+import { useAuthStore } from '@store/auth'
+import type { Project } from './CinematicPage'
+
+const path='/api/cinematic/animation'
+const root='cinematic-animation'
+const button='rounded-lg border border-neutral-300 px-3 py-2 hover:bg-neutral-100 disabled:opacity-50'
+type Model={native_audio?:boolean;label:string;durations:number[];usd:number;total:number;conflicts:number[]}
+type Preferences={model:string;default:string;models:Record<string,Model>}
+type Quote=Omit<Preferences,'default'> & {disabled?:string[];signature:string;credits:number;byok:boolean;issues:string[];approved:number;prompt:string}
+
+export function AnimationPreference(){
+  const owner=useAuthStore(s=>s.user?.id)
+  const cache=useQueryClient()
+  const url=path+'/preferences'
+  const key=[root,owner,'preferences']
+  const {data,isError}=useQuery({queryKey:key,queryFn:async()=>(await apiClient.get<Preferences>(url)).data})
+  const save=useMutation({mutationFn:async(model:string)=>(await apiClient.put<Preferences>(url,{model})).data,
+    onSuccess(data){cache.setQueryData(key,data);cache.invalidateQueries({queryKey:[root,owner,'quote']})}})
+  return <div className="mb-5 rounded-md border bg-white p-5 text-xs">
+    <label className="font-semibold">Cinematic Studio default
+      <select className="mt-2 block w-full rounded-md border bg-white p-2" disabled={!data?.models||save.isPending}
+        value={data?.model??'current'} onChange={e=>save.mutate(e.target.value)}>
+        <option value="current">Follow admin default ({data?.models?.[data.default]?.label??'unavailable'})</option>
+        {data?.model && data.model!=='current' && !data.models?.[data.model]&&<option disabled value={data.model}>Unavailable · choose another model</option>}
+        {Object.entries(data?.models??{}).map(([id,m])=><option key={id} value={id}>{m.label}</option>)}
+      </select>
+    </label>
+    <p role="status" className="mt-2 text-neutral-600">{isError?'Could not load models.':save.isError?'Could not save your preference.':save.isSuccess?'Default saved.':'You can override this when comparing animation costs.'}</p>
+  </div>
+}
+
+function Preview({id}:{id:string}){
+  const owner=useAuthStore(s=>s.user?.id)
+  const url=path+'/sample/'+id
+  const [src,setSrc]=useState('')
+  const status=useQuery({queryKey:[root,owner,id],queryFn:async()=>(await apiClient.get(url)).data.status as string,
+    refetchInterval:q=>['waiting','preparing','reserving','queued','submitting','rendering','saving','releasing'].includes(q.state.data??'')?4000:false})
+  const video=useQuery({queryKey:[root,owner,id,'video'],enabled:status.data==='ready',
+    queryFn:async()=>(await apiClient.get<Blob>(url+'/video',{responseType:'blob'})).data,staleTime:Infinity})
+  useEffect(()=>{
+    if(!video.data)return
+    const object=URL.createObjectURL(video.data)
+    setSrc(object)
+    return ()=>URL.revokeObjectURL(object)
+  },[video.data])
+  if(status.isError||video.isError)return <button className={button} onClick={()=>status.isError?status.refetch():video.refetch()}>Retry loading test</button>
+  if(status.data==='failed')return <p>Test failed. Check provider status before trying again.</p>
+  return src?<video controls className="max-h-96 w-full bg-black" src={src}/>:<p role="status">Test shot · {status.data??'checking'}…</p>
+}
+
+type Props={update:(patch:Partial<Project['shots'][number]>)=>void;film:Project;index:number;select:(index:number)=>void;choose:(id:string)=>void}
+export default function AnimationPanel({film,index,select,choose,update}:Props){
+  const owner=useAuthStore(s=>s.user?.id)
+  const role=useAuthStore(s=>s.user?.role)
+  const cache=useQueryClient()
+  const [open,setOpen]=useGuidePanel('animation')
+  const [model,setModel]=useState('current')
+  const [endOnNext,setEndOnNext]=useState(false)
+  useEffect(()=>{setEndOnNext(false)},[index])
+  const direction=film.shots[index].motion??''
+  const [ready,setReady]=useState('')
+  const storage='cinematic-test:'+owner+':'+film.id
+  const [legacy]=useState(()=>localStorage.getItem(storage)??'')
+  const [test,setTest]=useState('')
+  const [showLegacy,setShowLegacy]=useState(false)
+  const request={film,index,model,direction,end_on_next:endOnNext}
+  const fingerprint=JSON.stringify(request)
+  useEffect(()=>{
+    if(!open)return
+    const timer=setTimeout(()=>setReady(fingerprint),350)
+    return ()=>clearTimeout(timer)
+  },[open,fingerprint])
+  const quote=useQuery({queryKey:[root,owner,'quote',request],enabled:open&&ready===fingerprint,retry:false,
+    queryFn:async()=>(await apiClient.post<Quote>(path+'/quote',request)).data})
+  const data=quote.data
+  const selected=data?.models?.[data.model]
+  const submit=useMutation({mutationFn:async(signature:string)=>(await apiClient.post(path+'/sample',{...request,signature,attempt:crypto.randomUUID()})).data.id as string,
+    onSuccess(id){
+      setTest(id)
+      cache.invalidateQueries({queryKey:[root,owner,'takes']});cache.invalidateQueries({queryKey:[root,owner,'progress']})
+    }})
+  return <section id="film-animation" tabIndex={-1} className="scroll-mt-24 app-surface space-y-3 p-4 text-sm">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 className="font-semibold">Animation · Shot {index+1} · {film.shots[index].seconds}s</h2>
+      <button className={button} aria-expanded={open} onClick={()=>setOpen(!open)}>{open?'Close comparison':'Compare models'}</button>
+    </div>
+    {!open&&(role==='admin'||role==='super_admin')&&<p className="text-neutral-600">Open the comparison to review takes and download your cut.</p>}
+    {open&&<>
+      <p>Estimate the film or test just this shot from its approved frame.</p>
+      <label className="block">Motion notes for this shot
+        <textarea className="mt-1 block w-full rounded-lg border p-2" maxLength={400} rows={2} placeholder="Follow the camera plan, then settle on the final pose" value={direction} onChange={e=>update({motion:e.target.value})}/>
+      </label>
+      <ShotSuggestion key={index} film={film} mode="motion" index={index} apply={update}/>
+      {quote.isError?<button className={button} onClick={()=>quote.refetch()}>Retry comparison</button>:!data?.models?<p>Checking frames and costs…</p>:<>
+        <div className="flex flex-wrap justify-between gap-2"><span>{data.approved} of {film.shots.length} frames approved · 720p unless marked</span>
+          <button className="underline" onClick={()=>{setEndOnNext(false);setModel('current')}}>{model==='current'?'Using my default':'Use my default'}</button></div>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {Object.entries(data.models).map(([id,m])=><button key={id} aria-pressed={id===data.model} onClick={()=>{setEndOnNext(false);setModel(id)}}
+            className={'rounded-lg border p-3 text-left '+(id===data.model?'border-slate-900 bg-slate-900 text-white':'hover:bg-neutral-50')}>
+            <strong>{m.label}</strong>
+            <span className="mt-1 block">{m.conflicts.includes(index+1)?'Choose '+(m.durations.length>8?m.durations[0]+'–'+m.durations[m.durations.length-1]:m.durations.join(', '))+'s':'$'+m.usd.toFixed(2)+' this shot'}</span>
+            <span className="block text-xs">{m.conflicts.length?m.conflicts.length+' incompatible shot lengths':'$'+m.total.toFixed(2)+' full film'}</span>
+          </button>)}
+        </div>
+        {data.disabled?.length?<p className="text-xs text-neutral-600">{data.disabled.join(', ')} disabled. Enable Admin pilot in Admin → Video generation and configure the provider key.</p>:null}
+        {selected&&<p className="rounded-lg bg-neutral-50 p-3">{film.native_audio===false
+          ?'Original audio muted for export. Change this in Timeline & audio.'
+          :selected.native_audio===false?'This model uses separate audio. Add recordings, music or effects in Timeline & audio.'
+          :selected.native_audio?'Native audio requested · '+(film.shots[index].sound||'Natural scene sounds'):'Check audio support before generating.'}</p>}
+        {(endOnNext||(data.model.startsWith('ltx-')&&index+1<film.shots.length))&&
+          <label className="block"><input type="checkbox" checked={endOnNext} onChange={e=>setEndOnNext(e.target.checked)}/> End on shot {index+2}’s approved frame · use for continuous action</label>}
+        <details><summary className="cursor-pointer">Review motion instructions</summary><p className="mt-2 whitespace-pre-wrap break-words">{data.prompt}</p></details>
+        {data.issues.map(issue=><p key={issue} className="text-amber-900">{issue}</p>)}
+        {selected&&<button className="rounded-lg bg-black px-4 py-2 text-white disabled:opacity-50" disabled={!!data.issues.length||quote.isFetching||submit.isPending||ready!==fingerprint}
+          onClick={()=>{if(confirm('Generate only shot '+(index+1)+' with '+selected.label+' for '+data.credits+' credits'+(data.byok?' plus personal provider costs':'')+'?'))submit.mutate(data.signature)}}>
+          Test shot {index+1} · {data.credits} credits{data.byok?' + personal key':''}</button>}
+        {submit.isError&&<p role="alert">Could not confirm submission. Check provider history before retrying.</p>}
+      </>}
+      {(role==='admin'||role==='super_admin')&&<BatchReview film={film} model={model}/>}
+      {(role==='admin'||role==='super_admin')&&ready===fingerprint&&
+        <TakeReview key={test} film={film} index={index} select={select} choose={choose} latest={test}/>}
+      {legacy&&<details onToggle={e=>setShowLegacy(e.currentTarget.open)}>
+        <summary className="cursor-pointer">Earlier draft preview · no shot assignment</summary>
+        {showLegacy&&<Preview id={legacy}/>}
+      </details>}
+    </>}
+  </section>
+}
+
+type Take={id:string;model:string;created:string;seconds:number;status:string;usable:boolean;direction:string;end:string}
+
+function TakeReview({film,index,select,choose,latest}:Omit<Props,'update'> & {latest:string}){
+  const owner=useAuthStore(s=>s.user?.id)
+  const [watch,setWatch]=useState(latest)
+  const cache=useQueryClient()
+  const cancel=useMutation({
+    mutationFn:(id:string)=>apiClient.post(path+'/sample/'+id+'/cancel'),
+    onSettled:()=>cache.invalidateQueries({queryKey:[root,owner]}),
+  })
+  const history=useQuery({queryKey:[root,owner,'takes',film],retry:false,
+    queryFn:async()=>(await apiClient.post<Take[][]>(path+'/takes',film)).data,
+    refetchInterval:q=>q.state.data?.flat().some(t=>!['failed','ready'].includes(t.status))?5000:false})
+  const mixed=!!film.music||film.shots.some(s=>s.recording||s.effects?.length)
+  const [cutStatus,setCutStatus]=useState('')
+  const cut=useMutation({mutationFn:async()=>{
+    const result=await exportFilm(film,setCutStatus)
+    const url=URL.createObjectURL(result)
+    const link=document.createElement('a')
+    link.href=url
+    link.download=(film.title||'Storyboard')+(mixed?' - final mix.mp4':film.native_audio===false?' - silent cut.mp4':'.mp4')
+    link.click()
+    setTimeout(()=>URL.revokeObjectURL(url),60000)
+  }})
+  if(history.isError)return <button className={button} onClick={()=>history.refetch()}>Retry loading takes</button>
+  if(!history.data)return <p>Loading takes…</p>
+  const rows=history.data
+  const shot=film.shots[index]
+  const options=rows[index]??[]
+  const missing=film.shots.flatMap((s,i)=>rows[i]?.some(t=>t.id===s.take&&t.usable)?[]:[i])
+  const active=options.find(t=>t.id===watch)??options.find(t=>t.id===shot.take)??options.find(t=>t.id===latest)??options[0]
+  const tooLong=film.shots.reduce((sum,s)=>sum+s.seconds,0)>180
+  return <section className="space-y-3 border-t pt-4">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="font-semibold">Shot {index+1} takes · {options.length}</h3>
+      <span>{film.shots.length-missing.length} of {film.shots.length} shots selected</span>
+    </div>
+    {cancel.isSuccess&&<p role="status">Waiting take cancelled. Its reservation was released.</p>}
+    {cancel.isError&&<p role="alert">Could not confirm cancellation. Check the latest status before retrying.</p>}
+    {!active?<p>No takes for this opening frame yet.</p>:<>
+      <div className="flex gap-2 overflow-auto pb-1">
+        {options.map((t,i)=><button key={t.id} aria-pressed={t.id===active.id} onClick={()=>setWatch(t.id)}
+          className={button+' shrink-0 text-left '+(t.id===active.id?'border-slate-900 bg-slate-100':'')}>
+          <strong>Take {options.length-i} · {t.model}</strong>
+          <span className="block text-xs">{t.seconds}s · {t.status!=='ready'?t.status:!t.usable?'Out of date':t.id===shot.take?'Selected':'Ready'}</span>
+        </button>)}
+      </div>
+      <p className="break-words text-xs">{new Date(active.created).toLocaleString()} · {active.direction||'Storyboard motion'}{active.end?' · Linked ending':''}</p>
+      {active.status==='waiting'?<div className="flex flex-wrap items-center justify-between gap-2">
+        <p role="status">Waiting for the render worker. You can close this page.</p>
+        <button className={button} disabled={cancel.isPending} onClick={()=>{
+          if(confirm('Cancel the waiting take for shot '+(index+1)+' and release its reservation?'))cancel.mutate(active.id)
+        }}>Cancel waiting take</button>
+      </div>:active.status==='ready'?<Preview key={active.id} id={active.id}/>:active.status==='failed'?
+        <p>Check provider history before starting another paid test.</p>:<p role="status">Preparing this take… You can leave and return later.</p>}
+      {active.usable?<button className={button} onClick={()=>choose(active.id===shot.take?'':active.id)}>
+        {active.id===shot.take?'Remove from cut':'Use this take'}</button>:active.status==='ready'&&
+        <p>Check the approved frame, shot length or linked ending before using this take.</p>}
+    </>}
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-neutral-50 p-3">
+      <p>{mixed?'Mixed':film.native_audio===false?'Silent':'Take audio if available ·'} MP4 · {film.format} · No generation credits</p>
+      {missing.length?<button className={button} onClick={()=>select(missing.find(i=>i>index)??missing[0])}>
+        Review shot {(missing.find(i=>i>index)??missing[0])+1}</button>:tooLong?<p>Keep this cut within three minutes.</p>:
+        <button className={button} disabled={cut.isPending} onClick={()=>cut.mutate()}>{cut.isPending?cutStatus:mixed?'Download final mix':film.native_audio===false?'Download silent cut':'Download film'}</button>}
+    </div>
+    {cut.isError&&<p role="alert">Could not assemble the cut. Refresh takes and check your selections.</p>}
+  </section>
+}
+
+type BatchQuote={
+  signature:string;credits:number;usd:number
+  items:{shot:number;model:string;credits:number;byok:boolean}[]
+  skipped:{shot:number;reason:string}[]
+}
+
+function BatchReview({film,model}:{film:Project;model:string}){
+  const cache=useQueryClient()
+  const owner=useAuthStore(s=>s.user?.id)
+  const quote=useMutation({mutationFn:async(body:{film:Project;model:string})=>
+    (await apiClient.post<BatchQuote>(path+'/batch/quote',body)).data})
+  const submit=useMutation({mutationFn:async(signature:string)=>
+    (await apiClient.post<{ids:string[]}>(path+'/batch',{film,model,signature,attempt:crypto.randomUUID()})).data,
+    onSuccess(){quote.reset();cache.invalidateQueries({queryKey:[root,owner,'takes']});cache.invalidateQueries({queryKey:[root,owner,'progress']})}})
+  const ids=submit.data?.ids??[]
+  const progress=useQuery({queryKey:[root,owner,'batch-status',ids],enabled:ids.length>0,
+    queryFn:async()=>Promise.all(ids.map(async id=>(await apiClient.get<{status:string}>(path+'/sample/'+id)).data.status)),
+    refetchInterval:q=>q.state.data?.some(s=>!['failed','ready','cancelled'].includes(s))?6000:false})
+  const done=progress.data?.filter(s=>s==='ready').length??0
+  const failed=progress.data?.filter(s=>s==='failed').length??0
+  const cancelled=progress.data?.filter(s=>s==='cancelled').length??0
+  const plan=quote.variables?.film===film&&quote.variables.model===model?quote.data:undefined
+  return <details className="rounded-lg border p-3">
+    <summary className="cursor-pointer font-semibold">Generate remaining shots</summary>
+    <div className="mt-3 space-y-3">
+      <p>Uses approved opening frames, storyboard camera moves and the chosen model. Saved motion notes are included. Linked endings apply only to individual tests. Up to 12 shots per batch.</p>
+      <button className={button} disabled={quote.isPending||submit.isPending} onClick={()=>{submit.reset();quote.mutate({film,model})}}>Review batch cost</button>
+      {plan&&<>
+        {plan.items.length>0?<p className="font-semibold">{plan.items.length} shots · {plan.items[0].model} · {plan.credits} credits · estimated ${plan.usd.toFixed(2)}{plan.items.some(t=>t.byok)?' on personal key':''}</p>:<p>No eligible shots remaining.</p>}
+        <ul className="max-h-48 overflow-auto">{plan.items.map(t=><li key={t.shot}>Shot {t.shot} · {t.credits} credits</li>)}
+          {plan.skipped.map(t=><li key={t.shot} className="text-neutral-600">Skip shot {t.shot} · {t.reason}</li>)}</ul>
+        {!!plan.items.length&&<button className="rounded-lg bg-slate-900 px-4 py-2 text-white disabled:opacity-50" disabled={submit.isPending}
+          onClick={()=>{if(confirm('Generate '+plan.items.length+' shots for '+plan.credits+' credits'+(plan.items.some(t=>t.byok)?' plus provider charges':'')+'?'))submit.mutate(plan.signature)}}>
+          Approve batch · {plan.credits} credits</button>}
+      </>}
+      {submit.isSuccess&&<div role="status">
+        <p>{ids.length} {ids.length===1?'shot':'shots'} queued · {done} ready · {failed} failed{cancelled>0&&' · '+cancelled+' cancelled'}</p>
+        <progress className="w-full" aria-label="Batch progress" max={ids.length} value={done+failed+cancelled}/>
+        {progress.isError&&<button className={button} onClick={()=>progress.refetch()}>Refresh progress</button>}
+        <p>Review and select each take before export.</p>
+      </div>}
+      {(submit.isError||quote.isError)&&<p role="alert">Check recent takes and refresh the batch cost before retrying.</p>}
+    </div>
+  </details>
+}

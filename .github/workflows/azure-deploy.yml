@@ -1,0 +1,75 @@
+name: Deploy frontend to Azure
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: azure-frontend-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  AZURE_CLIENT_ID: 6e305c96-4fbe-4616-9796-d84c4aac3619
+  AZURE_TENANT_ID: aedf14c4-8973-4e5e-829c-00536cbfb9da
+  AZURE_SUBSCRIPTION_ID: b43d834c-32dd-468a-b5f9-059b2cc4f0aa
+  AZURE_RESOURCE_GROUP: rg-vidora-prod
+  STATIC_WEB_APP_NAME: swa-vidora-xboa5hhlheehg
+  VITE_API_URL: https://ca-vidora-api.calmdesert-7658694a.eastus2.azurecontainerapps.io
+  VITE_AUTH_PROVIDER: local
+  VITE_SITE_INDEXABLE: "false"
+
+jobs:
+  deploy:
+    name: Build and deploy frontend
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Type-check
+        run: npm run type-check
+
+      - name: Build production frontend
+        run: npm run build
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy to Azure Static Web Apps
+        run: |
+          deployment_token="$(
+            az staticwebapp secrets list \
+              --name "$STATIC_WEB_APP_NAME" \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --query properties.apiKey -o tsv
+          )"
+          npx --yes @azure/static-web-apps-cli deploy dist \
+            --deployment-token "$deployment_token" \
+            --env production
+
+      - name: Verify deployed SPA
+        run: |
+          hostname="$(
+            az staticwebapp show \
+              --name "$STATIC_WEB_APP_NAME" \
+              --resource-group "$AZURE_RESOURCE_GROUP" \
+              --query defaultHostname -o tsv
+          )"
+          curl --fail --retry 20 --retry-delay 5 --retry-all-errors \
+            "https://${hostname}/app"
