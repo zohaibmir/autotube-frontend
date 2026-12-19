@@ -337,7 +337,7 @@ function LipSync({film,index}:Pick<Props,'film'|'index'>){
   const submit=useMutation({mutationFn:async()=>{
     const body={film,index}
     const {data}=await apiClient.post(url+'/quote',body)
-    if(!confirm('Lip sync shot '+(index+1)+' for '+data.credits+' credits (estimated $'+data.usd.toFixed(2)+')? Sync will receive and store the video and trimmed voice.'))return
+    if(!confirm('Lip sync shot '+(index+1)+' for '+data.credits+' credits (estimated $'+data.usd.toFixed(2)+')? '+(data.byok?'Sync bills your account separately. ':'')+'Sync will receive and store the video and trimmed voice.'))return
     const result=await apiClient.post(url,{...body,signature:data.signature,attempt:crypto.randomUUID(),rights_confirmed:true})
     return result.data.id as string
   },onSuccess:()=>cache.invalidateQueries({queryKey:['cinematic-animation']})})

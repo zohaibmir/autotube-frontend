@@ -612,3 +612,24 @@ test('camera presets show every choice and preserve custom shot instructions on 
   await expect(framing).toHaveValue('Over the shoulder')
   await expect(movement).toHaveValue('Dolly zoom, then hold for one second')
 })
+
+test('service key settings collect a paired Wan credential',async({page})=>{
+  let saved: {service:string;key:string} | undefined
+  await page.route('**/api/user/api-keys*',route=>{
+    if(route.request().method()==='POST') saved=route.request().postDataJSON()
+    return route.fulfill({json:{keys:{anthropic:true,openai:true,kling:true,minimax:true,elevenlabs:true,suno:true,wan:!!saved}}})
+  })
+  await page.route('**/api/settings/script-model',r=>r.fulfill({json:{choices:[],allowed:false}}))
+  await page.goto('/app/settings')
+  await expect(page.getByText('6 of 13 connected.')).toBeVisible()
+  await expect(page.getByRole('button',{name:/LTX.*Fast and Pro/})).toBeVisible()
+  await expect(page.getByRole('button',{name:/Sync.*Optional lip sync/})).toBeVisible()
+  await page.getByRole('button',{name:/Wan .*Flash/}).click()
+  await page.getByPlaceholder('DashScope API key').fill('fake-key')
+  const save=page.getByRole('button',{name:'Save',exact:true})
+  await expect(save).toBeDisabled()
+  await page.getByLabel('Singapore workspace ID').fill('workspace-1')
+  await save.click()
+  await expect(page.getByText('7 of 13 connected.')).toBeVisible()
+  expect(saved).toEqual({service:'wan',key:JSON.stringify({secret:'fake-key',workspace:'workspace-1'})})
+})

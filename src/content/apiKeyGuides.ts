@@ -115,6 +115,27 @@ export const API_KEY_GUIDES: ApiKeyGuide[] = [
     caveats: ['Keys from the China platform (minimaxi.com) do not work with the international API we call.'],
   },
   {
+    id: 'ltx', name: 'LTX', stage: 'animation',
+    description: 'Cinematic Studio · Fast and Pro video',
+    consoleUrl: 'https://console.ltx.video/', placeholder: 'LTX API key',
+    steps: ['Create a key in the LTX developer console.', 'Paste it here and save.'],
+    caveats: ['Your administrator controls which models are available.'],
+  },
+  {
+    id: 'wan', name: 'Wan (DashScope)', stage: 'animation',
+    description: 'Cinematic Studio · Wan Flash video',
+    consoleUrl: 'https://modelstudio.console.alibabacloud.com/', placeholder: 'DashScope API key',
+    steps: ['Select your Singapore workspace in Alibaba Cloud Model Studio.', 'Copy its workspace ID and an API key from the same workspace.'],
+    caveats: ['Enter both values each time you replace this key.'],
+  },
+  {
+    id: 'sync', name: 'Sync', stage: 'animation',
+    description: 'Cinematic Studio · Optional lip sync',
+    consoleUrl: 'https://app.sync.so/', placeholder: 'Sync API key',
+    steps: ['Create an API key in Sync.', 'Paste it here and save.'],
+    caveats: ['Only used when you request lip sync for a recorded voice.'],
+  },
+  {
     id: 'pexels',
     name: 'Pexels',
     description: 'Stock footage and images',

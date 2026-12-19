@@ -1,3 +1,4 @@
+import { API_KEY_GUIDES } from '@content/apiKeyGuides'
 import VideoSettings from "./VideoSettings"
 import React, { useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
@@ -678,8 +679,8 @@ function AdminDashboard() {
 
   // Derived health values
   const byokStatus = byokQuery.data ?? {}
-  const connectedCount = Object.values(byokStatus as Record<string, boolean>).filter(Boolean).length
-  const totalServices  = 8 // anthropic, elevenlabs, pexels, suno, mureka, kling, kling_secret, minimax
+  const connectedCount = API_KEY_GUIDES.filter(({id}) => (byokStatus as Record<string, boolean>)[id]).length
+  const totalServices = API_KEY_GUIDES.length
   const byokState: 'ok' | 'warn' | 'error' =
     connectedCount === totalServices ? 'ok' : connectedCount >= 4 ? 'warn' : 'error'
 
@@ -843,7 +844,7 @@ function AdminDashboard() {
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
         <HealthCard
-          label="API Keys"
+          label="My service API keys"
           value={byokQuery.isLoading || byokQuery.isError ? '—' : `${connectedCount}/${totalServices}`}
           sub={byokQuery.isError ? 'Could not read service keys' : connectedCount < totalServices ? `${totalServices - connectedCount} service${totalServices - connectedCount !== 1 ? 's' : ''} missing` : 'All services connected'}
           icon={<Key size={14} strokeWidth={1.5} />}
@@ -885,6 +886,7 @@ function AdminDashboard() {
       </div>
 
       {/* ── Gross margin (W9) ─────────────────────────────────────────── */}
+      <p className="text-sm mb-3">Admin video keys are shared across the platform. For your own LTX, Wan or Sync key, open <a className="underline" href="/app/settings?tab=api-keys">Service API Keys</a>.</p>
       <VideoSettings />
       <MarginSection
         data={marginQuery.data}

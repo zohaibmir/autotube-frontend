@@ -101,11 +101,15 @@ function ServiceRow({
   const [saving, setSaving]     = useState(false)
   const [removing, setRemoving] = useState(false)
 
+  const [workspace, setWorkspace] = useState('')
+  const wan = service.id === 'wan'
+  const canSave = value.trim() && (!wan || /^[a-z0-9][a-z0-9-]{0,62}$/.test(workspace.trim()))
   const handleSave = async () => {
-    if (!value.trim()) return
+    if (!canSave || saving) return
     setSaving(true)
     try {
-      await onSave(value.trim())
+      await onSave(wan ? JSON.stringify({secret:value.trim(), workspace:workspace.trim()}) : value.trim())
+      setWorkspace('')
       setValue('')
       setExpanded(false)
       setShow(false)
@@ -143,6 +147,10 @@ function ServiceRow({
 
       {expanded && (
         <div className="px-5 pb-4 bg-[#FAFAFA] border-t border-[#E5E5E5]">
+          {wan && <label className="block pt-3 text-xs">Singapore workspace ID
+            <input className="block mt-1 border rounded px-3 h-8 w-full" value={workspace}
+              placeholder="Workspace for this DashScope key" onChange={e=>setWorkspace(e.target.value)} />
+          </label>}
           <div className="flex items-center gap-2 mt-3">
             <div className="relative flex-1">
               <input
@@ -165,7 +173,7 @@ function ServiceRow({
             </div>
             <button
               onClick={handleSave}
-              disabled={saving || !value.trim()}
+              disabled={saving || !canSave}
               className="h-8 px-3 text-[12px] font-medium bg-[#0A0A0A] text-white rounded hover:bg-[#262626] transition-colors disabled:opacity-40 flex items-center gap-1.5"
             >
               {saving && <Loader2 size={11} strokeWidth={1.5} className="animate-spin" />}
