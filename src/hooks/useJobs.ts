@@ -16,12 +16,14 @@ export function useJobs(params?: { search?: string; status?: string }) {
   })
 }
 
-export function useDashboardJobs() {
+export function useDashboardJobs(refetchInterval?: number) {
   const owner = useAuthStore(state => state.user?.id)
   return useQuery({
     queryKey: ['jobs', 'dashboard', owner],
     queryFn: () => jobsApi.dashboard(),
     staleTime: 15_000,
+    refetchInterval,
+    refetchIntervalInBackground: false,
   })
 }
 

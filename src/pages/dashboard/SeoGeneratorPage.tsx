@@ -5,6 +5,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 
 import { aiApi, channelOpsApi } from '@api/services'
 import { useToast } from '@components/Toast'
+import { useChannels } from '@hooks/useJobs'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -49,6 +50,8 @@ export default function SeoGeneratorPage() {
   const toast    = useToast()
   const [topicInput, setTopicInput] = useState('')
   const [scriptInput, setScriptInput] = useState('')
+  const { data: channels = [] } = useChannels()
+  const [channelSlug, setChannelSlug] = useState('')
 
   const [region,    setRegion]    = useState('Global')
   const [categoryId, setCategoryId] = useState<string>('')
@@ -60,8 +63,8 @@ export default function SeoGeneratorPage() {
   // The default is what makes this page agree with the channel's Setup tab instead of always saying
   // "Education".
   const { data: categoryData } = useQuery({
-    queryKey: ['video-categories', 'default'],
-    queryFn: () => channelOpsApi.videoCategories(),
+    queryKey: ['video-categories', channelSlug || 'default'],
+    queryFn: () => channelOpsApi.videoCategories(channelSlug || undefined),
     staleTime: 60 * 60 * 1000,
   })
   const categories = categoryData?.categories?.length ? categoryData.categories : CATEGORY_FALLBACK
@@ -92,6 +95,7 @@ export default function SeoGeneratorPage() {
         script:   scriptInput.trim() || undefined,
         region:   region !== 'Global' ? region : undefined,
         category,
+        channel_slug: channelSlug || undefined,
       })
       return data as SeoResult
     },
@@ -138,6 +142,13 @@ export default function SeoGeneratorPage() {
       </div>
 
       <div className="space-y-3 mb-5 p-4 bg-white border border-[#E5E5E5] rounded-lg">
+        <label htmlFor="seo-channel" className="block text-[11px] font-medium text-[#525252]">Channel publishing defaults
+          <select id="seo-channel" value={channelSlug} onChange={event => { setChannelSlug(event.target.value); setCategoryId(''); setResult(null) }}
+            disabled={generateMutation.isPending} className="mt-1 block w-full h-9 px-3 text-[13px] bg-white border border-[#E5E5E5] rounded">
+            <option value="">General SEO (no channel)</option>
+            {channels.map(channel => <option key={channel.slug} value={channel.slug}>{channel.name || channel.slug}</option>)}
+          </select>
+        </label>
         <label className="block text-[11px] font-medium text-[#525252]" htmlFor="seo-topic">
           Video topic <span className="text-[#DC2626]">*</span>
           <input

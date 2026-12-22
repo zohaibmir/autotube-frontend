@@ -109,7 +109,7 @@ function JobCoverPanel({ jobId, videoId, channelSlug, events }: {
 
 // ── Pipeline stages - keyed to job.current_step values ───────────────────────
 const STAGES = [
-  { key: 'script',  label: 'Script Generation', keys: ['script', 'content', 'prompt'] },
+  { key: 'script',  label: 'Script Preparation', keys: ['script', 'content', 'prompt'] },
   { key: 'audio',   label: 'Audio & Voiceover',  keys: ['audio', 'voice', 'tts', 'music'] },
   { key: 'visuals', label: 'Visuals Assembly',   keys: ['visual', 'pexels', 'image', 'b-roll'] },
   // 'assembl' is what the standalone Short path reports ("assembling_vertical_video"); without it the

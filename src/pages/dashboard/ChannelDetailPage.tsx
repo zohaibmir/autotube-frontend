@@ -1,3 +1,4 @@
+import { ScheduleEditor } from "@components/ChannelSchedulePanel"
 import { channelCategories } from '@lib/channelCategories'
 import React, { useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
@@ -141,6 +142,8 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
   // hold the primary and the extras separately and compose on save.
   const [multilingualEnabled, setMultilingualEnabled] = useState(false)
   const [primaryLanguage, setPrimaryLanguage] = useState('english')
+  const [publishingLanguage, setPublishingLanguage] = useState<'channel' | 'roman_hindi'>('channel')
+  const [scriptPreparation, setScriptPreparation] = useState<'verbatim' | 'native_script'>('verbatim')
   const [extraLanguages, setExtraLanguages] = useState<string[]>([])
   const [hydrated, setHydrated] = useState(false)
 
@@ -177,6 +180,8 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
         : []
     const fallbackLang = String(profile.language || 'english').trim().toLowerCase()
     setPrimaryLanguage(storedLangs[0] || fallbackLang || 'english')
+    setPublishingLanguage(profile.publishing_language === 'roman_hindi' ? 'roman_hindi' : 'channel')
+    setScriptPreparation(profile.script_preparation === 'native_script' ? 'native_script' : 'verbatim')
     setExtraLanguages(storedLangs.slice(1))
     setMusicMode((profile.background_music_mode || 'inherit') as typeof musicMode)
     setMusicTrackId(profile.background_music_track_id || '')
@@ -495,8 +500,30 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
               ))}
             </select>
             <p className="text-[10px] text-[#A3A3A3] mt-1">
-              Used for ideas, scripts, SEO, captions, thumbnails, narration, and YouTube language metadata.
+              Used for scripts, captions, narration, and YouTube audio language. Publishing metadata can follow a separate style.
             </p>
+          </div>
+          {['hindi', 'urdu'].includes(primaryLanguage) && <div className="mt-3">
+            <label htmlFor="script-preparation" className="text-[11px] font-medium text-[#525252] block mb-1">Pasted script preparation</label>
+            <select id="script-preparation" value={scriptPreparation}
+              onChange={event => setScriptPreparation(event.target.value as typeof scriptPreparation)}
+              className="h-8 px-2 text-[12px] border border-[#E5E5E5] rounded bg-white text-[#0A0A0A]">
+              <option value="verbatim">Keep original writing system</option>
+              <option value="native_script">Convert to {primaryLanguage === 'hindi' ? 'Devanagari Hindi' : 'Urdu script'}</option>
+            </select>
+            <p className="text-[11px] text-[#525252] mt-1.5">When enabled, AI transliterates Roman narration into the channel's writing system for speech, including queued videos. Review the result in the Script step.</p>
+          </div>}
+          <div className="mt-3">
+            <label htmlFor="publishing-language" className="text-[11px] font-medium text-[#525252] block mb-1">Publishing language</label>
+            <select id="publishing-language" value={publishingLanguage}
+              onChange={event => setPublishingLanguage(event.target.value as typeof publishingLanguage)}
+              className="h-8 px-2 text-[12px] border border-[#E5E5E5] rounded bg-white text-[#0A0A0A]">
+              <option value="channel">Same as narration language</option>
+              <option value="roman_hindi">Roman Hindi publishing</option>
+            </select>
+            {publishingLanguage === 'roman_hindi' && <p className="text-[11px] text-[#525252] mt-1.5">
+              Roman Hindi titles and thumbnails, Roman Hindi + English descriptions, and relevant search tags. Hindi and Urdu script tags are optional. Keep Hindi as the narration language for Devanagari scripts and conversational Hindi voiceover.
+            </p>}
           </div>
           {multilingualEnabled && (
             <div className="mt-2 space-y-2">
@@ -605,6 +632,8 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
             made_for_kids: madeForKids === 'auto' ? null : madeForKids === 'kids',
             category_id: categoryId || null,
             language: primaryLanguage,
+            publishing_language: publishingLanguage,
+            script_preparation: ['hindi', 'urdu'].includes(primaryLanguage) ? scriptPreparation : 'verbatim',
             multilingual_enabled: multilingualEnabled,
             // languages[0] is the primary; every later entry gets its own upload,
             // which is why a list of length 1 means "no variants".
@@ -2624,6 +2653,7 @@ export default function ChannelDetailPage() {
           <div className="grid gap-5 xl:grid-cols-2 items-start">
             <div className="space-y-5">
               <VideoDefaultsPanel key={slug} slug={slug} />
+              <ScheduleEditor key={`schedule-${slug}`} channelSlug={slug} title="Channel scheduler" />
             </div>
             <div className="space-y-5">
               <BrandingPanel slug={slug} channel={channel} />

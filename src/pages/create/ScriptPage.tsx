@@ -113,9 +113,11 @@ export default function ScriptPage() {
 
   // Script state
   const [script,      setLocalScript] = useState(scriptContent)
+  const [manualScriptMode, setManualScriptMode] = useState(false)
   const [streaming,   setStreaming]   = useState(false)
   const [copied,      setCopied]      = useState(false)
   const [scoring,     setScoring]     = useState(false)
+  const [preparing, setPreparing] = useState(false)
 
   const textareaRef  = useRef<HTMLTextAreaElement>(null)
   const abortRef     = useRef<AbortController | null>(null)
@@ -157,12 +159,13 @@ ${guidance ? `Guidance: ${guidance}` : ''}
 Write a single, dedicated ${seconds}-second YouTube Short script (NOT a summary of a longer video).
 
 Use this five-phase structure with TIMESTAMPED BEATS, each label alone on its own line and only spoken
-narration underneath. Times are planning guides, not measured audio durations:
-[0:00-0:03] HOOK - one short, concrete opening line; show the unusual subject or action immediately.
-[0:03-${stamp(.22)}] CONTEXT - establish what the viewer needs to understand the question.
-[${stamp(.22)}-${stamp(.55)}] EXPLANATION - explain the mechanism for science/nature, or the conflict for a human story.
-[${stamp(.55)}-${stamp(.9)}] PAYOFF - answer the opening question explicitly with the key detail.
-[${stamp(.9)}-${stamp(1)}] CALLBACK - a brief closing insight tied to the opening, not a second story.
+narration underneath. Times are planning guides, not measured audio durations. Use these exact structural labels on their own lines:
+[0:00-0:03] HOOK
+[0:03-${stamp(.22)}] CONTEXT
+[${stamp(.22)}-${stamp(.55)}] EXPLANATION
+[${stamp(.55)}-${stamp(.9)}] PAYOFF
+[${stamp(.9)}-${stamp(1)}] CALLBACK
+Write the opening, setup, explanation, answer and final insight as spoken narration below the respective labels. Do not copy planning instructions into the script.
 For stories over 60 seconds, split middle beats into additional distinct visual scenes.
 
 Adapt to the subject: animals, Earth, and space need a clear explanation, not invented
@@ -219,11 +222,12 @@ Do NOT include timestamps or stage directions. Write as if spoken aloud naturall
       toast.error('Load the channel default or select an explicit Shorts length first.')
       return
     }
-    if (isShort) setShortsDurationSeconds(shortDuration.seconds)
     if (!topicText) {
       toast.error('No topic selected - go back to Ideas first')
       return
     }
+    if (script.trim() && !window.confirm('Generate a new AI draft and replace the current script?')) return
+    if (isShort) setShortsDurationSeconds(shortDuration.seconds)
 
     abortRef.current?.abort()
     const controller = new AbortController()
@@ -238,7 +242,7 @@ Do NOT include timestamps or stage directions. Write as if spoken aloud naturall
       const response = await aiApi.claude(
         buildPrompt(),
         4096,
-        { channel_slug: channelSlug || undefined },
+        { channel_slug: channelSlug || undefined, script_draft: true },
       )
       if (!response.ok) {
         let detail = `API error (${response.status})`
@@ -257,6 +261,7 @@ Do NOT include timestamps or stage directions. Write as if spoken aloud naturall
       }
       setLocalScript(full)
       setScript(full)
+      setManualScriptMode(false)
     } catch (err: any) {
       if (err.name !== 'AbortError') {
         if (err.isApiError) {
@@ -308,7 +313,28 @@ Do NOT include timestamps or stage directions. Write as if spoken aloud naturall
     navigate('/app/create/visuals')
   }
 
+  const handlePrepare = async () => {
+    if (!script.trim() || !topicText || preparing) return
+    setPreparing(true)
+    const source = script
+    const owner = useCreateStore.getState().ownerId
+    try {
+      const result = await aiApi.prepareScript({ topic: topicText, script: source,
+        channel_slug: channelSlug || undefined,
+        duration_hint: isShort ? `${shortDuration.seconds} seconds short` : duration })
+      const current = useCreateStore.getState()
+      if (current.ownerId !== owner || current.channelSlug !== channelSlug || current.selectedTopic?.topic !== topicText || current.scriptContent !== source) return
+      setLocalScript(result.formatted_script)
+      setScript(result.formatted_script)
+      setRetentionScore(0)
+      toast.success(result.transliterated ? 'Script prepared in the channel writing system. Review the wording before continuing.' : 'Script prepared. Your narration is preserved.')
+    } catch (err: any) {
+      toast.error(err?.response?.data?.detail || 'Could not prepare your script. Your original text is saved.')
+    } finally { setPreparing(false) }
+  }
+
   const wordCount  = script.split(/\s+/).filter(Boolean).length
+  const suggestDevanagari = strategy?.language?.toLowerCase() === 'hindi' && script.trim() && !/[\u0900-\u097f]/u.test(script)
   const estMinutes = wordCount > 0
     ? Math.max(1, Math.round(wordCount / WORDS_PER_MINUTE))
     : 0
@@ -329,6 +355,7 @@ Do NOT include timestamps or stage directions. Write as if spoken aloud naturall
         {script && (
           <button
             onClick={handleContinue}
+            disabled={preparing || streaming}
             className="flex items-center gap-1.5 h-8 px-4 bg-[#0A0A0A] text-white text-[12px] font-medium rounded hover:bg-[#262626] transition-colors"
           >
             Visuals <ChevronRight size={12} strokeWidth={1.5} />
@@ -421,15 +448,22 @@ Do NOT include timestamps or stage directions. Write as if spoken aloud naturall
           {/* Generate button */}
           <button
             onClick={handleGenerate}
-            disabled={streaming || !topicText || (isShort && (shortDuration.loading || !!shortDuration.error))}
+            disabled={preparing || streaming || !topicText || (isShort && (shortDuration.loading || !!shortDuration.error))}
             className="w-full h-9 bg-[#0A0A0A] text-white text-[12px] font-medium rounded hover:bg-[#262626] transition-colors disabled:opacity-40 flex items-center justify-center gap-2"
           >
             {streaming ? (
               <><Loader2 size={13} strokeWidth={1.5} className="animate-spin" /> Generating…</>
             ) : (
-              <><RefreshCw size={13} strokeWidth={1.5} /> {script ? 'Regenerate' : 'Generate Script'}</>
+              <><RefreshCw size={13} strokeWidth={1.5} /> {script ? (manualScriptMode ? 'Replace with AI Draft' : 'Regenerate') : (manualScriptMode ? 'Generate AI Draft' : 'Generate Script')}</>
             )}
           </button>
+          {script.trim() && (
+            <button onClick={handlePrepare} disabled={preparing || streaming || !topicText || (isShort && (shortDuration.loading || !!shortDuration.error))}
+              className="w-full min-h-9 px-3 border border-[#D4D4D4] bg-white rounded text-[12px] font-medium flex items-center justify-center gap-2 disabled:opacity-40">
+              {preparing && <Loader2 size={13} className="animate-spin" />}
+              {preparing ? 'Preparing script…' : 'Prepare script with AI'}
+            </button>
+          )}
 
           {/* Retention score */}
           {typeof retentionScore === 'number' && retentionScore > 0 && (
@@ -465,6 +499,7 @@ Do NOT include timestamps or stage directions. Write as if spoken aloud naturall
                 </button>
                 <button
                   onClick={handleContinue}
+                  disabled={preparing || streaming}
                   className="flex items-center gap-1.5 h-6 px-2.5 text-[11px] font-medium bg-[#0A0A0A] text-white rounded hover:bg-[#262626] transition-colors"
                 >
                   → Visuals
@@ -475,26 +510,55 @@ Do NOT include timestamps or stage directions. Write as if spoken aloud naturall
 
           {/* Script textarea */}
           <div className={`bg-white border rounded-lg transition-colors ${streaming ? 'border-[#D4D4D4]' : 'border-[#E5E5E5]'}`}>
-            {!script && !streaming ? (
+            {!script && !streaming && !manualScriptMode ? (
               <div className="flex flex-col items-center justify-center py-24 text-center px-8">
                 <p className="text-[14px] font-semibold text-[#0A0A0A] mb-1">
                   {topicText ? 'Ready to write' : 'No topic selected'}
                 </p>
                 <p className="text-[12px] text-[#A3A3A3]">
                   {topicText
-                    ? 'Configure the options on the left, then click Generate Script.'
+                    ? 'Generate a draft with AI, or write/paste your own script.'
                     : 'Go back to Ideas and select a topic first.'}
                 </p>
+                {topicText && (
+                  <button
+                    onClick={() => setManualScriptMode(true)}
+                    className="mt-4 h-8 px-3 text-[12px] font-medium text-[#0A0A0A] border border-[#E5E5E5] rounded hover:border-[#A3A3A3] transition-colors"
+                  >
+                    Write or paste my own script
+                  </button>
+                )}
               </div>
             ) : (
-              <textarea
-                ref={textareaRef}
-                value={script}
-                onChange={(e) => { setLocalScript(e.target.value); setScript(e.target.value) }}
-                placeholder="Your script will appear here…"
-                className="w-full min-h-[400px] p-5 text-[13px] text-[#0A0A0A] leading-relaxed font-mono resize-none focus:outline-none focus:ring-1 focus:ring-[#0A0A0A] rounded-lg bg-transparent placeholder:text-[#D4D4D4]"
-                style={{ height: 'auto' }}
-              />
+              <>
+                {manualScriptMode && (
+                  <div className="px-5 pt-4 flex items-start justify-between gap-4">
+                    <p className="text-[11px] text-[#525252]">
+                      Prepare script with AI to organise and validate your narration using the channel's script preparation preference.
+                    </p>
+                    <p className="text-[10px] text-[#A3A3A3] whitespace-nowrap">
+                      {script.length.toLocaleString()} / 60,000 characters
+                    </p>
+                  </div>
+                )}
+                {suggestDevanagari && (
+                  <p className="px-5 pt-3 text-xs text-[#92400E]">For more natural Hindi pronunciation, use Devanagari (हिन्दी) for narration and spell out dates and numbers as spoken words.</p>
+                )}
+                <textarea
+                  ref={textareaRef}
+                  value={script}
+                  readOnly={preparing || streaming}
+                  maxLength={60000}
+                  onChange={(e) => {
+                    setLocalScript(e.target.value)
+                    setScript(e.target.value)
+                    setManualScriptMode(true)
+                  }}
+                  placeholder={manualScriptMode ? 'Write or paste your script here…' : 'Your script will appear here…'}
+                  className="w-full min-h-[400px] p-5 text-[13px] text-[#0A0A0A] leading-relaxed font-mono resize-none focus:outline-none focus:ring-1 focus:ring-[#0A0A0A] rounded-lg bg-transparent placeholder:text-[#D4D4D4]"
+                  style={{ height: 'auto' }}
+                />
+              </>
             )}
             {streaming && (
               <div className="flex items-center gap-2 px-5 pb-3 text-[11px] text-[#A3A3A3]">

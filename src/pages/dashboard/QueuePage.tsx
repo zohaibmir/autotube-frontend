@@ -35,6 +35,7 @@ interface QueueItem {
   payload?: string | null  // JSON string from DB
   // When this item becomes runnable (timestamptz). NULL means "as soon as the queue reaches it".
   scheduled?: string | null
+  publish_at?: string | null
 }
 
 function toLocalInput(value?: string | null): string {
@@ -193,13 +194,13 @@ function QueueRow({
       )}
 
       {/* Scheduled time, when set */}
-      {item.scheduled && (
+      {(item.publish_at || item.scheduled) && (
         <span
           className="flex-shrink-0 flex items-center gap-1 text-[10px] font-medium text-[#7C3AED] bg-[#F5F3FF] border border-[#DDD6FE] px-1.5 py-0.5 rounded-sm"
-          title={`Runs at ${new Date(item.scheduled).toLocaleString()}`}
+          title={item.publish_at ? `YouTube publication scheduled for ${new Date(item.publish_at).toLocaleString()}` : `Eligible from ${new Date(item.scheduled!).toLocaleString()}`}
         >
           <CalendarClock size={9} strokeWidth={2} />
-          {formatScheduled(item.scheduled)}
+          {item.publish_at ? `Publish ${formatScheduled(item.publish_at)}` : formatScheduled(item.scheduled!)}
         </span>
       )}
 
@@ -232,8 +233,8 @@ function QueueRow({
         </button>
         <button
           onClick={() => onRunNow(item)}
-          disabled={!!isRunning}
-          title="Run now"
+          disabled={!!isRunning || !!item.publish_at}
+          title={item.publish_at ? 'Change or remove the exact publication time in Calendar' : 'Run now'}
           className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[#0A0A0A] bg-[#F5F5F5] hover:bg-[#E5E5E5] border border-[#E5E5E5] transition-colors disabled:opacity-40"
         >
           {isRunning ? <Loader2 size={11} strokeWidth={1.5} className="animate-spin" /> : <Play size={11} strokeWidth={1.5} />}
@@ -727,8 +728,9 @@ export default function QueuePage() {
   }
 
   const handleRunNext = () => {
-    if (items.length === 0) return
-    handleRunNow(items[0])
+    const next = items.find(item => !item.publish_at)
+    if (next) handleRunNow(next)
+    else toast.info('All topics have exact publication times. Manage them in Calendar.')
   }
 
   // ── Add to calendar ─────────────────────────────────────────────────────
@@ -736,7 +738,7 @@ export default function QueuePage() {
     setScheduling({
       id: item.id,
       // Default to today at the same wall-clock time as now, rounded up to the next half hour.
-      value: toLocalInput(item.scheduled) || (() => {
+      value: toLocalInput(item.publish_at || item.scheduled) || (() => {
         const d = new Date()
         d.setMinutes(d.getMinutes() + (30 - (d.getMinutes() % 30)), 0, 0)
         return toLocalInput(d.toISOString())

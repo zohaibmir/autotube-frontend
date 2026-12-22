@@ -283,3 +283,23 @@ test('admin can save a Cinematic Studio key without displaying it again',async({
   await expect(page.getByText('Key saved. Connection unverified.')).toBeVisible()
   await expect(page.getByLabel('Provider API key')).toHaveValue('')
 })
+
+test('Azure storage is shown as managed infrastructure', async ({ page }) => {
+  await primeRole(page, 'super_admin')
+  await page.route('**/api/settings/infrastructure', route => route.fulfill({ json: {
+    storage: 'azure', database: 'postgresql', storage_managed: true,
+  } }))
+  await page.route('**/api/env', route => route.fulfill({ json: {
+    STORAGE_BACKEND: 'azure', STORAGE_BACKEND_MANAGED: true,
+    STORAGE_BACKEND_AVAILABLE: ['local', 'azure'], STORAGE_ACCOUNT: 'vidora-storage', STORAGE_CONTAINER: 'vidora-prod',
+  } }))
+  await page.route('**/api/music/catalogue', route => route.fulfill({ json: [] }))
+  await page.goto(`${BASE_URL}/app/settings?tab=integrations`)
+  await expect(page.getByText('Azure Blob Storage', { exact: true })).toBeVisible()
+  await expect(page.getByText('PostgreSQL', { exact: true })).toBeVisible()
+  await expect(page.getByText('Cloudflare R2', { exact: true })).toHaveCount(0)
+  await page.getByRole('tab', { name: 'Automation', exact: true }).click()
+  await expect(page.getByText('Managed by your Azure deployment using managed identity.')).toBeVisible()
+  await expect(page.getByText('Private container: vidora-prod')).toBeVisible()
+  await expect(page.locator('select').filter({ has: page.locator('option[value="azure"]') })).toBeDisabled()
+})

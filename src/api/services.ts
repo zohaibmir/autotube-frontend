@@ -420,7 +420,7 @@ export const queueApi = {
   },
 
   // POST /api/queue/add  { topic, channel_slug?, scheduled_date?, content_type?, payload?, dedupe? }
-  add: async (topic: string, channelSlug?: string, scheduledDate?: string, contentType?: string, payload?: Record<string, unknown>, dedupe = true) => {
+  add: async (topic: string, channelSlug?: string, scheduledDate?: string, contentType?: string, payload?: Record<string, unknown>, dedupe = true, exactPublish = false) => {
     // `scheduled` is a timestamptz. A bare "2026-10-18" is read as 00:00 UTC, which is the evening of the
     // 17th west of Greenwich and put the topic on the wrong calendar day. Anchor a bare date to local
     // noon instead; a full ISO instant is passed through untouched.
@@ -434,6 +434,7 @@ export const queueApi = {
       content_type: contentType ?? null,
       payload: payload ?? null,
       dedupe,
+      ...(exactPublish ? { exact_publish: true } : {}),
     })
     return response.data
   },
@@ -536,6 +537,12 @@ export type VoiceListResponse = {
   tts_provider: 'edge' | 'elevenlabs' | 'gtts'
 }
 
+export type ElevenLabsVoice = {
+  voice_id: string
+  name?: string | null
+  category?: string | null
+}
+
 export const voiceApi = {
   // GET /api/voices/list - all Edge TTS groups + EL settings
   list: async (): Promise<VoiceListResponse> => {
@@ -556,6 +563,12 @@ export const voiceApi = {
     return r.data.assignments ?? {}
   },
 
+  // GET /api/voices/elevenlabs - voices available to this user's resolved API key
+  listElevenLabsVoices: async (): Promise<{ configured: boolean; voices: ElevenLabsVoice[] }> => {
+    const r = await apiClient.get<{ configured: boolean; voices: ElevenLabsVoice[] }>('/api/voices/elevenlabs')
+    return r.data
+  },
+
   // GET /api/channels/:slug/voice
   channelVoice: async (slug: string): Promise<{ voice_id: string | null }> => {
     const r = await apiClient.get<{ ok: boolean; voice_id: string | null }>(`/api/channels/${slug}/voice`)
@@ -566,6 +579,21 @@ export const voiceApi = {
   setChannelVoice: async (slug: string, voiceId: string) => {
     const r = await apiClient.post(`/api/channels/${slug}/voice`, { voice_id: voiceId })
     return r.data
+  },
+
+  // GET/POST /api/channels/{slug}/elevenlabs-voice
+  channelElevenLabsVoice: async (slug: string): Promise<{ voice_id: string | null }> => {
+    const r = await apiClient.get<{ voice_id: string | null }>(
+      `/api/channels/${encodeURIComponent(slug)}/elevenlabs-voice`,
+    )
+    return r.data
+  },
+  setChannelElevenLabsVoice: async (slug: string, voiceId: string | null) => {
+    const r = await apiClient.post(
+      `/api/channels/${encodeURIComponent(slug)}/elevenlabs-voice`,
+      { voice_id: voiceId },
+    )
+    return r.data as { ok: boolean; voice_id: string | null }
   },
 
   // POST /api/voices/elevenlabs/settings
@@ -1427,7 +1455,16 @@ export type ScheduleConfig = {
   days: string[]        // ["mon", ...]
   per_run: number       // topics started at each slot
   last_run_slot?: string | null
+  mode?: 'inherit' | 'custom' | 'continuous' | 'paused'
+  master_paused?: boolean
+  daily_limit?: number
+  daily_credit_limit?: number
+  publish_mode?: 'auto' | 'review' | 'scheduled'
+  lead_minutes?: number
 }
+
+export type ScheduleDetails = { schedule: ScheduleConfig; effective_schedule?: ScheduleConfig; master_paused?: boolean; daily_limit_reached?: boolean; next_run_at: string | null; local_now: string; server_now: string }
+export type ChannelScheduleDetails = ScheduleDetails & { channel_slug: string; channel_name: string; pending_count: number }
 
 export const schedulerApi = {
   // GET /api/scheduler/status?channel_slug
@@ -1443,25 +1480,27 @@ export const schedulerApi = {
     return response.data
   },
   // GET /api/scheduler/schedule - this account's own publishing schedule
-  getSchedule: async (): Promise<{
+  getSchedule: async (channelSlug?: string): Promise<ScheduleDetails & {
     ok: boolean
     schedule: ScheduleConfig
     next_run_at: string | null
     local_now: string
     server_now: string
   }> => {
-    const response = await apiClient.get('/api/scheduler/schedule')
+    const response = await apiClient.get('/api/scheduler/schedule', { params: channelSlug ? { channel_slug: channelSlug } : {} })
     return response.data
   },
   // PUT /api/scheduler/schedule - the runner reads this; no process restart, no .env write
-  saveSchedule: async (payload: ScheduleConfig): Promise<{
+  saveSchedule: async (payload: ScheduleConfig, channelSlug?: string): Promise<{
     ok: boolean
     schedule: ScheduleConfig
     next_run_at: string | null
   }> => {
-    const response = await apiClient.put('/api/scheduler/schedule', payload)
+    const response = await apiClient.put('/api/scheduler/schedule', payload, { params: channelSlug ? { channel_slug: channelSlug } : {} })
     return response.data
   },
+  channelSchedules: async (): Promise<{ channels: ChannelScheduleDetails[]; account: ScheduleDetails }> => (await apiClient.get('/api/scheduler/channel-schedules')).data,
+  dispatchHistory: async (channelSlug?: string) => (await apiClient.get('/api/scheduler/dispatch-history', { params: channelSlug ? { channel_slug: channelSlug } : {} })).data,
   // POST /api/scheduler/run-next
   // Without `topicId` this runs the next pending topic; with it, exactly that queued row.
   // Either way the row is DEQUEUED server-side (marked processing → done/failed), which is
@@ -1628,13 +1667,13 @@ export const aiApi = {
     return response.data
   },
 
-  // POST /api/ai/claude - proxies a single-prompt Claude call.
+  // POST /api/ai/claude - proxies a single-prompt call using the account's effective script model.
   // NOTE: despite the historical name, this endpoint is NOT streaming (SSE) —
   // it returns a single JSON body `{ text, stop_reason }`. Field names must
   // match the backend's ClaudeRequest model exactly (`prompt`/`tokens`), not
   // `messages`/`max_tokens` - a mismatch here previously caused every script
   // generation call to fail with a 422.
-  claude: async (prompt: string, tokens = 4096, context?: { channel_slug?: string }) => {
+  claude: async (prompt: string, tokens = 4096, context?: { channel_slug?: string; script_draft?: boolean }) => {
     return _authFetch(`${_apiBase()}/api/ai/claude`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1643,6 +1682,14 @@ export const aiApi = {
   },
 
   // POST /api/ai/seo
+  prepareScript: async (params: { topic: string; script: string; channel_slug?: string; duration_hint?: string }) => {
+    const response = await apiClient.post<{
+      formatted_script: string
+      transliterated?: boolean
+    }>('/api/ai/prepare-script', params)
+    return response.data
+  },
+
   seo: async (params: {
     topic: string
     script?: string
@@ -1777,6 +1824,9 @@ export const channelProfilesApi = {
     channel_name?: string
     tone?: string
     preview_voice_id?: string
+    elevenlabs_voice_id?: string | null
+    publishing_language?: 'channel' | 'roman_hindi'
+    script_preparation?: 'verbatim' | 'native_script'
     default_format?: 'longform' | 'short'
     niche?: string
     audience?: string
@@ -2263,10 +2313,11 @@ export const calendarApi = {
   // POST /api/calendar/update-scheduled  { topic_id, scheduled_at }
   // `scheduledAt` is an ISO instant, not a date: the runner compares against the current time, so a
   // topic for 18:00 must carry 18:00. Pass null to take it off the calendar.
-  updateScheduled: async (topicId: number, scheduledAt: string | null) => {
+  updateScheduled: async (topicId: number, scheduledAt: string | null, exactPublish = false) => {
     const response = await apiClient.post('/api/calendar/update-scheduled', {
       topic_id: topicId,
       scheduled_at: scheduledAt,
+      exact_publish: exactPublish,
     })
     return response.data
   },

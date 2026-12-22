@@ -6,6 +6,7 @@ import { preview } from 'vite'
 import { assertPerformanceBudgets } from './performance-budget.mjs'
 
 const run = promisify(execFile)
+const ciChromeFlags = process.env.GITHUB_ACTIONS === 'true' ? ' --no-sandbox' : ''
 function median(values) {
   if (values.some((value) => !Number.isFinite(value))) throw new Error('Lighthouse returned an invalid metric.')
   return [...values].sort((a, b) => a - b)[1]
@@ -25,7 +26,7 @@ try {
       await run(process.execPath, [
         'node_modules/lighthouse/cli/index.js', `http://127.0.0.1:4181${route}`,
         '--output=json', `--output-path=${file}`, '--only-categories=performance',
-        '--chrome-flags=--headless --disable-dev-shm-usage --host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"',
+        `--chrome-flags=--headless --disable-dev-shm-usage --host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"${ciChromeFlags}`,
         '--blocked-url-patterns=https://*', '--blocked-url-patterns=http://localhost:*',
         '--no-enable-error-reporting',
       ], { env: { ...process.env, CHROME_PATH: chromium.executablePath() }, maxBuffer: 5 * 1024 * 1024 })

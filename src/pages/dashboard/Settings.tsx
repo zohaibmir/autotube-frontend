@@ -1,12 +1,13 @@
+import SchedulerDashboard from "@components/ChannelSchedulePanel"
 import { AnimationPreference } from './AnimationPanel'
 import React, { useState, useEffect, useRef } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Eye, EyeOff, Loader2, ExternalLink, Trash2, RefreshCw, Play, Square, RotateCw, Mic, Check, ChevronRight, Mail, SendHorizonal, LogOut, AlertTriangle, X } from 'lucide-react'
+import { Eye, EyeOff, Loader2, ExternalLink, Trash2, RefreshCw, Play, Square, Mic, Check, ChevronRight, Mail, SendHorizonal, LogOut, AlertTriangle } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useByokStatus, useByokSave, useByokRemove, useChannels } from '@hooks/useJobs'
 import { useToast } from '@components/Toast'
 import { useAuthStore } from '@store/auth'
-import { byokApi, publicApi, socialApi, schedulerApi, automationApi, musicApi, voiceApi, notificationsApi, accountApi, billingApi, settingsApi, type ScriptModelChoice, type VoiceEntry, type VoiceGroup, type NotificationPrefs } from '@api/services'
+import { byokApi, publicApi, socialApi, automationApi, musicApi, voiceApi, notificationsApi, accountApi, billingApi, settingsApi, type ScriptModelChoice, type VoiceEntry, type VoiceGroup, type NotificationPrefs } from '@api/services'
 import apiClient from '@api/client'
 import { apiErrorMessage } from '@lib/apiError'
 import { pingExtension, linkExtension, linkFailureMessage } from '@lib/extension'
@@ -35,29 +36,6 @@ const TABS: { id: Tab; label: string }[] = [
 // "Scheduler" is NOT in here any more: its schedule now lives per account (GET/PUT
 // /api/scheduler/schedule) and has no .env write at all.
 const PLATFORM_TABS: Tab[] = ['automation']
-
-const DAY_LABELS: Array<{ id: string; label: string }> = [
-  { id: 'mon', label: 'Mon' }, { id: 'tue', label: 'Tue' }, { id: 'wed', label: 'Wed' },
-  { id: 'thu', label: 'Thu' }, { id: 'fri', label: 'Fri' }, { id: 'sat', label: 'Sat' },
-  { id: 'sun', label: 'Sun' },
-]
-
-// The user's own zone plus the IANA list when the browser exposes it (Chrome 99+, Safari 15.4+).
-const TIMEZONES: string[] = (() => {
-  const intl = Intl as unknown as { supportedValuesOf?: (key: string) => string[] }
-  let list: string[] = []
-  try {
-    list = typeof intl.supportedValuesOf === 'function' ? intl.supportedValuesOf('timeZone') : []
-  } catch { list = [] }
-  if (!list.length) {
-    list = ['UTC', 'America/Toronto', 'America/New_York', 'America/Chicago', 'America/Denver',
-            'America/Los_Angeles', 'Europe/London', 'Europe/Berlin', 'Europe/Paris',
-            'Asia/Karachi', 'Asia/Dubai', 'Asia/Kolkata', 'Asia/Singapore', 'Australia/Sydney']
-  }
-  const local = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone } catch { return '' } })()
-  return Array.from(new Set(['UTC', ...(local ? [local] : []), ...list])).sort()
-})()
-
 
 // ─── BYOK service definitions ─────────────────────────────────────────────────
 
@@ -341,10 +319,7 @@ function APIKeysTab() {
 // display. YouTube's status reflects whether at least one channel currently
 // has a working OAuth token.
 
-const STATIC_INTEGRATIONS = [
-  { id: 'r2',       name: 'Cloudflare R2', description: 'Video storage and CDN' },
-  { id: 'supabase', name: 'Supabase',      description: 'Auth and database' },
-]
+
 
 // ─── Browser extension (COMPETITOR_FEATURES_AI_STRATEGY.md 2.9, phase 3) ──────
 //
@@ -573,10 +548,16 @@ function BrowserExtensionPanel() {
 function IntegrationsTab() {
   const { data: channels = [] } = useChannels()
   const youtubeConnected = (channels as any[]).some((ch) => ch.auth_status === 'ok')
-
+  const infrastructure = useQuery({
+    queryKey: ['infrastructure-settings'],
+    queryFn: async () => (await apiClient.get<{storage:string;database:string;storage_managed:boolean}>('/api/settings/infrastructure')).data,
+  })
+  const storage = infrastructure.data?.storage
+  const database = infrastructure.data?.database
   const rows = [
     { id: 'youtube', name: 'YouTube', description: 'Upload and manage videos', connected: youtubeConnected },
-    ...STATIC_INTEGRATIONS.map((i) => ({ ...i, connected: true })),
+    ...(storage ? [{ id: 'storage', name: storage === 'azure' ? 'Azure Blob Storage' : storage === 'r2' ? 'Cloudflare R2' : 'Local disk', description: 'Configured media storage', connected: true }] : []),
+    ...(database ? [{ id: 'database', name: database === 'postgresql' ? 'PostgreSQL' : 'SQLite', description: 'Configured application database', connected: true }] : []),
   ]
 
   return (
@@ -592,7 +573,7 @@ function IntegrationsTab() {
               <p className="text-[11px] text-[#A3A3A3]">{int.description}</p>
             </div>
             <span className={`text-[11px] font-medium ${int.connected ? 'text-[#16A34A]' : 'text-[#A3A3A3]'}`}>
-              {int.connected ? 'Connected' : 'Not connected'}
+              {int.id !== 'youtube' ? 'Configured' : int.connected ? 'Connected' : 'Not connected'}
             </span>
             {int.id === 'youtube' && !int.connected && (
               <Link to="/app/channels"
@@ -1135,368 +1116,7 @@ function SocialAccountsTab() {
 
 // ─── Scheduler Tab ────────────────────────────────────────────────────────────
 
-function SchedulerTab() {
-  const toast = useToast()
-  const queryClient = useQueryClient()
-
-  const { data: statusData, isLoading: statusLoading, refetch } = useQuery({
-    queryKey: ['scheduler-status'],
-    queryFn: () => schedulerApi.status(),
-    refetchInterval: (query) => query.state.data?.status?.running ? 15_000 : 60_000,
-    refetchIntervalInBackground: false,
-    staleTime: 10_000,
-  })
-
-  const { data: historyData, isLoading: historyLoading } = useQuery({
-    queryKey: ['scheduler-history'],
-    queryFn: () => schedulerApi.history(15),
-    staleTime: 30_000,
-  })
-
-  // This account's own schedule. It used to be the Automation tab's env-backed cadence, which wrote
-  // SCHEDULER_PUBLISH_TIME for the whole deployment (and needed a process restart); the runner now reads
-  // this per-user row, so a tenant can pick their own time and timezone.
-  const { data: scheduleData, isLoading: scheduleLoading } = useQuery({
-    queryKey: ['my-schedule'],
-    queryFn: () => schedulerApi.getSchedule(),
-    staleTime: 30_000,
-  })
-
-  const [schedEnabled, setSchedEnabled] = useState(false)
-  const [schedTimes, setSchedTimes]     = useState<string[]>(['14:00'])
-  const [schedTz, setSchedTz]           = useState(() => {
-    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } catch { return 'UTC' }
-  })
-  const [schedDays, setSchedDays]       = useState<string[]>(['mon','tue','wed','thu','fri','sat','sun'])
-  const [schedPerRun, setSchedPerRun]   = useState(1)
-  const [schedDirty, setSchedDirty]     = useState(false)
-
-  React.useEffect(() => {
-    const cfg = scheduleData?.schedule
-    if (!cfg) return
-    setSchedEnabled(cfg.enabled)
-    setSchedTimes(cfg.times?.length ? cfg.times : [cfg.time || '14:00'])
-    setSchedTz(cfg.timezone || 'UTC')
-    setSchedDays(cfg.days?.length ? cfg.days : ['mon','tue','wed','thu','fri','sat','sun'])
-    setSchedPerRun(cfg.per_run || 1)
-    setSchedDirty(false)
-  }, [scheduleData])
-
-  const saveSchedule = useMutation({
-    mutationFn: () => schedulerApi.saveSchedule({
-      enabled: schedEnabled,
-      time: [...schedTimes].sort()[0] || '14:00',
-      times: [...schedTimes].sort(),
-      timezone: schedTz,
-      days: schedDays,
-      per_run: schedPerRun,
-    }),
-    onSuccess: (res) => {
-      toast.success(res.next_run_at
-        ? `Schedule saved — next run ${new Date(res.next_run_at).toLocaleString()}`
-        : 'Schedule saved — disabled, the queue runs on every tick')
-      setSchedDirty(false)
-      queryClient.invalidateQueries({ queryKey: ['my-schedule'] })
-      queryClient.invalidateQueries({ queryKey: ['scheduler-status'] })
-    },
-    onError: (err) => toast.error(apiErrorMessage(err, 'Failed to save schedule')),
-  })
-
-  const runNext = useMutation({
-    mutationFn: () => schedulerApi.runNext(),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['scheduler-status'] })
-      queryClient.invalidateQueries({ queryKey: ['scheduler-history'] })
-      toast.success('Job queued - pipeline starting now')
-    },
-    onError: () => toast.error('Failed to run next job'),
-  })
-
-  const testRun = useMutation({
-    mutationFn: () => schedulerApi.testRun(),
-    onSuccess: (res: any) => {
-      queryClient.invalidateQueries({ queryKey: ['scheduler-status'] })
-      queryClient.invalidateQueries({ queryKey: ['scheduler-history'] })
-      toast.success(res?.message ?? 'Test run triggered - check Jobs for progress')
-    },
-    onError: () => toast.error('Test run failed'),
-  })
-
-  const s = statusData?.status ?? {}
-  const queue = statusData?.queue ?? {}
-  const history: any[] = historyData?.history ?? []
-
-  const statusLabel = s.running ? 'Running' : s.active ? 'Active' : 'Paused'
-  const statusColor = s.running ? 'text-[#16A34A]' : s.active ? 'text-[#D97706]' : 'text-[#A3A3A3]'
-  const statusDot   = s.running ? 'bg-[#16A34A]' : s.active ? 'bg-[#D97706]' : 'bg-[#D4D4D4]'
-
-  return (
-    <div>
-      <h2 className="text-[15px] font-semibold text-[#0A0A0A] mb-1">Scheduler</h2>
-      <p className="text-[12px] text-[#525252] mb-5">
-        Automated queue processing. The scheduler dequeues topics and runs the pipeline on a cadence.
-      </p>
-
-      {/* This account's publishing schedule */}
-      <div className="border border-[#E5E5E5] rounded-md bg-white mb-5 overflow-hidden">
-        <div className="px-5 py-2.5 border-b border-[#E5E5E5] bg-[#FAFAFA] flex items-center justify-between">
-          <p className="text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest">My schedule</p>
-          {scheduleData?.next_run_at && schedEnabled && (
-            <p className="text-[11px] text-[#525252]">
-              Next run {new Date(scheduleData.next_run_at).toLocaleString()}
-            </p>
-          )}
-        </div>
-        {scheduleLoading ? (
-          <div className="px-5 py-4"><div className="w-40 h-3 bg-[#F5F5F5] rounded animate-pulse" /></div>
-        ) : (
-          <div className="px-5 py-4 space-y-3.5">
-            <label className="flex items-center gap-2.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={schedEnabled}
-                onChange={(e) => { setSchedEnabled(e.target.checked); setSchedDirty(true) }}
-                className="w-3.5 h-3.5 accent-[#0A0A0A]"
-              />
-              <span className="text-[12px] text-[#0A0A0A]">
-                Run my queue on a schedule
-              </span>
-              <span className="text-[11px] text-[#A3A3A3]">
-                {schedEnabled ? '' : 'off — the queue runs on every scheduler tick'}
-              </span>
-            </label>
-
-            <div>
-              <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">
-                Run times ({schedTz})
-              </label>
-              <div className="flex items-center gap-2 flex-wrap">
-                {schedTimes.map((t, i) => (
-                  <div key={i} className="flex items-center gap-1">
-                    <input
-                      type="time"
-                      value={t}
-                      disabled={!schedEnabled}
-                      onChange={(e) => {
-                        const next = [...schedTimes]
-                        next[i] = e.target.value
-                        setSchedTimes(next)
-                        setSchedDirty(true)
-                      }}
-                      className="h-8 px-3 text-[13px] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors disabled:opacity-40"
-                    />
-                    {schedTimes.length > 1 && (
-                      <button
-                        type="button"
-                        disabled={!schedEnabled}
-                        onClick={() => {
-                          setSchedTimes(schedTimes.filter((_, j) => j !== i))
-                          setSchedDirty(true)
-                        }}
-                        title="Remove this time"
-                        className="w-6 h-6 flex items-center justify-center text-[#A3A3A3] hover:text-red-600 disabled:opacity-40"
-                      >
-                        <X size={11} strokeWidth={1.5} />
-                      </button>
-                    )}
-                  </div>
-                ))}
-                {schedTimes.length < 6 && (
-                  <button
-                    type="button"
-                    disabled={!schedEnabled}
-                    onClick={() => { setSchedTimes([...schedTimes, '18:00']); setSchedDirty(true) }}
-                    className="h-8 px-2.5 text-[11px] font-medium text-[#525252] border border-dashed border-[#D4D4D4] rounded hover:border-[#0A0A0A] hover:text-[#0A0A0A] disabled:opacity-40"
-                  >
-                    + Add time
-                  </button>
-                )}
-              </div>
-              <p className="text-[10px] text-[#A3A3A3] mt-1">
-                Twice a day? Add a second time. Each time starts {schedPerRun} topic{schedPerRun === 1 ? '' : 's'}.
-              </p>
-            </div>
-
-            <div className="flex items-end gap-3 flex-wrap">
-              <div>
-                <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Timezone</label>
-                <select
-                  value={schedTz}
-                  disabled={!schedEnabled}
-                  onChange={(e) => { setSchedTz(e.target.value); setSchedDirty(true) }}
-                  className="h-8 pl-3 pr-8 max-w-[220px] text-[13px] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors appearance-none disabled:opacity-40"
-                >
-                  {TIMEZONES.map((tz) => <option key={tz} value={tz}>{tz}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Topics per run</label>
-                <select
-                  value={schedPerRun}
-                  disabled={!schedEnabled}
-                  onChange={(e) => { setSchedPerRun(Number(e.target.value)); setSchedDirty(true) }}
-                  className="h-8 pl-3 pr-8 text-[13px] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors appearance-none disabled:opacity-40"
-                >
-                  {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
-                </select>
-              </div>
-              <button
-                onClick={() => saveSchedule.mutate()}
-                disabled={!schedDirty || saveSchedule.isPending}
-                className="h-8 px-4 text-[12px] font-medium bg-[#0A0A0A] text-white rounded hover:bg-[#262626] disabled:opacity-40 transition-colors flex items-center gap-1.5"
-              >
-                {saveSchedule.isPending && <Loader2 size={11} strokeWidth={1.5} className="animate-spin" />}
-                Save
-              </button>
-            </div>
-
-            <div>
-              <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Days</label>
-              <div className="flex gap-1.5 flex-wrap">
-                {DAY_LABELS.map(({ id, label }) => {
-                  const on = schedDays.includes(id)
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      disabled={!schedEnabled}
-                      onClick={() => {
-                        setSchedDays((days) => on ? days.filter((d) => d !== id) : [...days, id])
-                        setSchedDirty(true)
-                      }}
-                      className={[
-                        'h-7 px-2.5 text-[11px] font-medium rounded border transition-colors disabled:opacity-40',
-                        on
-                          ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
-                          : 'bg-white text-[#525252] border-[#E5E5E5] hover:border-[#D4D4D4]',
-                      ].join(' ')}
-                    >
-                      {label}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-
-            <p className="text-[11px] text-[#A3A3A3]">
-              Your queue starts at {schedTimes.join(', ')} {schedTz}{schedEnabled ? '' : ' when enabled'}, on the days
-              selected. This runs the pipeline from the queue; it does not change anything for other
-              accounts, and no restart is needed.
-            </p>
-          </div>
-        )}
-      </div>
-
-
-      {/* Status row */}
-      <div className="border border-[#E5E5E5] rounded-md bg-white divide-y divide-[#F5F5F5] mb-5">
-        {statusLoading ? (
-          <div className="px-5 py-4 flex gap-3 items-center">
-            <div className="w-24 h-3 bg-[#F5F5F5] rounded animate-pulse" />
-            <div className="w-40 h-3 bg-[#F5F5F5] rounded animate-pulse" />
-          </div>
-        ) : (
-          <>
-            <div className="flex items-center justify-between px-5 py-3.5">
-              <div className="flex items-center gap-2.5">
-                <span className={`w-2 h-2 rounded-full flex-shrink-0 ${statusDot} ${s.running ? 'animate-pulse' : ''}`} />
-                <span className={`text-[13px] font-medium ${statusColor}`}>{statusLabel}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => refetch()}
-                  className="h-7 w-7 flex items-center justify-center text-[#A3A3A3] hover:text-[#0A0A0A] border border-[#E5E5E5] rounded transition-colors"
-                  title="Refresh"
-                >
-                  <RotateCw size={12} strokeWidth={1.5} />
-                </button>
-                <button
-                  onClick={() => testRun.mutate()}
-                  disabled={testRun.isPending || s.running}
-                  title="Simulate a scheduled run (calls publish_next directly)"
-                  className="h-7 px-3 text-[11px] font-medium border border-[#E5E5E5] bg-white text-[#525252] rounded hover:border-[#0A0A0A] hover:text-[#0A0A0A] disabled:opacity-40 transition-colors flex items-center gap-1.5"
-                >
-                  {testRun.isPending
-                    ? <Loader2 size={11} strokeWidth={1.5} className="animate-spin" />
-                    : <Play size={11} strokeWidth={1.5} />
-                  }
-                  Test Run
-                </button>
-                <button
-                  onClick={() => runNext.mutate()}
-                  disabled={runNext.isPending}
-                  className="h-7 px-3 text-[11px] font-medium bg-[#0A0A0A] text-white rounded hover:bg-[#262626] disabled:opacity-40 transition-colors flex items-center gap-1.5"
-                >
-                  {runNext.isPending
-                    ? <Loader2 size={11} strokeWidth={1.5} className="animate-spin" />
-                    : <Play size={11} strokeWidth={1.5} />
-                  }
-                  Run Next
-                </button>
-              </div>
-            </div>
-            <div className="grid grid-cols-3 divide-x divide-[#F5F5F5]">
-              {[
-                ['Queue', queue.pending_count ?? '—'],
-                ['Last run', s.last_run_at ? new Date(s.last_run_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'],
-                ['Next run', s.next_run_at ? new Date(s.next_run_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'],
-              ].map(([label, value]) => (
-                <div key={label} className="px-5 py-3">
-                  <p className="text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest">{label}</p>
-                  <p className="text-[14px] font-semibold text-[#0A0A0A] mt-0.5">{value}</p>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
-      </div>
-
-      {/* Job history */}
-      <h3 className="text-[13px] font-medium text-[#0A0A0A] mb-2">Recent runs</h3>
-      {historyLoading ? (
-        <div className="space-y-1">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <div key={i} className="h-9 bg-[#F5F5F5] rounded animate-pulse" />
-          ))}
-        </div>
-      ) : history.length === 0 ? (
-        <p className="text-[12px] text-[#A3A3A3] py-6 text-center">No runs recorded yet.</p>
-      ) : (
-        <div className="border border-[#E5E5E5] rounded-md overflow-hidden">
-          <table className="w-full text-[12px]">
-            <thead>
-              <tr className="border-b border-[#E5E5E5] bg-[#FAFAFA]">
-                {['Topic', 'Channel', 'Started', 'Duration', 'Status'].map((h) => (
-                  <th key={h} scope="col" className="px-4 py-2.5 text-left text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest">{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#F5F5F5]">
-              {history.map((row: any, i: number) => {
-                const ok = row.status === 'done' || row.status === 'completed'
-                const err = row.status === 'error' || row.status === 'failed'
-                const dur = row.duration_seconds ? `${Math.round(row.duration_seconds)}s` : '—'
-                return (
-                  <tr key={i} className="hover:bg-[#FAFAFA]">
-                    <td className="px-4 py-2.5 text-[#0A0A0A] max-w-[200px] truncate">{row.topic ?? '—'}</td>
-                    <td className="px-4 py-2.5 text-[#525252]">{row.channel_slug ?? '—'}</td>
-                    <td className="px-4 py-2.5 text-[#A3A3A3] whitespace-nowrap">{row.started_at ? new Date(row.started_at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'}</td>
-                    <td className="px-4 py-2.5 text-[#A3A3A3]">{dur}</td>
-                    <td className="px-4 py-2.5">
-                      <span className={`text-[11px] font-medium ${ok ? 'text-[#16A34A]' : err ? 'text-[#DC2626]' : 'text-[#D97706]'}`}>
-                        {row.status ?? '—'}
-                      </span>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
-  )
-}
+function SchedulerTab() { return <SchedulerDashboard /> }
 
 // ─── Automation Tab ───────────────────────────────────────────────────────────
 
@@ -1837,23 +1457,26 @@ function AutomationTab() {
         <div className="px-5 py-3.5">
           <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Storage Backend</label>
           <select
+            disabled={Boolean(data?.STORAGE_BACKEND_MANAGED)}
             value={(values.storageBackend as string) ?? 'local'}
             onChange={(e) => set('storageBackend', e.target.value)}
             className="h-8 pl-3 pr-8 text-[13px] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors appearance-none"
           >
             <option value="local">Local disk (development only)</option>
-            <option value="r2">Cloudflare R2</option>
+            <option value="r2" disabled={!availableBackends.includes('r2')}>Cloudflare R2</option>
             {/* Offered but disabled when the SDK is absent: the backend imports it on the first
                 upload, so choosing it would look like it worked and then fail mid-render. */}
             <option value="azure" disabled={!availableBackends.includes('azure')}>
               Azure Blob Storage{availableBackends.includes('azure') ? '' : ' — not installed on this deployment'}
             </option>
           </select>
-          <p className="text-[11px] text-[#A3A3A3] mt-1.5">
-            Where new renders and Shorts are uploaded. <strong>Local disk is not usable on a hosted
-            deployment</strong> — the container filesystem is ephemeral, so the files disappear on the
-            next restart. This setting is stored in the database and applies immediately.
-          </p>
+          {data?.STORAGE_BACKEND_MANAGED ? (
+            <div className="mt-3 text-xs text-[#525252] space-y-1">
+              <p>Managed by your Azure deployment using managed identity.</p>
+              <p>Storage account: {String(data.STORAGE_ACCOUNT || 'Azure')}</p>
+              <p>Private container: {String(data.STORAGE_CONTAINER || 'Configured on server')}</p>
+            </div>
+          ) : <p className="text-[11px] text-[#A3A3A3] mt-1.5">Where new media files are stored. Use cloud storage for hosted deployments.</p>}
           <p className="text-[11px] text-[#A3A3A3] mt-1">
             Changing it does not move files that are already uploaded: links recorded earlier were
             built for the previous backend. Only switch while nothing published depends on them.
@@ -2430,6 +2053,8 @@ function SliderField({ label, value, onChange }: { label: string; value: number;
 
 function VoicesTab() {
   const toast = useToast()
+  const queryClient = useQueryClient()
+  const accountId = useAuthStore(state => state.user?.id)
   const { data: channels = [] } = useChannels()
 
   // ── Data fetching ────────────────────────────────────────────────────────
@@ -2462,7 +2087,22 @@ function VoicesTab() {
   const [elSimilarity, setElSimilarity] = useState(0.82)
   const [elStyle, setElStyle]           = useState(0.35)
   const [savingEl, setSavingEl]         = useState(false)
+  const [channelElVoiceId, setChannelElVoiceId] = useState('')
+  const [savingChannelElVoice, setSavingChannelElVoice] = useState(false)
   const [provider, setProvider]         = useState<'edge' | 'elevenlabs'>('edge')
+
+  const { data: selectedChannelVoice, isLoading: isChannelVoiceLoading, isError: isChannelVoiceError } = useQuery({
+    queryKey: ['channel-profile-voice-setting', accountId, selectedChannel],
+    queryFn: async () => (await voiceApi.channelElevenLabsVoice(selectedChannel)).voice_id,
+    enabled: Boolean(selectedChannel),
+    staleTime: 30 * 1000,
+  })
+  const { data: elevenLabsVoiceData } = useQuery({
+    queryKey: ['elevenlabs-voices'],
+    queryFn: voiceApi.listElevenLabsVoices,
+    enabled: Boolean(voiceData?.elevenlabs_configured),
+    staleTime: 5 * 60 * 1000,
+  })
 
   useEffect(() => {
     if (!voiceData?.ok) return
@@ -2474,8 +2114,12 @@ function VoicesTab() {
   }, [voiceData])
 
   useEffect(() => {
-    if (channels.length > 0 && !selectedChannel) {
-      setSelectedChannel(channels[0].slug)
+    setChannelElVoiceId(selectedChannelVoice || '')
+  }, [selectedChannelVoice, selectedChannel])
+
+  useEffect(() => {
+    if (!channels.some(channel => channel.slug === selectedChannel)) {
+      setSelectedChannel(channels[0]?.slug || '')
     }
   }, [channels, selectedChannel])
 
@@ -2493,6 +2137,23 @@ function VoicesTab() {
       toast.success('Voice settings saved')
     } catch { toast.error('Failed to save settings') }
     finally { setSavingEl(false) }
+  }
+
+  const saveChannelElevenLabsVoice = async () => {
+    if (!selectedChannel) { toast.error('Select a channel first'); return }
+    setSavingChannelElVoice(true)
+    try {
+      const result = await voiceApi.setChannelElevenLabsVoice(
+        selectedChannel,
+        channelElVoiceId.trim() || null,
+      )
+      queryClient.setQueryData(['channel-profile-voice-setting', accountId, selectedChannel], result.voice_id)
+      setChannelElVoiceId(result.voice_id || '')
+      toast.success(channelElVoiceId.trim()
+        ? `ElevenLabs voice saved for ${selectedChannel}`
+        : `${selectedChannel} will use the global ElevenLabs voice`)
+    } catch { toast.error('Failed to save the channel voice') }
+    finally { setSavingChannelElVoice(false) }
   }
 
   // Choosing a provider IS the save. Before this, the only Save button lived inside the ElevenLabs panel,
@@ -2595,6 +2256,23 @@ function VoicesTab() {
   return (
     <div className="space-y-6">
 
+      {/* One channel selector drives both the Edge assignment and ElevenLabs override. */}
+      <div className="flex items-center gap-3 p-3 bg-[#FAFAFA] border border-[#E5E5E5] rounded-lg">
+        <label className="text-[12px] text-[#525252] font-medium flex-shrink-0">Voice settings for channel:</label>
+        <select
+          value={selectedChannel}
+          disabled={savingChannelElVoice}
+          onChange={e => {
+            setSelectedChannel(e.target.value)
+            setChannelElVoiceId('')
+          }}
+          className="flex-1 h-7 px-2 text-[12px] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors"
+        >
+          {channels.map(ch => <option key={ch.slug} value={ch.slug}>{ch.name || ch.slug}</option>)}
+          {channels.length === 0 && <option value="">No channels connected</option>}
+        </select>
+      </div>
+
       {/* ── Provider toggle ─────────────────────────────────────────────── */}
       <div>
         <h2 className="text-[15px] font-semibold text-[#0A0A0A] mb-1">Voice Provider</h2>
@@ -2635,19 +2313,22 @@ function VoicesTab() {
         <div className="border border-[#E5E5E5] rounded-lg bg-white overflow-hidden">
           <div className="px-5 py-3 border-b border-[#E5E5E5] bg-[#FAFAFA] flex items-center gap-2">
             <Mic size={13} strokeWidth={1.5} className="text-[#525252]" />
-            <p className="text-[12px] font-medium text-[#0A0A0A]">ElevenLabs Configuration</p>
+            <p className="text-[12px] font-medium text-[#0A0A0A]">ElevenLabs Global Defaults</p>
             {!voiceData?.elevenlabs_configured && (
               <span className="ml-auto text-[10px] font-medium text-[#DC2626] bg-[#FEF2F2] border border-[#FECACA] rounded px-2 py-0.5">API key not set</span>
             )}
           </div>
           <div className="p-5 space-y-4">
+            <p className="text-[12px] text-[#525252]">
+              The fallback voice and tuning for channels without a channel-specific voice. A channel voice set below takes priority.
+            </p>
             {!voiceData?.elevenlabs_configured && (
               <p className="text-[12px] text-[#525252] bg-[#FFFBEB] border border-[#FEF3C7] rounded p-3">
                 Add your ElevenLabs key in the <strong>API Keys</strong> tab to enable premium voices.
               </p>
             )}
             <div>
-              <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Voice ID</label>
+              <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Global Default Voice ID</label>
               <div className="flex gap-2">
                 <input
                   value={elVoiceId}
@@ -2681,6 +2362,43 @@ function VoicesTab() {
           </div>
         </div>
       )}
+
+      {/* ── Channel-specific ElevenLabs voice ──────────────────────────── */}
+      <div className="border border-[#E5E5E5] rounded-lg bg-white p-5 space-y-3">
+        <div>
+          <h2 className="text-[15px] font-semibold text-[#0A0A0A]">Channel-specific ElevenLabs Voice</h2>
+          <p className="text-[12px] text-[#525252] mt-1">
+            Used when ElevenLabs is the active TTS provider. This voice overrides the global default for the selected channel; leave blank to inherit it. Per-video overrides take priority, while stability, clarity, and style remain global.
+          </p>
+        </div>
+        <input
+          list="elevenlabs-channel-voice-options"
+          value={channelElVoiceId}
+          onChange={e => setChannelElVoiceId(e.target.value)}
+          disabled={savingChannelElVoice || !selectedChannel || isChannelVoiceLoading || isChannelVoiceError}
+          placeholder={elVoiceId ? `Global default: ${elVoiceId}` : 'Enter an ElevenLabs Voice ID'}
+          aria-label="ElevenLabs voice ID for selected channel"
+          className="w-full h-9 px-3 text-[12px] font-mono bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors placeholder:text-[#A3A3A3] disabled:opacity-50"
+        />
+        <datalist id="elevenlabs-channel-voice-options">
+          {(elevenLabsVoiceData?.voices ?? []).map(voice => (
+            <option key={voice.voice_id} value={voice.voice_id} label={voice.name || voice.voice_id} />
+          ))}
+        </datalist>
+        {isChannelVoiceError && (
+          <p role="alert" className="text-[12px] text-[#DC2626]">
+            Could not load this channel’s ElevenLabs setting. Refresh the page before changing it.
+          </p>
+        )}
+        <button
+          onClick={saveChannelElevenLabsVoice}
+          disabled={savingChannelElVoice || !selectedChannel || isChannelVoiceLoading || isChannelVoiceError}
+          className="h-8 px-4 text-[12px] font-medium bg-[#0A0A0A] text-white rounded hover:bg-[#262626] transition-colors disabled:opacity-40 flex items-center gap-1.5"
+        >
+          {savingChannelElVoice && <Loader2 size={11} strokeWidth={1.5} className="animate-spin" />}
+          Save Channel Voice
+        </button>
+      </div>
 
       {/* ── Edge TTS Voice Browser ───────────────────────────────────────── */}
       <div>
@@ -2732,24 +2450,6 @@ function VoicesTab() {
               ))}
             </div>
           </div>
-        </div>
-
-        {/* Channel selector */}
-        <div className="flex items-center gap-3 mb-4 p-3 bg-[#FAFAFA] border border-[#E5E5E5] rounded-lg">
-          <label className="text-[12px] text-[#525252] font-medium flex-shrink-0">Assign to channel:</label>
-          <select
-            value={selectedChannel}
-            onChange={e => setSelectedChannel(e.target.value)}
-            className="flex-1 h-7 px-2 text-[12px] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors"
-          >
-            {channels.map(ch => <option key={ch.slug} value={ch.slug}>{ch.name || ch.slug}</option>)}
-            {channels.length === 0 && <option value="">No channels connected</option>}
-          </select>
-          {currentAssignment && (
-            <span className="text-[11px] text-[#525252] flex-shrink-0">
-              Current: <span className="font-medium text-[#0A0A0A]">{currentAssignment.split('-').slice(2).join('-').replace('Neural', '')}</span>
-            </span>
-          )}
         </div>
 
         {/* Language group tabs */}
