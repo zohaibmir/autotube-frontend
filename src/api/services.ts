@@ -463,6 +463,11 @@ export const queueApi = {
     return response.data
   },
 
+  updateCompanionShorts: async (id: number, count: number, mode: 'separate' | 'extract') => {
+    const response = await apiClient.patch(`/api/queue/${id}/companion-shorts`, { shorts_count: count, shorts_mode: mode })
+    return response.data
+  },
+
   retryFailed: async (id: string | number) => {
     const response = await apiClient.post(`/api/queue/history/${id}/retry`)
     return response.data
@@ -1828,6 +1833,8 @@ export const channelProfilesApi = {
     publishing_language?: 'channel' | 'roman_hindi'
     script_preparation?: 'verbatim' | 'native_script'
     default_format?: 'longform' | 'short'
+    default_companion_shorts_count?: number
+    default_companion_shorts_mode?: 'separate' | 'extract'
     niche?: string
     audience?: string
     shorts_duration_seconds?: number

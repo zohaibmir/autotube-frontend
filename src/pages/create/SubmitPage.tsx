@@ -3,7 +3,7 @@ import { useNavigate, Link } from 'react-router-dom'
 import { CheckCircle2, Loader2, ListOrdered, Plus, Zap, ArrowRight, Clapperboard } from 'lucide-react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useCreateStore } from '@store/create'
-import { queueApi, jobsApi, shortsApi, billingApi, type MusicSelection } from '@api/services'
+import { queueApi, jobsApi, shortsApi, billingApi, channelProfilesApi, type MusicSelection } from '@api/services'
 import { useToast } from '@components/Toast'
 import ShortsDurationSelect, { useShortsDuration } from '@components/ShortsDurationSelect'
 import ChannelLanguageBadge from '@components/ChannelLanguageBadge'
@@ -23,8 +23,15 @@ export default function SubmitPage() {
   const isShort = contentType === 'short'
   const shortDuration = useShortsDuration(channelSlug, shortsDurationSeconds)
   const [mode, setMode] = useState<'run' | 'queue'>('run')
-  const [shortsCount, setShortsCount] = useState(0)
-  const [shortsMode, setShortsMode] = useState<'separate' | 'extract'>('separate')
+  const { data: channelDefaults } = useQuery({
+    queryKey: ['channel-profile', channelSlug],
+    queryFn: () => channelProfilesApi.get(channelSlug || ''),
+    enabled: Boolean(channelSlug),
+  })
+  const [shortsCountOverride, setShortsCount] = useState<number | undefined>()
+  const [shortsModeOverride, setShortsMode] = useState<'separate' | 'extract' | undefined>()
+  const shortsCount = shortsCountOverride ?? channelDefaults?.profile.default_companion_shorts_count ?? 0
+  const shortsMode = shortsModeOverride ?? (channelDefaults?.profile.default_companion_shorts_mode === 'extract' ? 'extract' : 'separate')
   const [done, setDone]  = useState(false)
   // Snapshot of isShort at the moment of successful submission - the done
   // screen below reads this instead of the live `isShort` because the store
@@ -145,7 +152,7 @@ export default function SubmitPage() {
           seoTags:       seoPackage?.tags?.join(', ') || undefined,
           thumbDataUrl:  thumbDataUrl || undefined,
           voice_id:      voiceId || undefined,
-          shortsCount:   shortsCount || undefined,
+          shortsCount,
           shortsMode:    shortsMode || undefined,
           shorts_duration_seconds: shortDuration.seconds,
           visualSource: visualSource !== 'stock' ? visualSource : undefined,
@@ -381,9 +388,8 @@ export default function SubmitPage() {
         </div>
       )}
 
-      {/* Shorts configuration (Run Now only, long-form content type only - a "Companion Short"
-          alongside the main video doesn't apply when the submission IS already a Short) */}
-      {mode === 'run' && !isShort && (
+      {/* The same companion settings apply to immediate and queued long-form videos. */}
+      {!isShort && (
         <div className="bg-white border border-[#E5E5E5] rounded-lg p-5 mb-6">
           <div className="flex items-center gap-2 mb-4">
             <Clapperboard size={14} strokeWidth={1.5} className="text-[#525252]" />
@@ -396,6 +402,8 @@ export default function SubmitPage() {
               {[0, 1, 2, 3].map((n) => (
                 <button
                   key={n}
+                  aria-label={`${n} companion Shorts`}
+                  aria-pressed={shortsCount === n}
                   onClick={() => setShortsCount(n)}
                   className={`h-7 w-7 text-[12px] font-medium rounded border transition-colors ${
                     shortsCount === n

@@ -81,6 +81,9 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
   const [artStyle, setArtStyle] = useState<string>('')
   const [imageProvider, setImageProvider] = useState<string>('')
   const [captionsEnabled, setCaptionsEnabled] = useState(true)
+  const [defaultFormat, setDefaultFormat] = useState<'longform' | 'short'>('longform')
+  const [companionCount, setCompanionCount] = useState(1)
+  const [companionMode, setCompanionMode] = useState<'separate' | 'extract'>('separate')
   const [shortsDuration, setShortsDuration] = useState(120)
   const [shortsMinDuration, setShortsMinDuration] = useState<number | ''>('')
   const [shortsMaxDuration, setShortsMaxDuration] = useState<number | ''>('')
@@ -160,6 +163,9 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
     setArtStyle(profile.default_art_style || '')
     setImageProvider(profile.default_image_provider || '')
     setCaptionsEnabled(profile.captions_enabled !== false)
+    setDefaultFormat(profile.default_format === 'short' ? 'short' : 'longform')
+    setCompanionCount(profile.default_companion_shorts_count ?? 1)
+    setCompanionMode(profile.default_companion_shorts_mode === 'extract' ? 'extract' : 'separate')
     setShortsDuration(profile.shorts_duration_seconds ?? 120)
     setShortsMinDuration(profile.shorts_min_duration_seconds ?? '')
     setShortsMaxDuration(profile.shorts_max_duration_seconds ?? '')
@@ -578,6 +584,25 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
           </p>
         </div>
 
+        <div className="rounded-lg border border-[#E5E5E5] p-3 space-y-3">
+          <h4 className="text-[13px] font-semibold">Video generation defaults</h4>
+          <label className="block text-xs">Default video type
+            <select className="block w-full border rounded p-2 mt-1" value={defaultFormat} onChange={event => setDefaultFormat(event.target.value as 'longform' | 'short')}>
+              <option value="longform">Long-form video</option><option value="short">Standalone Short</option>
+            </select>
+          </label>
+          <label className="block text-xs">Companion Shorts per long video
+            <select className="block w-full border rounded p-2 mt-1" value={companionCount} onChange={event => setCompanionCount(Number(event.target.value))}>
+              {[0, 1, 2, 3].map(count => <option key={count} value={count}>{count === 0 ? '0 — Long video only' : `${count} companion Short${count === 1 ? '' : 's'}`}</option>)}
+            </select>
+          </label>
+          {companionCount > 0 && <label className="block text-xs">Companion Shorts mode
+            <select className="block w-full border rounded p-2 mt-1" value={companionMode} onChange={event => setCompanionMode(event.target.value as 'separate' | 'extract')}>
+              <option value="separate">Generate separate Shorts</option><option value="extract">Extract clips from long video</option>
+            </select>
+          </label>}
+          <p className="text-[11px] text-[#737373]">Used for new videos and queue topics. You can override these choices for individual topics.</p>
+        </div>
         <label className="block text-xs">
           Default Shorts length (seconds)
           <input aria-label="Default Shorts length" type="number" min={30} max={180} step={1}
@@ -622,6 +647,9 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
 
         <button
           onClick={() => save.mutate({
+            default_format: defaultFormat,
+            default_companion_shorts_count: companionCount,
+            default_companion_shorts_mode: companionMode,
             shorts_duration_seconds: shortsDuration,
             shorts_min_duration_seconds: shortsMinDuration === '' ? null : shortsMinDuration,
             shorts_max_duration_seconds: shortsMaxDuration === '' ? null : shortsMaxDuration,

@@ -11,12 +11,12 @@ import {
 import { CSS } from '@dnd-kit/utilities'
 import {
   GripVertical, Play, Trash2, Plus, X, Loader2, ListOrdered,
-  Clapperboard, Film, AlignLeft, CalendarClock, Sparkles, History, Check, ListChecks,
+  Clapperboard, Film, AlignLeft, CalendarClock, Sparkles, History, Check, ListChecks, Settings2,
 } from 'lucide-react'
 import { useQueue, useQueueAdd, useQueueRemove, useQueueReorder } from '@hooks/useJobs'
 import { useChannels } from '@hooks/useJobs'
-import { calendarApi, queueApi, schedulerApi } from '@api/services'
-import { useQueryClient } from '@tanstack/react-query'
+import { calendarApi, queueApi, schedulerApi, channelProfilesApi } from '@api/services'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useToast } from '@components/Toast'
 import { useDialog } from '@hooks/useDialog'
 import { apiErrorMessage } from '@lib/apiError'
@@ -73,6 +73,65 @@ function isShortItem(item: QueueItem): boolean {
       || typeLabel === 'shorts' || typeLabel === 'short'
 }
 
+type CompanionOptions = { shortsCount?: number; shortsMode?: 'separate' | 'extract' }
+
+function useQueueChannelDefaults(slug?: string) {
+  const { data } = useQuery({
+    queryKey: ['channel-profile', slug],
+    queryFn: () => channelProfilesApi.get(slug || ''),
+    enabled: Boolean(slug),
+  })
+  return data?.profile
+}
+
+function CompanionFields({value, onChange, defaults}: {
+  value: CompanionOptions; onChange: (value: CompanionOptions) => void; defaults?: Record<string, any>
+}) {
+  const count = value.shortsCount ?? defaults?.default_companion_shorts_count
+  return <div className="flex flex-wrap gap-3 items-end">
+    <label className="text-[11px] text-[#525252]">Companion Shorts
+      <select aria-label="Companion Shorts count" className="block border rounded bg-white h-8 px-2 mt-1 text-[12px]" value={value.shortsCount ?? ''}
+        onChange={event => onChange({...value, shortsCount: event.target.value === '' ? undefined : Number(event.target.value)})}>
+        <option value="">Channel default{defaults?.default_companion_shorts_count != null ? ` (${defaults.default_companion_shorts_count})` : ''}</option>
+        {[0, 1, 2, 3].map(n => <option key={n} value={n}>{n === 0 ? '0 — Long video only' : `${n} Short${n === 1 ? '' : 's'}`}</option>)}
+      </select>
+    </label>
+    {count !== 0 && <label className="text-[11px] text-[#525252]">Shorts mode
+      <select aria-label="Companion Shorts mode" className="block border rounded bg-white h-8 px-2 mt-1 text-[12px]" value={value.shortsMode ?? ''}
+        onChange={event => onChange({...value, shortsMode: (event.target.value || undefined) as CompanionOptions['shortsMode']})}>
+        <option value="">Channel default{defaults?.default_companion_shorts_mode ? ` (${defaults.default_companion_shorts_mode})` : ''}</option>
+        <option value="separate">Generate separate Shorts</option><option value="extract">Extract from long video</option>
+      </select>
+    </label>}
+  </div>
+}
+
+function CompanionEditor({item, onClose, onSaved}: {item: QueueItem; onClose: () => void; onSaved: () => void}) {
+  const toast = useToast()
+  const defaults = useQueueChannelDefaults(item.channel_slug || undefined)
+  const payload = parsePayload(item.payload)
+  const [value, setValue] = useState<CompanionOptions>({
+    shortsCount: typeof payload.shortsCount === 'number' ? payload.shortsCount : undefined,
+    shortsMode: payload.shortsMode === 'extract' || payload.shortsMode === 'separate' ? payload.shortsMode : undefined,
+  })
+  const [saving, setSaving] = useState(false)
+  const save = async () => {
+    setSaving(true)
+    try {
+      await queueApi.updateCompanionShorts(item.id, value.shortsCount ?? defaults?.default_companion_shorts_count ?? 1,
+        value.shortsMode ?? (defaults?.default_companion_shorts_mode === 'extract' ? 'extract' : 'separate'))
+      toast.success('Queue generation settings saved')
+      onSaved()
+    } catch (error) { toast.error(apiErrorMessage(error, 'Could not save queue settings')) }
+    finally { setSaving(false) }
+  }
+  return <div className="flex flex-wrap items-end gap-3 px-4 py-3 bg-[#FAFAFA] border-b border-[#E5E5E5]">
+    <CompanionFields value={value} onChange={setValue} defaults={defaults} />
+    <button disabled={saving} onClick={save} className="h-8 px-3 text-xs bg-[#0A0A0A] text-white rounded disabled:opacity-40">{saving ? 'Saving…' : 'Save'}</button>
+    <button onClick={onClose} className="h-8 px-2 text-xs text-[#525252]">Cancel</button>
+  </div>
+}
+
 // ─── Sortable row ─────────────────────────────────────────────────────────────
 
 function QueueRow({
@@ -82,6 +141,7 @@ function QueueRow({
   onRemove,
   onRunNow,
   onSchedule,
+  onEditCompanion,
   removing,
   runningId,
   flash,
@@ -91,10 +151,11 @@ function QueueRow({
 }: {
   item: QueueItem
   index: number
-  channels: Array<{ slug: string; name?: string }>
+  channels: Array<{ slug: string; name?: string; is_default?: boolean }>
   onRemove: (id: number) => void
   onRunNow: (item: QueueItem) => void
   onSchedule: (item: QueueItem) => void
+  onEditCompanion: (item: QueueItem) => void
   removing: number | null
   runningId: number | null
   flash?: boolean
@@ -133,7 +194,7 @@ function QueueRow({
       style={style}
       data-flash={flash ? 'true' : 'false'}
       className={[
-        'group flex items-center gap-3 px-4 h-11 border-b border-[#E5E5E5] bg-white',
+        'group flex items-center gap-1.5 sm:gap-3 px-2 sm:px-4 min-h-11 border-b border-[#E5E5E5] bg-white',
         'last:border-b-0 transition-colors',
         isDragging ? 'shadow-[0_4px_12px_rgba(0,0,0,0.10)] rounded-lg' : '',
         selected ? 'bg-[#FAFAFA]' : '',
@@ -175,7 +236,7 @@ function QueueRow({
         </span>
       ) : (
         <span className="flex-shrink-0 flex items-center gap-1 text-[9px] font-bold tracking-widest uppercase bg-[#F5F5F5] text-[#A3A3A3] border border-[#E5E5E5] px-1.5 py-0.5 rounded">
-          <Film size={9} strokeWidth={2} /> Video
+          <Film size={9} strokeWidth={2} /> Video{typeof parsePayload(item.payload).shortsCount === 'number' ? <span title={`${parsePayload(item.payload).shortsCount} companion Shorts`}>+{String(parsePayload(item.payload).shortsCount)}</span> : <span className="hidden sm:inline">· Default</span>}
         </span>
       )}
 
@@ -224,6 +285,10 @@ function QueueRow({
       {/* Actions - visible on hover */}
       {!selectable && (
       <div className="flex-shrink-0 flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+        {!isShort && <button onClick={() => onEditCompanion(item)} title="Edit companion Shorts" aria-label="Edit companion Shorts"
+          className="w-7 h-7 flex items-center justify-center rounded text-[#525252] bg-[#F5F5F5] hover:bg-[#E5E5E5] border border-[#E5E5E5]">
+          <Settings2 size={12} />
+        </button>}
         <button
           onClick={() => onSchedule(item)}
           title="Add to calendar (choose date and time)"
@@ -265,20 +330,23 @@ function AddTopicForm({
   onCancel,
   defaultChannelSlug,
 }: {
-  onAdd: (topic: string, channelSlug?: string, contentType?: string, scheduledDate?: string) => void
-  channels: Array<{ slug: string; name?: string }>
+  onAdd: (topic: string, channelSlug?: string, contentType?: string, scheduledDate?: string, companion?: CompanionOptions) => void
+  channels: Array<{ slug: string; name?: string; is_default?: boolean }>
   onCancel: () => void
   defaultChannelSlug?: string
 }) {
   const [topic, setTopic] = useState('')
   const [channelSlug, setChannelSlug] = useState(defaultChannelSlug ?? '')
-  const [contentType, setContentType] = useState<'video' | 'shorts'>('video')
+  const defaults = useQueueChannelDefaults(channelSlug || channels.find(channel => channel.is_default)?.slug || (channels.length === 1 ? channels[0].slug : undefined))
+  const [formatOverride, setContentType] = useState<'video' | 'shorts' | undefined>()
+  const contentType = formatOverride ?? (defaults?.default_format === 'short' ? 'shorts' : 'video')
+  const [companion, setCompanion] = useState<CompanionOptions>({})
   const [scheduledDate, setScheduledDate] = useState('')
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!topic.trim()) return
-    onAdd(topic.trim(), channelSlug || undefined, contentType, scheduledDate || undefined)
+    onAdd(topic.trim(), channelSlug || undefined, contentType, scheduledDate || undefined, contentType === 'video' ? companion : undefined)
   }
 
   return (
@@ -305,6 +373,7 @@ function AddTopicForm({
         ))}
       </div>
 
+      {contentType === 'video' && <CompanionFields value={companion} onChange={setCompanion} defaults={defaults} />}
       {/* Topic + channel row */}
       <div className="flex items-center gap-2">
         <input
@@ -378,14 +447,17 @@ function BulkAddModal({
   onClose,
   defaultChannelSlug,
 }: {
-  onAdd: (topics: string[], channelSlug?: string, contentType?: string) => Promise<void>
-  channels: Array<{ slug: string; name?: string }>
+  onAdd: (topics: string[], channelSlug?: string, contentType?: string, companion?: CompanionOptions) => Promise<void>
+  channels: Array<{ slug: string; name?: string; is_default?: boolean }>
   onClose: () => void
   defaultChannelSlug?: string
 }) {
   const [text, setText] = useState('')
   const [channelSlug, setChannelSlug] = useState(defaultChannelSlug ?? '')
-  const [contentType, setContentType] = useState<'video' | 'shorts'>('video')
+  const defaults = useQueueChannelDefaults(channelSlug || channels.find(channel => channel.is_default)?.slug || (channels.length === 1 ? channels[0].slug : undefined))
+  const [formatOverride, setContentType] = useState<'video' | 'shorts' | undefined>()
+  const contentType = formatOverride ?? (defaults?.default_format === 'short' ? 'shorts' : 'video')
+  const [companion, setCompanion] = useState<CompanionOptions>({})
   const [busy, setBusy] = useState(false)
   const dialogRef = useDialog(onClose)
 
@@ -395,7 +467,7 @@ function BulkAddModal({
     if (!topics.length) return
     setBusy(true)
     try {
-      await onAdd(topics.slice(0, 50), channelSlug || undefined, contentType)
+      await onAdd(topics.slice(0, 50), channelSlug || undefined, contentType, contentType === 'video' ? companion : undefined)
       onClose()
     } catch {
       return
@@ -443,6 +515,7 @@ function BulkAddModal({
           </div>
         </div>
 
+        {contentType === 'video' && <div className="mb-4"><CompanionFields value={companion} onChange={setCompanion} defaults={defaults} /></div>}
         {/* Textarea */}
         <div className="mb-4">
           <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">
@@ -524,7 +597,7 @@ export default function QueuePage() {
   const toast = useToast()
 
   const { data: rawChannels = [] } = useChannels()
-  const channels = rawChannels as Array<{ slug: string; name?: string }>
+  const channels = rawChannels as Array<{ slug: string; name?: string; is_default?: boolean }>
 
   // Per-channel filter - '' means all channels
   const [filterSlug, setFilterSlug] = useState<string>('')
@@ -557,6 +630,7 @@ export default function QueuePage() {
   // "Add to calendar" draft: which row is open, and the datetime-local value in the user's zone.
   const [scheduling, setScheduling]     = useState<{ id: number; value: string } | null>(null)
   const [savingSchedule, setSavingSchedule] = useState(false)
+  const [editingCompanionId, setEditingCompanionId] = useState<number | null>(null)
 
   // Sync server data into local state
   useEffect(() => {
@@ -645,9 +719,9 @@ export default function QueuePage() {
     else toast.error('Nothing was removed')
   }
 
-  const handleAdd = async (topic: string, channelSlug?: string, contentType?: string, scheduledDate?: string) => {
+  const handleAdd = async (topic: string, channelSlug?: string, contentType?: string, scheduledDate?: string, companion?: CompanionOptions) => {
     try {
-      const payload = contentType ? { content_type: contentType } : undefined
+      const payload = contentType ? { content_type: contentType, ...companion } : undefined
       const res = await addMutation.mutateAsync({
         topic,
         channelSlug: channelSlug || filterSlug || undefined,
@@ -673,13 +747,13 @@ export default function QueuePage() {
     }
   }
 
-  const handleBulkAdd = async (topics: string[], channelSlug?: string, contentType?: string) => {
+  const handleBulkAdd = async (topics: string[], channelSlug?: string, contentType?: string, companion?: CompanionOptions) => {
     try {
       const res = await queueApi.bulkAdd(
         topics,
         channelSlug || filterSlug || undefined,
         contentType,
-        contentType ? { content_type: contentType } : undefined,
+        contentType ? { content_type: contentType, ...companion } : undefined,
       )
       const added = Number(res?.added ?? 0)
       const skipped = Number(res?.skipped ?? 0)
@@ -1051,6 +1125,7 @@ export default function QueuePage() {
                   onRemove={handleRemove}
                   onRunNow={handleRunNow}
                   onSchedule={openScheduler}
+                  onEditCompanion={item => setEditingCompanionId(item.id)}
                   removing={removingId}
                   runningId={runningId}
                   flash={flashing.has(item.id)}
@@ -1059,6 +1134,8 @@ export default function QueuePage() {
                   onToggleSelect={toggleSelect}
                 />
 
+                {editingCompanionId === item.id && <CompanionEditor item={item} onClose={() => setEditingCompanionId(null)}
+                  onSaved={() => { setEditingCompanionId(null); queryClient.invalidateQueries({queryKey: ['queue'], exact: false}) }} />}
                 {/* Add-to-calendar editor, inline under the row */}
                 {scheduling?.id === item.id && (
                   <div className="flex items-end gap-2 px-4 py-2.5 bg-[#FAFAFA] border-b border-[#E5E5E5]">

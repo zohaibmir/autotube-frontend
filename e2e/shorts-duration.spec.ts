@@ -64,11 +64,17 @@ test('Script Short forwards override instead of the channel default', async ({ p
 
 test('channel Shorts default is saved and restored on reload', async ({ page }) => {
   let savedDuration = 120
+  let savedCount = 1
+  let savedMode = 'separate'
   await page.route('**/api/channel-profiles/duration-channel', async route => {
     if (route.request().method() === 'POST') {
-      savedDuration = route.request().postDataJSON().shorts_duration_seconds
+      const data = route.request().postDataJSON()
+      savedDuration = data.shorts_duration_seconds
+      savedCount = data.default_companion_shorts_count
+      savedMode = data.default_companion_shorts_mode
     }
-    await route.fulfill({ json: { ok: true, profile: { shorts_duration_seconds: savedDuration } } })
+    await route.fulfill({ json: { ok: true, profile: { shorts_duration_seconds: savedDuration,
+      default_companion_shorts_count: savedCount, default_companion_shorts_mode: savedMode } } })
   })
 
   await gotoAuthed(page, '/app/channels/duration-channel/setup')
@@ -77,10 +83,17 @@ test('channel Shorts default is saved and restored on reload', async ({ page }) 
   await input.fill('181')
   await expect(page.getByRole('button', { name: 'Save defaults', exact: true })).toBeDisabled()
   await input.fill('90')
+  await page.getByLabel('Companion Shorts per long video').selectOption('2')
+  await page.getByLabel('Companion Shorts mode').selectOption('extract')
   await page.getByRole('button', { name: 'Save defaults', exact: true }).click()
   await expect.poll(() => savedDuration).toBe(90)
   await page.reload()
   await expect(input).toHaveValue('90')
+  await expect(page.getByLabel('Companion Shorts per long video')).toHaveValue('2')
+  await expect(page.getByLabel('Companion Shorts mode')).toHaveValue('extract')
+  await page.getByLabel('Companion Shorts per long video').selectOption('0')
+  await page.getByRole('button', { name: 'Save defaults', exact: true }).click()
+  await expect.poll(() => savedCount).toBe(0)
 })
 
 test('completed stock preview downloads and uploads without rerendering', async ({ page }) => {

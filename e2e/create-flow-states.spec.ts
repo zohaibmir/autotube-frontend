@@ -204,7 +204,7 @@ test.describe('Create workflow states', () => {
     await page.addInitScript((draft) => localStorage.setItem('yt-create-workspace', JSON.stringify(draft)), {
       ...persistedDraft, state: { ...persistedDraft.state, scriptContent: formatted, seoPackage: meta },
     })
-    await page.route('**/api/channel-profiles/**', route => route.fulfill({ json: { ok: true, profile: { language: 'hindi', script_preparation: 'native_script', publishing_language: 'roman_hindi', shorts_duration_seconds: 120 } } }))
+    await page.route('**/api/channel-profiles/**', route => route.fulfill({ json: { ok: true, profile: { language: 'hindi', script_preparation: 'native_script', publishing_language: 'roman_hindi', shorts_duration_seconds: 120, default_companion_shorts_count: 2, default_companion_shorts_mode: 'separate' } } }))
     await page.route('**/api/channels**', route => route.fulfill({ json: { ok: true, channels: [{ slug: 'wild', name: 'WildFacts', language: 'hindi', niche: 'History', audience: 'Adults', category_id: '27' }] } }))
     await page.route('**/api/billing/usage', route => route.fulfill({ json: { credits_remaining: 1000 } }))
     await page.route('**/api/pipeline/quote', route => route.fulfill({ json: { pricing: { credits: 20, affordable: true, credits_remaining: 1000, mode: 'fixed' }, readiness: { ok: true, blockers: [] }, publishing: { mode: 'render_only', render_ready: true } } }))
@@ -215,9 +215,11 @@ test.describe('Create workflow states', () => {
     })
     await gotoAuthed(page, '/app/create/submit')
     await page.getByRole('button', { name: /Add to Queue.*Queue for next scheduled slot/ }).click()
+    await expect(page.getByRole('button', { name: '2 companion Shorts' })).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: '0 companion Shorts' }).click()
     await page.getByRole('button', { name: 'Add to Queue', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Added to Queue' })).toBeVisible()
-    expect(queued).toMatchObject({ channel_slug: 'wild', payload: { scriptText: formatted, language: 'hindi', seoTitle: meta.selectedTitle, seoDescription: meta.description, seoTags: meta.tags.join(', ') } })
+    expect(queued).toMatchObject({ channel_slug: 'wild', payload: { scriptText: formatted, language: 'hindi', shortsCount: 0, seoTitle: meta.selectedTitle, seoDescription: meta.description, seoTags: meta.tags.join(', ') } })
   })
 
   test('submission API error keeps the review page and draft', async ({ page }) => {

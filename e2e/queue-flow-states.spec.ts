@@ -69,6 +69,36 @@ test.describe('Queue workflow states', () => {
     expect(submitted?.payload).not.toHaveProperty('scriptText')
   })
 
+  test('queue topic can override the channel companion count to zero', async ({ page }) => {
+    await page.route('**/api/channel-profiles/wild', route => route.fulfill({ json: { ok: true, profile: {
+      default_format: 'longform', default_companion_shorts_count: 2, default_companion_shorts_mode: 'separate',
+    } } }))
+    let submitted: Record<string, unknown> | undefined
+    await page.route('**/api/queue/add', async route => {
+      submitted = route.request().postDataJSON()
+      await route.fulfill({ json: { ok: true, added: 1 } })
+    })
+    await page.getByRole('button', { name: 'Add Topic', exact: true }).click()
+    await expect(page.getByLabel('Companion Shorts count').locator('option', { hasText: 'Channel default (2)' })).toHaveCount(1)
+    await page.getByLabel('Companion Shorts count').selectOption('0')
+    await page.getByPlaceholder('Topic or video title...').fill('Long video only')
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect.poll(() => submitted).toMatchObject({ content_type: 'video', payload: { shortsCount: 0 } })
+  })
+
+  test('existing long video queue item can edit its companion settings', async ({ page }) => {
+    let submitted: Record<string, unknown> | undefined
+    await page.route('**/api/queue/91/companion-shorts', async route => {
+      submitted = route.request().postDataJSON()
+      await route.fulfill({ json: { ok: true } })
+    })
+    await page.getByRole('button', { name: 'Edit companion Shorts' }).click()
+    await page.getByLabel('Companion Shorts count').selectOption('2')
+    await page.getByLabel('Companion Shorts mode').selectOption('extract')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect.poll(() => submitted).toEqual({ shorts_count: 2, shorts_mode: 'extract' })
+  })
+
   test('AI Ideas opens with labelled controls and restores with Escape', async ({ page }) => {
     const opener = page.getByRole('button', { name: 'AI Ideas' })
     await opener.click()
