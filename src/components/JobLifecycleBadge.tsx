@@ -84,11 +84,13 @@ function icon(state: JobLifecycleState, size: number): React.ReactNode {
 export function JobLifecycleBadge({
   job,
   size = 'md',
+  lifecycleOverride,
 }: {
   job: Parameters<typeof jobLifecycle>[0]
   size?: 'sm' | 'md'
+  lifecycleOverride?: JobLifecycle
 }) {
-  const lifecycle = jobLifecycle(job)
+  const lifecycle = lifecycleOverride ?? jobLifecycle(job)
   const state = (lifecycle.state in PILL ? lifecycle.state : 'queued') as JobLifecycleState
   const sizing = size === 'sm'
     ? 'gap-1 px-2 py-0.5 text-[11px]'
@@ -98,7 +100,7 @@ export function JobLifecycleBadge({
       data-testid="job-lifecycle-badge"
       data-state={state}
       title={lifecycle.next_step || undefined}
-      className={`inline-flex items-center rounded-full font-medium ${sizing} ${PILL[state]}`}
+      className={`inline-flex items-center rounded-full font-medium ${sizing} ${lifecycleOverride?.tone === 'neutral' ? PILL.queued : PILL[state]}`}
     >
       {icon(state, size === 'sm' ? 11 : 12)} {lifecycle.label}
     </span>

@@ -5,13 +5,84 @@ import {
   RotateCcw, X, ExternalLink, AlertCircle,
   Copy, Check, FastForward, Timer, UploadCloud, Clapperboard, Play, Smartphone, ChevronDown,
 } from 'lucide-react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useJob, useJobAction, useChannels } from '@hooks/useJobs'
 import { jobsApi, shortsApi, youtubeApi } from '@api/services'
 import { useToast } from '@components/Toast'
 import { apiErrorMessage } from '@lib/apiError'
 import { JobLifecycleBadge } from '@components/JobLifecycleBadge'
-import type { CompanionShort, CompanionShortsSummary } from '@/types/api'
+import { JobPublicationPanel, useJobPublication } from '@components/JobPublicationPanel'
+import type { CompanionShort, CompanionShortsSummary, JobLifecycle, YouTubeProcessingStatus } from '@/types/api'
+
+function useYouTubeStatus(jobId: string | undefined, videoId?: string | null, shortIndex?: number) {
+  return useQuery({
+    queryKey: ['youtube-processing', jobId, videoId, shortIndex ?? 'main'],
+    queryFn: () => {
+      if (!jobId) throw new Error('Select a job before checking YouTube processing.')
+      return jobsApi.youtubeStatus(jobId, shortIndex)
+    },
+    enabled: Boolean(jobId && videoId),
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
+  })
+}
+
+function processingLifecycle(data?: YouTubeProcessingStatus): JobLifecycle {
+  if (data?.readiness === 'processing') {
+    return { state: 'uploading', label: 'Processing on YouTube', tone: 'info',
+      next_step: 'YouTube has the upload. Check processing status before trying another upload.' }
+  }
+  if (data?.readiness === 'failed') {
+    return { state: 'failed', label: 'YouTube processing failed', tone: 'danger',
+      next_step: 'Check the processing error in YouTube Studio before uploading another copy.' }
+  }
+  if (data?.readiness === 'ready') {
+    const privacy = data.privacy
+    return {
+      state: privacy === 'public' ? 'published' : privacy === 'private' ? 'uploaded_private'
+        : privacy === 'unlisted' ? 'uploaded_unlisted' : 'uploaded',
+      label: privacy ? `${privacy[0].toUpperCase()}${privacy.slice(1)} · Ready` : 'Ready on YouTube',
+      tone: 'success',
+    }
+  }
+  return { state: 'uploaded', label: 'Uploaded · Not verified', tone: 'neutral',
+    next_step: 'Check YouTube processing; an upload receipt does not confirm playback readiness.' }
+}
+
+function YouTubeStatusControl({ query, videoId }: {
+  query: ReturnType<typeof useYouTubeStatus>
+  videoId: string
+}) {
+  const data = query.isError ? undefined : query.data
+  const lifecycle = processingLifecycle(data)
+  const errorMessage = query.isError
+    ? apiErrorMessage(query.error, 'Could not verify YouTube processing. Check YouTube Studio or retry.')
+    : null
+  return <div className="space-y-2">
+    <p className="text-sm font-medium">{lifecycle.label}</p>
+    {data?.privacy && <p className="text-xs text-[#737373]">Visibility: {data.privacy}</p>}
+    {data?.failure_reason && <p role="alert" className="text-xs text-[#BE123C]">YouTube reason: {data.failure_reason}</p>}
+    {query.isError && <p role="alert" className="text-xs text-[#BE123C]">
+      {errorMessage === 'Not Found'
+        ? 'The processing status endpoint is unavailable. An API update may be required; check YouTube Studio.'
+        : errorMessage}
+    </p>}
+    <div className="flex flex-wrap gap-3">
+      <button type="button" className="text-xs underline disabled:opacity-50"
+        disabled={query.isFetching} onClick={() => void query.refetch()}>
+        {query.isFetching ? 'Checking YouTube…' : 'Refresh YouTube status'}
+      </button>
+      <a className="text-xs underline" target="_blank" rel="noreferrer"
+        href={`https://studio.youtube.com/video/${encodeURIComponent(videoId)}/edit`}>Open YouTube Studio</a>
+    </div>
+    {data?.checked_at && <p className="text-[11px] text-[#737373]">
+      Checked {new Date(data.checked_at).toLocaleTimeString()}
+    </p>}
+    <p className="text-xs text-[#737373]">Status checks do not upload another copy or change visibility.</p>
+  </div>
+}
 
 function RenderPreview({ jobId }: { jobId: string }) {
   const preview = useMutation({ mutationFn: () => jobsApi.previewUrl(jobId) })
@@ -49,7 +120,10 @@ function CompanionShortCard({jobId, item}: {jobId: string; item: CompanionShort}
   const preview = useMutation({mutationFn: () => jobsApi.companionPreviewUrl(jobId, item.index)})
   const uploaded = item.status === 'uploaded'
   const failed = item.status === 'upload_failed'
-  const statusLabel = uploaded ? item.privacy === 'private' ? 'Private' : item.privacy === 'unlisted' ? 'Unlisted' : item.privacy === 'public' ? 'Published' : 'Uploaded' : failed ? 'Upload failed' : item.status === 'upload_unknown' ? 'Upload status unavailable' : 'Ready to publish'
+  const youtubeStatus = useYouTubeStatus(jobId, item.youtube_id, item.index)
+  const readiness = youtubeStatus.isError ? undefined : youtubeStatus.data?.readiness
+  const statusLabel = uploaded ? processingLifecycle(youtubeStatus.isError ? undefined : youtubeStatus.data).label
+    : failed ? 'Upload failed' : item.status === 'upload_unknown' ? 'Upload status unavailable' : 'Ready to publish'
 
   const openPreview = () => {
     if (expanded) { setExpanded(false); return }
@@ -64,7 +138,9 @@ function CompanionShortCard({jobId, item}: {jobId: string; item: CompanionShort}
       <div className="min-w-0 flex-1 flex flex-col gap-1.5">
         <div className="flex flex-wrap gap-2 items-center">
           <span className="text-[12px] font-semibold">Short {item.index + 1}</span>
-          <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${uploaded ? 'bg-[#F0FDF4] text-[#15803D]' : failed ? 'bg-[#FFF1F2] text-[#BE123C]' : 'bg-[#F5F5F5] text-[#525252]'}`}>{statusLabel}</span>
+          <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${failed || readiness === 'failed'
+            ? 'bg-[#FFF1F2] text-[#BE123C]' : readiness === 'ready' ? 'bg-[#F0FDF4] text-[#15803D]'
+              : readiness === 'processing' ? 'bg-[#EFF6FF] text-[#2563EB]' : 'bg-[#F5F5F5] text-[#525252]'}`}>{statusLabel}</span>
         </div>
         <p title={item.title} className="text-[13px] leading-5 text-[#262626] line-clamp-2">{item.title}</p>
         <p className="text-[11px] text-[#737373] flex flex-wrap items-center gap-2">
@@ -84,6 +160,9 @@ function CompanionShortCard({jobId, item}: {jobId: string; item: CompanionShort}
         </div>
       </div>
     </div>
+    {item.youtube_id && <div className="border-t border-[#E5E5E5] px-4 py-3">
+      <YouTubeStatusControl query={youtubeStatus} videoId={item.youtube_id} />
+    </div>}
     {expanded && <div className="bg-[#FAFAFA] border-t border-[#E5E5E5] p-4 flex flex-col items-center gap-2">
       {preview.isPending && <p className="text-xs text-[#737373]">Opening preview…</p>}
       {preview.data && <video className="w-full max-w-[240px] aspect-[9/16] rounded-md bg-black" src={preview.data} controls playsInline onError={() => preview.reset()} />}
@@ -292,7 +371,19 @@ function errorInsight(errorMsg: string): string {
 // ── Component ─────────────────────────────────────────────────────────────────
 export default function JobDetail() {
   const { jobId } = useParams<{ jobId: string }>()
-  const { job, isLoading, isError, refetch } = useJob(jobId)
+  const { job: storedJob, isLoading, isError, refetch } = useJob(jobId)
+  const isShort = /\[short\]/i.test(storedJob?.topic || '')
+  const showPublication = Boolean(storedJob && !isShort && (
+    ['ready', 'done'].includes(storedJob.status)
+      || (['error', 'interrupted'].includes(storedJob.status) && storedJob.progress >= 95)
+  ))
+  const publication = useJobPublication(jobId, showPublication)
+  const mainReceipt = publication.isError ? undefined : publication.data?.assets?.find(asset => asset.asset_key === 'main')
+  const job = storedJob && mainReceipt?.youtube_id ? {
+    ...storedJob, youtube_id: mainReceipt.youtube_id,
+    youtube_url: `https://youtube.com/watch?v=${mainReceipt.youtube_id}`, upload_privacy: mainReceipt.privacy || storedJob.upload_privacy,
+  } : storedJob
+  const youtubeStatus = useYouTubeStatus(jobId, job?.youtube_id)
   const { mutate: runAction, isPending: acting } = useJobAction()
   const [copied, setCopied] = useState(false)
   const toast = useToast()
@@ -302,7 +393,6 @@ export default function JobDetail() {
     .filter(channel => channel.has_token && !['missing', 'revoked', 'error'].includes(channel.auth_status || ''))
   const [uploadChannel, setUploadChannel] = useState('')
   const [uploadPrivacy, setUploadPrivacy] = useState<'public' | 'unlisted' | 'private'>('public')
-  const isShort = /\[short\]/i.test(job?.topic || '')
   const uploadWasReached = Array.isArray(job?.events)
     && job.events.some((event: any) => String(event?.message || '').toLowerCase().includes('uploading to youtube'))
   const canRetryShortUpload = isShort && !job?.youtube_id
@@ -332,7 +422,7 @@ export default function JobDetail() {
       })
     },
     onSuccess: () => {
-      toast.success('Uploaded to YouTube!')
+      toast.success('Upload completed; YouTube may still be processing.')
       queryClient.invalidateQueries({ queryKey: ['jobs'] })
       queryClient.invalidateQueries({ queryKey: ['job', jobId] })
       queryClient.invalidateQueries({ queryKey: ['pipeline', 'status'] })
@@ -383,7 +473,25 @@ export default function JobDetail() {
       : `https://youtube.com/watch?v=${job.youtube_id}`
     : null
   const duration = job ? computeDuration(job) : null
-  const companions = job && !isShort ? companionDetails(job) : undefined
+  const companionBase = job && !isShort ? companionDetails(job) : undefined
+  const companionItems = companionBase?.items.map((item): CompanionShort => {
+    if (!publication.isError) {
+      const receipt = publication.data?.assets?.find(asset => asset.asset_key === `short:${item.index}`)
+      if (receipt?.youtube_id) return { ...item, youtube_id: receipt.youtube_id,
+        status: 'uploaded', privacy: receipt.privacy || undefined }
+      if (receipt && ['uploading', 'unconfirmed', 'blocked'].includes(receipt.status)) {
+        return { ...item, status: 'upload_unknown' }
+      }
+      if (receipt?.status === 'failed') return { ...item, status: 'upload_failed' }
+    }
+    return item
+  })
+  const companions = companionBase && companionItems ? {
+    ...companionBase, items: companionItems,
+    uploaded: Math.max(companionBase.uploaded, companionItems.filter(item => item.status === 'uploaded').length),
+    upload_failed: Math.max(0, companionBase.upload_failed - companionBase.items.filter((item, index) =>
+      item.status === 'upload_failed' && companionItems[index]?.status === 'uploaded').length),
+  } : undefined
 
   // ETA label for running jobs
   let etaLabel: string | null = null
@@ -468,7 +576,9 @@ export default function JobDetail() {
                       Live
                     </span>
                   )}
-                  <JobLifecycleBadge job={job} />
+                  <JobLifecycleBadge job={job} lifecycleOverride={job.youtube_id
+                    ? processingLifecycle(youtubeStatus.isError ? undefined : youtubeStatus.data)
+                    : undefined} />
                 </div>
               </div>
               {job.status === 'running' && (
@@ -646,11 +756,13 @@ export default function JobDetail() {
               <RenderPreview key={jobId} jobId={jobId} />
             )}
             {jobId && companions && <CompanionShortsPanel jobId={jobId} details={companions} />}
-            {readyToUpload && connectedChannels.length === 0 && (
+            {jobId && showPublication && <JobPublicationPanel key={jobId} jobId={jobId}
+              query={publication} channels={connectedChannels} defaultChannel={preferredChannel} />}
+            {isShort && readyToUpload && connectedChannels.length === 0 && (
               <Link className="text-sm underline" to="/app/channels">Connect YouTube to publish this video</Link>
             )}
             {/* Upload to YouTube - shown once the video is built and awaiting review/publish */}
-            {readyToUpload && connectedChannels.length > 0 && (
+            {isShort && readyToUpload && connectedChannels.length > 0 && (
               <div className="bg-white border border-[#FDE68A] rounded-md p-5">
                 <div className="flex items-start gap-3 mb-4">
                   <UploadCloud size={16} strokeWidth={1.5} className="text-[#B45309] flex-shrink-0 mt-0.5" />
@@ -712,20 +824,24 @@ export default function JobDetail() {
 
             {/* Output */}
             {ytUrl && (
-              <div className="bg-white border border-[#E5E5E5] rounded-md px-6 py-5 flex items-center justify-between">
-                <div>
-                  <p className="text-[11px] text-[#A3A3A3] font-medium uppercase tracking-widest mb-0.5">Output</p>
-                  <p className="text-sm font-semibold text-[#0A0A0A]">Video published to YouTube</p>
+              <section aria-label="Main video processing" className="bg-white border border-[#E5E5E5] rounded-md px-6 py-5 space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] text-[#A3A3A3] font-medium uppercase tracking-widest mb-0.5">Output</p>
+                    <p className="text-sm font-semibold text-[#0A0A0A]">YouTube upload received</p>
+                  </div>
+                  <a
+                    href={ytUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-2 bg-[#FF0000] hover:bg-[#CC0000] text-white px-4 py-2 rounded-md text-sm font-medium transition-colors"
+                  >
+                    {youtubeStatus.data?.readiness === 'ready' && !youtubeStatus.isError ? 'Watch' : 'Open on YouTube'}
+                    <ExternalLink size={12} strokeWidth={1.5} />
+                  </a>
                 </div>
-                <a
-                  href={ytUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-2 bg-[#FF0000] hover:bg-[#CC0000] text-white px-4 py-2 rounded-md text-sm font-medium transition-colors"
-                >
-                  Watch <ExternalLink size={12} strokeWidth={1.5} />
-                </a>
-              </div>
+                <YouTubeStatusControl query={youtubeStatus} videoId={job.youtube_id} />
+              </section>
             )}
           </div>
 

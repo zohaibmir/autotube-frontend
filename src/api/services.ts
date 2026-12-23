@@ -1,6 +1,6 @@
 import apiClient from './client'
 import { tokenStore } from '@lib/tokenStore'
-import { Job, Channel, ProviderReadiness } from '@/types/api'
+import { Job, Channel, ProviderReadiness, YouTubeProcessingStatus, JobPublication, JobPublicationAsset } from '@/types/api'
 
 // ── Analytics AI contracts (R1) ───────────────────────────────────────────────
 //
@@ -140,6 +140,22 @@ export interface JobQuote {
 
 // Route paths mirror the FastAPI router prefixes (which already include /api/)
 export const jobsApi = {
+  publication: async (jobId: string): Promise<JobPublication> =>
+    (await apiClient.get<JobPublication>(`/api/pipeline/jobs/${encodeURIComponent(jobId)}/publication`)).data,
+  publishAsset: async (jobId: string, payload: {
+    asset_key: string; channel_slug: string; privacy_status: 'public' | 'unlisted' | 'private'
+  }): Promise<JobPublicationAsset & { warnings: string[] }> =>
+    (await apiClient.post(`/api/pipeline/jobs/${encodeURIComponent(jobId)}/publish`, payload)).data,
+  reconcileAsset: async (jobId: string, assetKey: string, youtubeId: string): Promise<JobPublicationAsset & { warnings: string[] }> =>
+    (await apiClient.post(`/api/pipeline/jobs/${encodeURIComponent(jobId)}/publication/reconcile`,
+      { asset_key: assetKey, youtube_id: youtubeId })).data,
+  youtubeStatus: async (jobId: string, shortIndex?: number): Promise<YouTubeProcessingStatus> => {
+    const response = await apiClient.get<YouTubeProcessingStatus>(
+      `/api/pipeline/jobs/${encodeURIComponent(jobId)}/youtube-status`,
+      { params: shortIndex === undefined ? undefined : { short_index: shortIndex } },
+    )
+    return response.data
+  },
   // GET /api/pipeline/jobs
   list: async (params?: { search?: string; status?: string }) => {
     const response = await apiClient.get<{ ok: boolean; jobs: Job[] }>('/api/pipeline/jobs', {

@@ -57,6 +57,18 @@ export interface CompanionShortsSummary {
   unmatched_youtube_ids?: string[]
 }
 
+export interface YouTubeProcessingStatus {
+  video_id: string
+  readiness: 'processing' | 'ready' | 'failed' | 'unknown'
+  upload_status: string | null
+  processing_status: string | null
+  privacy: 'public' | 'unlisted' | 'private' | null
+  failure_reason: string | null
+  duration: string | null
+  definition: string | null
+  checked_at: string
+}
+
 export interface Job {
   job_id: string
   topic?: string
@@ -150,4 +162,18 @@ export interface PaginatedResponse<T> {
   page: number
   per_page: number
   has_more: boolean
+}
+export interface JobPublicationAsset {
+  asset_key: string
+  short_index?: number | null
+  status: 'ready' | 'preparing' | 'uploading' | 'unconfirmed' | 'accepted' | 'failed' | 'blocked'
+  youtube_id?: string | null
+  channel_slug?: string | null
+  privacy?: string | null
+  message?: string | null
+}
+
+export interface JobPublication {
+  version: 1
+  assets: JobPublicationAsset[]
 }
