@@ -66,6 +66,52 @@ test.describe('Settings page', () => {
     await expect(page.locator('text=/edge tts|neural|voice/i').first()).toBeVisible({ timeout: 8000 })
   })
 
+  test('switching voice provider does not save an edited global voice', async ({ page }) => {
+    await page.route('**/api/voices/list', (route) => route.fulfill({
+      json: {
+        ok: true, groups: [], elevenlabs_configured: false,
+        elevenlabs_voice_id: 'saved-voice', elevenlabs_stability: 0.48,
+        elevenlabs_similarity: 0.82, elevenlabs_style: 0.35, tts_provider: 'elevenlabs',
+      },
+    }))
+    let payload: unknown
+    await page.route('**/api/voices/elevenlabs/settings', (route) => {
+      payload = route.request().postDataJSON()
+      return route.fulfill({ json: { ok: true, saved: 1 } })
+    })
+    await page.getByRole('tab', { name: 'Voices', exact: true }).click()
+    await page.getByPlaceholder('e.g. JBFqnCBsd6RMkjVDRZzb').fill('unsaved-voice')
+    await page.getByRole('button', { name: /Edge TTS Free/ }).click()
+    await expect.poll(() => payload).toEqual({ tts_provider: 'edge' })
+  })
+
+  test('channel provider is saved separately and can inherit the account default', async ({ page }) => {
+    await page.route('**/api/channels', route => route.fulfill({
+      json: { ok: true, channels: [{ slug: 'test-channel', name: 'Test Channel' }] },
+    }))
+    await page.route('**/api/voices/list', route => route.fulfill({
+      json: { ok: true, groups: [], tts_provider: 'edge', elevenlabs_configured: false },
+    }))
+    let provider: string | null = null
+    const saved: unknown[] = []
+    await page.route('**/api/channel-profiles/test-channel', route => {
+      if (route.request().method() === 'POST') {
+        const body = route.request().postDataJSON()
+        saved.push(body)
+        provider = body.tts_provider
+      }
+      return route.fulfill({ json: { ok: true, profile: { tts_provider: provider } } })
+    })
+    await page.getByRole('tab', { name: 'Voices', exact: true }).click()
+    const select = page.getByLabel('Channel voice provider')
+    await expect(select).toBeEnabled()
+    await select.selectOption('elevenlabs')
+    await expect.poll(() => saved).toEqual([{ tts_provider: 'elevenlabs' }])
+    await expect(select).toHaveValue('elevenlabs')
+    await select.selectOption('')
+    await expect.poll(() => saved).toEqual([{ tts_provider: 'elevenlabs' }, { tts_provider: null }])
+  })
+
   test('every settings tab opens without crashing', async ({ page }) => {
     const pageErrors: string[] = []
     page.on('pageerror', (e) => pageErrors.push(e.message))

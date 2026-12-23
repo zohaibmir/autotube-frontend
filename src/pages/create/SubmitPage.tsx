@@ -1,3 +1,4 @@
+import { useLongDuration } from "@components/LongDurationSelect"
 import { useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { CheckCircle2, Loader2, ListOrdered, Plus, Zap, ArrowRight, Clapperboard } from 'lucide-react'
@@ -16,13 +17,16 @@ export default function SubmitPage() {
     selectedTopic, scriptContent, seoPackage, channelSlug, contentType,
     thumbnailData, voiceId, visualSource, visualCustomVideoPath, artStyle, imageProvider, bgMusicPath,
     musicMode, musicTrackId, musicAssetId, musicVolumeDb, reset,
-    shortsDurationSeconds, setShortsDurationSeconds,
+    shortsDurationSeconds, setShortsDurationSeconds, longDurationMinutes,
   } = useCreateStore()
   const { strategy, incompleteFields } = useCreateChannelStrategy()
 
   const isShort = contentType === 'short'
   const shortDuration = useShortsDuration(channelSlug, shortsDurationSeconds)
+  const longDuration = useLongDuration(channelSlug, longDurationMinutes)
   const [mode, setMode] = useState<'run' | 'queue'>('run')
+  const [shortPrivacy, setShortPrivacy] = useState<'private' | 'unlisted' | 'public'>('private')
+  const [publicApproved, setPublicApproved] = useState(false)
   const { data: channelDefaults } = useQuery({
     queryKey: ['channel-profile', channelSlug],
     queryFn: () => channelProfilesApi.get(channelSlug || ''),
@@ -70,6 +74,7 @@ export default function SubmitPage() {
     channel_slug: channelSlug || undefined,
     shortsCount,
     shortsMode,
+    long_duration_minutes: longDuration.minutes,
     visualSource: visualSource !== 'stock' ? visualSource : undefined,
     bgMusicPath: bgMusicPath || undefined,
     musicSelection,
@@ -110,11 +115,13 @@ export default function SubmitPage() {
 
   const submitMutation = useMutation({
     mutationFn: async () => {
+      if (!isShort && (longDuration.loading || longDuration.error)) throw new Error("Could not load the long-video length.")
       if ((isShort || (shortsCount > 0 && shortsMode === 'separate')) &&
           (shortDuration.loading || shortDuration.error)) {
         throw new Error('Load the channel default or select an explicit Shorts length first.')
       }
       if (isShort) {
+        if (shortPrivacy === 'public' && !publicApproved) throw new Error('Confirm public publication before building.')
         // Shorts content-type: the script written in this wizard IS the whole
         // Short - build it directly via the standalone vertical-Short pipeline
         // instead of the long-form pipeline (which would narrate the entire
@@ -126,6 +133,8 @@ export default function SubmitPage() {
           language: strategy?.language || undefined,
           voice_id:       voiceId || undefined,
           duration_seconds: shortDuration.seconds,
+          privacy_status: shortPrivacy,
+          publish_approved: shortPrivacy === 'public' && publicApproved,
           seoTitle:       seoPackage?.selectedTitle || undefined,
           seoDescription: seoPackage?.description   || undefined,
           seoTags:        seoPackage?.tags?.join(', ') || undefined,
@@ -155,6 +164,7 @@ export default function SubmitPage() {
           shortsCount,
           shortsMode:    shortsMode || undefined,
           shorts_duration_seconds: shortDuration.seconds,
+          long_duration_minutes: longDuration.minutes,
           visualSource: visualSource !== 'stock' ? visualSource : undefined,
           visualCustomVideoPath: visualSource === 'custom_video' ? (visualCustomVideoPath || undefined) : undefined,
           artStyle: visualSource === 'ai_image' ? (artStyle || undefined) : undefined,
@@ -178,6 +188,7 @@ export default function SubmitPage() {
           shortsCount,
           shortsMode: shortsMode,
           shorts_duration_seconds: shortDuration.seconds,
+          long_duration_minutes: longDuration.minutes,
           visualSource: visualSource !== 'stock' ? visualSource : undefined,
           visualCustomVideoPath: visualSource === 'custom_video' ? (visualCustomVideoPath || undefined) : undefined,
           artStyle: visualSource === 'ai_image' ? (artStyle || undefined) : undefined,
@@ -316,6 +327,7 @@ export default function SubmitPage() {
           { label: 'Audience',    value: strategy?.audience || 'Not configured' },
           { label: 'Category',    value: strategy?.categoryTitle || 'Not configured' },
           { label: 'Type',        value: contentType },
+          ...(!isShort ? [{ label: 'Target length', value: `${longDuration.minutes} minutes` }] : []),
           { label: 'Tags',        value: seoPackage?.tags?.slice(0, 6).join(', ') || '—' },
           ...(scriptContent
             ? [{ label: 'Script', value: `${scriptContent.split(/\s+/).filter(Boolean).length} words - will be used by pipeline` }]
@@ -381,10 +393,20 @@ export default function SubmitPage() {
       )}
 
       {isShort && (
-        <div className="bg-[#EFF6FF] border border-[#BFDBFE] rounded-lg p-4 mb-6">
-          <p className="text-[12px] text-[#1E40AF]">
-            This will build a standalone vertical Short directly from the script above and upload it to YouTube Shorts - no long-form video is created.
-          </p>
+        <div className="bg-white border border-[#E5E5E5] rounded-lg p-5 mb-6 space-y-3">
+          <h3 className="text-[13px] font-semibold">YouTube visibility</h3>
+          <label className="block text-xs" htmlFor="short-visibility">Upload as</label>
+          <select id="short-visibility" className="block w-full border border-[#E5E5E5] rounded-md p-2 text-sm" value={shortPrivacy}
+            onChange={event => { setShortPrivacy(event.target.value as typeof shortPrivacy); setPublicApproved(false) }}>
+            <option value="private">Private — only you can watch</option>
+            <option value="unlisted">Unlisted — anyone with the link</option>
+            <option value="public">Public — visible on your channel</option>
+          </select>
+          {shortPrivacy === 'private' ? <p className="text-xs text-[#737373]">YouTube comments are unavailable on private videos.</p> :
+            shortPrivacy === 'public' ? <label className="flex gap-2 items-start text-xs text-[#525252]">
+              <input type="checkbox" checked={publicApproved} onChange={event => setPublicApproved(event.target.checked)} />
+              Publish this Short publicly when rendering finishes.
+            </label> : <p className="text-xs text-[#737373]">Only people with the link can discover this Short.</p>}
         </div>
       )}
 
@@ -505,7 +527,7 @@ export default function SubmitPage() {
 
       <button
         onClick={() => submitMutation.mutate()}
-        disabled={submitMutation.isPending || !topic || cannotAfford}
+        disabled={submitMutation.isPending || !topic || cannotAfford || (isShort && shortPrivacy === 'public' && !publicApproved)}
         className="w-full h-10 bg-[#0A0A0A] text-white text-[13px] font-medium rounded hover:bg-[#262626] transition-colors disabled:opacity-40 flex items-center justify-center gap-2"
       >
         {submitMutation.isPending

@@ -92,6 +92,28 @@ test.describe('Channels list as an admin', () => {
 })
 
 test.describe('Channel detail page', () => {
+  test('channel settings save a default long-video length from 3 to 20 minutes', async ({ page }) => {
+    await page.route('**/api/channels**', route => route.fulfill({ json: { ok: true, channels: [{ slug: 'wild', name: 'WildFacts', language: 'english' }] } }))
+    let saved: Record<string, unknown> | undefined
+    let minutes = 7
+    await page.route('**/api/channel-profiles/wild', async route => {
+      if (route.request().method() === 'POST') {
+        saved = route.request().postDataJSON()
+        minutes = Number(saved?.default_long_duration_minutes)
+      }
+      await route.fulfill({ json: { ok: true, profile: { default_long_duration_minutes: minutes, shorts_duration_seconds: 120, language: 'english' } } })
+    })
+    await gotoAuthed(page, '/app/channels/wild/setup')
+    const duration = page.getByLabel('Default long-video length', { exact: true })
+    await expect(duration).toHaveValue('7')
+    await expect(duration.locator('option')).toHaveCount(18)
+    await duration.selectOption('20')
+    await page.getByRole('button', { name: 'Save defaults' }).click()
+    await expect.poll(() => saved?.default_long_duration_minutes).toBe(20)
+    await page.reload()
+    await expect(duration).toHaveValue('20')
+  })
+
   test('offers Reconnect and Remove, which previously had no UI at all', async ({ page }) => {
     const errors = captureConsoleErrors(page)
 

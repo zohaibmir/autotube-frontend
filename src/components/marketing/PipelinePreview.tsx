@@ -1,4 +1,4 @@
-import { Check, Loader2, CircleDashed, Play } from 'lucide-react'
+import { Check, CircleDashed, Film, Mic2, Play, Sparkles } from 'lucide-react'
 
 /**
  * A code-drawn product preview for the hero.
@@ -32,8 +32,8 @@ function StateIcon({ state }: { state: (typeof STAGES)[number]['state'] }) {
   }
   if (state === 'running') {
     return (
-      <span className="inline-flex items-center justify-center rounded-full" style={{ width: 18, height: 18, backgroundColor: '#F0F4F8' }}>
-        <Loader2 size={11} strokeWidth={3} color="#1A3A52" className="animate-spin" />
+      <span className="inline-flex items-center justify-center rounded-full" style={{ width: 18, height: 18, backgroundColor: '#E8F3F7' }}>
+        <span style={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: '#006AA7' }} />
       </span>
     )
   }
@@ -46,61 +46,86 @@ function StateIcon({ state }: { state: (typeof STAGES)[number]['state'] }) {
 
 export default function PipelinePreview() {
   return (
-    <div
-      className="w-full overflow-hidden rounded-[14px] border border-gray-200 bg-white"
-      style={{ boxShadow: '0 1px 3px rgba(26,58,82,0.06), 0 12px 32px -12px rgba(26,58,82,0.14)' }}
-    >
-      {/* Window chrome */}
-      <div className="flex items-center gap-[10px] border-b border-gray-100 bg-[#FAFBFC]" style={{ padding: '10px 14px' }}>
+    <div className="w-full overflow-hidden bg-white">
+      <div className="flex items-center border-b border-[#DEDAD2] bg-[#FBFAF7]" style={{ gap: 10, padding: '10px 14px' }}>
         <span className="flex" style={{ gap: 6 }}>
-          <span className="rounded-full bg-gray-200" style={{ width: 9, height: 9 }} />
-          <span className="rounded-full bg-gray-200" style={{ width: 9, height: 9 }} />
-          <span className="rounded-full bg-gray-200" style={{ width: 9, height: 9 }} />
+          <span className="rounded-full bg-[#D7D2C8]" style={{ width: 8, height: 8 }} />
+          <span className="rounded-full bg-[#D7D2C8]" style={{ width: 8, height: 8 }} />
+          <span className="rounded-full bg-[#D7D2C8]" style={{ width: 8, height: 8 }} />
         </span>
-        <span className="font-medium text-gray-500" style={{ fontSize: 12 }}>Vidora · Pipeline</span>
-        <span className="ml-auto inline-flex items-center gap-[5px] rounded-md bg-white text-gray-500 border border-gray-200" style={{ padding: '2px 7px', fontSize: 11 }}>
-          <Play size={9} strokeWidth={2.5} /> Running
-        </span>
+        <span className="font-medium text-[#69645D]" style={{ fontSize: 11 }}>Ocean systems / Episode 04</span>
+        <span className="ml-auto text-[#69645D]" style={{ fontSize: 10.5 }}>Illustrative workspace</span>
       </div>
 
-      <div className="flex">
-        {/* Topic pane */}
-        <div className="hidden sm:block border-r border-gray-100" style={{ width: 168, padding: '14px 14px' }}>
-          <p className="font-semibold uppercase text-gray-500" style={{ fontSize: 10, letterSpacing: '0.08em' }}>Topic</p>
-          <p className="font-medium text-navy-600" style={{ fontSize: 13, lineHeight: 1.5, marginTop: 6 }}>
+      <div className="grid grid-cols-1 lg:grid-cols-[210px_minmax(0,1fr)]">
+        <aside className="border-b border-[#DEDAD2] bg-[#F3F0E8] p-[14px] lg:border-r lg:border-b-0">
+          <p className="font-semibold uppercase text-[#68635C]" style={{ fontSize: 9.5, letterSpacing: '0.1em' }}>Production</p>
+          <p className="font-semibold text-[#191919]" style={{ fontSize: 13.5, lineHeight: 1.4, marginTop: 7 }}>
             Why the ocean is getting warmer
           </p>
-          <div className="border-t border-gray-100" style={{ marginTop: 14, paddingTop: 12 }}>
-            <p className="font-semibold uppercase text-gray-500" style={{ fontSize: 10, letterSpacing: '0.08em' }}>Credits</p>
-            <p className="font-semibold text-navy-600" style={{ fontSize: 13, marginTop: 5 }}>40 available</p>
+          <dl className="grid grid-cols-2 lg:grid-cols-1" style={{ gap: '8px 16px', marginTop: 14 }}>
+            <div><dt className="text-[#69645D]" style={{ fontSize: 10 }}>Format</dt><dd className="text-[#36332E]" style={{ fontSize: 11.5 }}>Long form · 16:9</dd></div>
+            <div><dt className="text-[#69645D]" style={{ fontSize: 10 }}>Language</dt><dd className="text-[#36332E]" style={{ fontSize: 11.5 }}>English</dd></div>
+            <div><dt className="text-[#69645D]" style={{ fontSize: 10 }}>Visibility</dt><dd className="text-[#36332E]" style={{ fontSize: 11.5 }}>Review first</dd></div>
+          </dl>
+        </aside>
+
+        <div style={{ padding: 14 }}>
+          <div className="flex items-center justify-between" style={{ marginBottom: 12 }}>
+            <div>
+              <p className="font-semibold text-[#191919]" style={{ fontSize: 14 }}>Production board</p>
+              <p className="text-[#7B756D]" style={{ fontSize: 10.5, marginTop: 2 }}>Six stages · one reviewable output</p>
+            </div>
+            <span className="inline-flex items-center bg-[#E8F3F7] text-[#006AA7]" style={{ gap: 6, padding: '4px 9px', fontSize: 10.5, borderRadius: 5 }}>
+              <Play size={10} fill="currentColor" /> Running
+            </span>
           </div>
-        </div>
 
-        {/* Stage list */}
-        <div className="flex-1" style={{ padding: '8px 6px' }}>
-          {STAGES.map((stage, i) => (
-            <div
-              key={stage.label}
-              className="flex items-center rounded-[8px]"
-              style={{ gap: 10, padding: '9px 10px', backgroundColor: stage.state === 'running' ? '#F8FAFC' : 'transparent' }}
-            >
-              <span className="text-gray-500 tabular-nums" style={{ fontSize: 11, width: 16 }}>
-                {String(i + 1).padStart(2, '0')}
-              </span>
-              <StateIcon state={stage.state} />
-              <span className="font-medium text-navy-600" style={{ fontSize: 13 }}>{stage.label}</span>
-              <span className="ml-auto text-gray-500 text-right" style={{ fontSize: 11 }}>{stage.detail}</span>
-            </div>
-          ))}
+          <div className="grid grid-cols-2 sm:grid-cols-3" style={{ gap: 8 }}>
+            {STAGES.map((stage, i) => (
+              <div
+                key={stage.label}
+                className="border border-[#E0DDD6] bg-white"
+                style={{ padding: '9px 10px', borderRadius: 6, boxShadow: stage.state === 'running' ? 'inset 0 0 0 1px #006AA7' : undefined }}
+              >
+                <div className="flex items-center" style={{ gap: 8 }}>
+                  <StateIcon state={stage.state} />
+                  <span className="font-medium text-[#292722]" style={{ fontSize: 11.5 }}>{stage.label}</span>
+                  <span className="ml-auto text-[#69645D]" style={{ fontSize: 9.5 }}>{String(i + 1).padStart(2, '0')}</span>
+                </div>
+                <p className="text-[#777168]" style={{ fontSize: 9.5, lineHeight: 1.4, marginTop: 7 }}>{stage.detail}</p>
+              </div>
+            ))}
+          </div>
 
-          {/* Progress */}
-          <div style={{ margin: '8px 10px 6px' }}>
-            <div className="flex items-center justify-between" style={{ marginBottom: 6 }}>
-              <span className="text-gray-500" style={{ fontSize: 11 }}>Rendering</span>
-              <span className="font-medium text-navy-600" style={{ fontSize: 11 }}>62%</span>
+          <div className="grid grid-cols-1 sm:grid-cols-[1.05fr_0.95fr]" style={{ gap: 8, marginTop: 8 }}>
+            <div className="border border-[#E0DDD6]" style={{ padding: 11, borderRadius: 6 }}>
+              <div className="flex items-center" style={{ gap: 6 }}>
+                <Sparkles size={12} color="#006AA7" />
+                <span className="font-semibold uppercase text-[#6C665E]" style={{ fontSize: 9, letterSpacing: '0.08em' }}>Script beat</span>
+              </div>
+              <p className="text-[#33302B]" style={{ fontSize: 11, lineHeight: 1.55, marginTop: 7 }}>
+                “The ocean has absorbed most of the extra heat we have created. The question is how much of that heat is now moving below the surface.”
+              </p>
             </div>
-            <div className="rounded-full bg-gray-100 overflow-hidden" style={{ height: 5 }}>
-              <div className="h-full rounded-full" style={{ width: '62%', backgroundColor: '#1A3A52' }} />
+            <div className="border border-[#E0DDD6]" style={{ padding: 11, borderRadius: 6 }}>
+              <div className="flex items-center" style={{ gap: 6 }}>
+                <Film size={12} color="#006AA7" />
+                <span className="font-semibold uppercase text-[#6C665E]" style={{ fontSize: 9, letterSpacing: '0.08em' }}>Visual + audio</span>
+              </div>
+              <div className="flex" style={{ gap: 6, marginTop: 8 }}>
+                <span style={{ flex: 1, height: 34, background: '#A9CBD7', borderRadius: 4 }} />
+                <span style={{ flex: 1, height: 34, background: '#D7C5A1', borderRadius: 4 }} />
+                <span style={{ flex: 1, height: 34, background: '#6E8D78', borderRadius: 4 }} />
+              </div>
+              <div className="flex items-center" style={{ gap: 7, marginTop: 8 }}>
+                <Mic2 size={11} color="#6A645C" />
+                <span className="flex items-center" style={{ flex: 1, gap: 2, height: 14 }}>
+                  {[5, 11, 8, 14, 6, 12, 9, 5, 13, 7, 11, 4].map((height, index) => (
+                    <i key={index} style={{ flex: 1, maxWidth: 5, height, background: '#006AA7', opacity: 0.62 }} />
+                  ))}
+                </span>
+              </div>
             </div>
           </div>
         </div>

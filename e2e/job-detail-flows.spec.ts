@@ -67,10 +67,48 @@ test.describe('Job detail states', () => {
     )
     await gotoAuthed(page, '/app/jobs/job-flow')
     await expect(page.getByText('Video not yet uploaded')).toBeVisible()
-    await expect(page.getByLabel('Channel')).toHaveValue('truthnevershared')
+    await expect(page.getByLabel('Channel', { exact: true })).toHaveValue('truthnevershared')
     await expect(page.getByLabel('Privacy')).toHaveValue('public')
     await page.getByRole('button', { name: 'Upload to YouTube' }).click()
     await expect(page.getByText('Uploaded to YouTube!')).toBeVisible()
+  })
+
+  test('long job shows companion video counts, duration, YouTube link and private preview action', async ({ page }) => {
+    await mockJob(page, {
+      job_id: 'job-flow', topic: 'Nalanda University Ki Ankahi Kahani', status: 'done', progress: 100,
+      user_id: 'test', channel_slug: 'truthnevershared', youtube_id: 'long-id', events: [],
+      companion_shorts: { requested: 2, rendered: 2, render_complete: true, uploaded: 1, upload_failed: 1, mode: 'separate', items: [
+        { index: 0, title: 'Nalanda University #Shorts', status: 'uploaded', privacy: 'public', youtube_id: 'short-id', duration_seconds: 118.4, width: 1080, height: 1920, preview_available: true },
+        { index: 1, title: 'Second Short', status: 'upload_failed', duration_seconds: 45, width: 1080, height: 1920, preview_available: true },
+      ] },
+    })
+    let previewOpened = false
+    await page.route('**/api/pipeline/jobs/job-flow/companion-shorts/0/preview-url', async route => {
+      previewOpened = true
+      await route.fulfill({ json: { url: '/api/pipeline/jobs/job-flow/companion-shorts/0/preview?token=fixture' } })
+    })
+    await page.route('**/api/pipeline/jobs/job-flow/companion-shorts/0/preview?token=fixture', route => route.fulfill({ status: 404, body: '' }))
+    await gotoAuthed(page, '/app/jobs/job-flow')
+    const panel = page.getByRole('region', { name: 'Companion Shorts' })
+    await expect(panel).toBeVisible()
+    await expect(panel.getByText('Separate generation')).toBeVisible()
+    await expect(panel.getByText('1m 58s')).toBeVisible()
+    await expect(panel.getByText('1080 × 1920').first()).toBeVisible()
+    await expect(panel.getByText('Upload failed', { exact: true })).toBeVisible()
+    await expect(panel.getByRole('link', { name: 'YouTube' })).toHaveAttribute('href', 'https://www.youtube.com/shorts/short-id')
+    await panel.getByRole('button', { name: 'Preview', exact: true }).first().click()
+    await expect.poll(() => previewOpened).toBe(true)
+    await expect(panel.getByRole('button', { name: 'Hide preview' })).toBeVisible()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(panel).toBeVisible()
+  })
+
+  test('private upload explains why the first comment is unavailable', async ({ page }) => {
+    await mockJob(page, { job_id: 'job-flow', topic: '[Short] Private video', status: 'done', progress: 100,
+      channel_slug: 'truthnevershared', youtube_id: 'short-id', upload_privacy: 'private',
+      events: [{ level: 'warning', message: 'First comment could not be posted; retry later' }] })
+    await gotoAuthed(page, '/app/jobs/job-flow')
+    await expect(page.getByText('First comment unavailable while the video is private.')).toBeVisible()
   })
 
   test('published Short links to Shorts watch URL', async ({ page }) => {

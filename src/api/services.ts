@@ -195,6 +195,12 @@ export const jobsApi = {
     )
     return apiClient.getUri({ url: data.url })
   },
+  companionPreviewUrl: async (jobId: string, index: number): Promise<string> => {
+    const { data } = await apiClient.post<{ url: string }>(
+      `/api/pipeline/jobs/${encodeURIComponent(jobId)}/companion-shorts/${index}/preview-url`,
+    )
+    return apiClient.getUri({ url: data.url })
+  },
   cover: async (jobId: string): Promise<string | null> => {
     const response = await apiClient.get<{ ok: boolean; thumbnail_data_url: string | null }>(
       `/api/pipeline/jobs/${encodeURIComponent(jobId)}/cover`,
@@ -463,8 +469,8 @@ export const queueApi = {
     return response.data
   },
 
-  updateCompanionShorts: async (id: number, count: number, mode: 'separate' | 'extract') => {
-    const response = await apiClient.patch(`/api/queue/${id}/companion-shorts`, { shorts_count: count, shorts_mode: mode })
+  updateCompanionShorts: async (id: number, count: number, mode: 'separate' | 'extract', longDurationMinutes?: number) => {
+    const response = await apiClient.patch(`/api/queue/${id}/companion-shorts`, { shorts_count: count, shorts_mode: mode, long_duration_minutes: longDurationMinutes })
     return response.data
   },
 
@@ -1830,9 +1836,11 @@ export const channelProfilesApi = {
     tone?: string
     preview_voice_id?: string
     elevenlabs_voice_id?: string | null
+    tts_provider?: 'edge' | 'elevenlabs' | 'gtts' | null
     publishing_language?: 'channel' | 'roman_hindi'
     script_preparation?: 'verbatim' | 'native_script'
     default_format?: 'longform' | 'short'
+    default_long_duration_minutes?: number
     default_companion_shorts_count?: number
     default_companion_shorts_mode?: 'separate' | 'extract'
     niche?: string

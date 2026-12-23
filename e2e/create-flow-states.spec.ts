@@ -30,6 +30,9 @@ const persistedDraft = {
 }
 
 test.describe('Create workflow states', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.route('**/api/channel-profiles/wild', route => route.fulfill({ json: { ok: true, profile: { default_long_duration_minutes: 7, shorts_duration_seconds: 120 } } }))
+  })
   test('a persisted draft from another user is not restored', async ({ page }) => {
     await page.addInitScript((draft) => {
       localStorage.setItem('yt-create-workspace', JSON.stringify({
@@ -95,10 +98,34 @@ test.describe('Create workflow states', () => {
     await expect(page.getByText('WildFacts', { exact: true })).toBeVisible()
     await expect(page.getByText('Wildlife science', { exact: true }).first()).toBeVisible()
     await expect(page.getByText('Refreshing…')).toBeVisible()
+    page.once('dialog', dialog => dialog.accept())
     await page.getByRole('button', { name: 'Regenerate' }).click()
     await expect.poll(() => generatedPrompt).toContain('Channel niche: Wildlife science')
     expect(generatedPrompt).toContain('Target audience: Curious adults in Pakistan')
     expect(generatedPrompt).toContain('Channel language: Urdu')
+  })
+
+  test('long-video duration inherits the channel target and supports an individual override', async ({ page }) => {
+    await page.addInitScript((draft) => localStorage.setItem('yt-create-workspace', JSON.stringify({
+      ...draft, state: { ...draft.state, step: 2, scriptContent: '', longDurationMinutes: null },
+    })), persistedDraft)
+    await page.route('**/api/channels**', route => route.fulfill({ json: { ok: true, channels: [{ slug: 'wild', name: 'WildFacts', language: 'english' }] } }))
+    await page.route('**/api/channel-profiles/wild', route => route.fulfill({ json: { ok: true, profile: { default_long_duration_minutes: 9 } } }))
+    let prompt = ''
+    await page.route('**/api/ai/claude', async route => {
+      prompt = route.request().postDataJSON().prompt
+      await route.fulfill({ json: { text: 'A complete narration.', stop_reason: 'end_turn' } })
+    })
+    await gotoAuthed(page, '/app/create/script')
+    const duration = page.getByLabel('Long-video length', { exact: true })
+    await expect(duration.locator('option', { hasText: 'Channel default (9 min)' })).toHaveCount(1)
+    await expect(duration).toHaveValue('')
+    await duration.selectOption('20')
+    await expect(duration.locator('option[value="3"]')).toHaveCount(1)
+    await expect(duration.locator('option[value="21"]')).toHaveCount(0)
+    await page.getByRole('button', { name: /Generate.*script/i }).first().click()
+    await expect.poll(() => prompt).toContain('Duration: 20 minutes')
+    await expect.poll(async () => page.evaluate(() => JSON.parse(localStorage.getItem('yt-create-workspace') || '{}').state?.longDurationMinutes)).toBe(20)
   })
 
   test('network failure preserves the creator script', async ({ page }) => {
@@ -115,6 +142,7 @@ test.describe('Create workflow states', () => {
     await expect(page.getByRole('textbox').last()).toHaveValue(
       'A complete narration that must survive a failed regeneration.',
     )
+    page.once('dialog', dialog => dialog.accept())
     await page.getByRole('button', { name: 'Regenerate' }).click()
     await expect(page.getByText('Could not reach the AI service. Your existing script was left unchanged.')).toBeVisible()
     await expect(page.getByRole('textbox').last()).toHaveValue(

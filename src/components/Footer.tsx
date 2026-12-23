@@ -64,7 +64,7 @@ const COLUMNS = [
  */
 export default function Footer() {
   return (
-    <footer className="relative overflow-hidden border-t border-white/10 bg-navy-700 text-white">
+    <footer className="site-footer relative overflow-hidden border-t border-white/10 text-white">
       {/* Ghost wordmark. The closing CTA band above every page is navy-600, and the
           footer was navy-600 too -- so each page ended in one undifferentiated dark
           slab, which is the "decorated as loudly as the final CTA" mistake. One

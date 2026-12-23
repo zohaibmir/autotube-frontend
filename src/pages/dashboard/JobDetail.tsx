@@ -3,7 +3,7 @@ import { useParams, Link } from 'react-router-dom'
 import {
   ArrowLeft, CheckCircle, Circle, Loader, XCircle,
   RotateCcw, X, ExternalLink, AlertCircle,
-  Copy, Check, FastForward, Timer, UploadCloud,
+  Copy, Check, FastForward, Timer, UploadCloud, Clapperboard, Play, Smartphone, ChevronDown,
 } from 'lucide-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useJob, useJobAction, useChannels } from '@hooks/useJobs'
@@ -11,6 +11,7 @@ import { jobsApi, shortsApi, youtubeApi } from '@api/services'
 import { useToast } from '@components/Toast'
 import { apiErrorMessage } from '@lib/apiError'
 import { JobLifecycleBadge } from '@components/JobLifecycleBadge'
+import type { CompanionShort, CompanionShortsSummary } from '@/types/api'
 
 function RenderPreview({ jobId }: { jobId: string }) {
   const preview = useMutation({ mutationFn: () => jobsApi.previewUrl(jobId) })
@@ -24,6 +25,91 @@ function RenderPreview({ jobId }: { jobId: string }) {
       {preview.isError && <p role="alert">{apiErrorMessage(preview.error, 'Could not open this preview.')}</p>}
     </section>
   )
+}
+
+// During a rolling deployment, older job responses may still carry publication events only.
+function companionDetails(job: {companion_shorts?: CompanionShortsSummary; topic?: string; events?: Array<{message?: string; details?: {youtube_ids?: string[]; failed?: number; uploaded?: number}}> ; upload_privacy?: string; status?: string}): CompanionShortsSummary | undefined {
+  if (job.companion_shorts) return job.companion_shorts
+  const events = job.events || []
+  const publication = [...events].reverse().find(event => event.message?.startsWith('Companion Shorts:') && event.details?.youtube_ids)
+  const identifiers = publication?.details?.youtube_ids ?? []
+  const failed = publication?.details?.failed ?? 0
+  if (!identifiers.length && !failed) return undefined
+  const renderEvent = [...events].reverse().find(event => /Building \d+ (?:YouTube )?Short/i.test(event.message || ''))
+  const match = renderEvent?.message?.match(/Building (\d+) (?:YouTube )?Short.*mode=(separate|extract)/i)
+  const requested = Math.max(identifiers.length + failed, Number(match?.[1] || 0))
+  const mode = match?.[2] === 'extract' ? 'extract' : match?.[2] === 'separate' ? 'separate' : undefined
+  return { requested, mode, render_complete: true, rendered: identifiers.length + failed, uploaded: identifiers.length,
+    upload_failed: failed, items: identifiers.map((id, index) => ({ index, title: `${job.topic || 'Companion Short'} #Shorts`,
+      status: 'uploaded', youtube_id: id, privacy: job.upload_privacy, preview_available: false })) }
+}
+
+function CompanionShortCard({jobId, item}: {jobId: string; item: CompanionShort}) {
+  const [expanded, setExpanded] = useState(false)
+  const preview = useMutation({mutationFn: () => jobsApi.companionPreviewUrl(jobId, item.index)})
+  const uploaded = item.status === 'uploaded'
+  const failed = item.status === 'upload_failed'
+  const statusLabel = uploaded ? item.privacy === 'private' ? 'Private' : item.privacy === 'unlisted' ? 'Unlisted' : item.privacy === 'public' ? 'Published' : 'Uploaded' : failed ? 'Upload failed' : item.status === 'upload_unknown' ? 'Upload status unavailable' : 'Ready to publish'
+
+  const openPreview = () => {
+    if (expanded) { setExpanded(false); return }
+    setExpanded(true)
+    if (!preview.data) preview.mutate()
+  }
+  return <article className="rounded-lg border border-[#E5E5E5] overflow-hidden">
+    <div className="flex gap-3 p-3 sm:p-4">
+      <div className="w-12 h-[85px] self-start flex-shrink-0 rounded-md bg-[#F5F5F5] border border-[#E5E5E5] flex items-center justify-center">
+        <Smartphone size={22} strokeWidth={1.5} className="text-[#737373]" />
+      </div>
+      <div className="min-w-0 flex-1 flex flex-col gap-1.5">
+        <div className="flex flex-wrap gap-2 items-center">
+          <span className="text-[12px] font-semibold">Short {item.index + 1}</span>
+          <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${uploaded ? 'bg-[#F0FDF4] text-[#15803D]' : failed ? 'bg-[#FFF1F2] text-[#BE123C]' : 'bg-[#F5F5F5] text-[#525252]'}`}>{statusLabel}</span>
+        </div>
+        <p title={item.title} className="text-[13px] leading-5 text-[#262626] line-clamp-2">{item.title}</p>
+        <p className="text-[11px] text-[#737373] flex flex-wrap items-center gap-2">
+          {item.duration_seconds != null && <span>{formatDuration(Math.round(item.duration_seconds))}</span>}
+          {item.width && item.height && <span>{item.width} × {item.height}</span>}
+          <span>Vertical</span>
+        </p>
+        <div className="flex flex-wrap gap-2 mt-auto pt-1">
+          {item.preview_available && <button type="button" onClick={openPreview} aria-expanded={expanded}
+            className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1.5 rounded-md border border-[#E5E5E5] hover:bg-[#F5F5F5]">
+            {expanded ? <ChevronDown size={12} /> : <Play size={12} />} {expanded ? 'Hide preview' : 'Preview'}
+          </button>}
+          {item.youtube_id && <a href={`https://www.youtube.com/shorts/${encodeURIComponent(item.youtube_id)}`} target="_blank" rel="noreferrer"
+            className="inline-flex items-center gap-1.5 text-[11px] font-medium bg-[#0A0A0A] text-white px-2.5 py-1.5 rounded-md hover:bg-[#262626]">
+            YouTube <ExternalLink size={11} />
+          </a>}
+        </div>
+      </div>
+    </div>
+    {expanded && <div className="bg-[#FAFAFA] border-t border-[#E5E5E5] p-4 flex flex-col items-center gap-2">
+      {preview.isPending && <p className="text-xs text-[#737373]">Opening preview…</p>}
+      {preview.data && <video className="w-full max-w-[240px] aspect-[9/16] rounded-md bg-black" src={preview.data} controls playsInline onError={() => preview.reset()} />}
+      {preview.isError && <p role="alert" className="text-xs text-[#BE123C]">{apiErrorMessage(preview.error, 'Preview unavailable.')}</p>}
+      {!preview.data && !preview.isPending && <button className="text-xs underline" onClick={() => preview.mutate()}>Retry preview</button>}
+    </div>}
+  </article>
+}
+
+function CompanionShortsPanel({jobId, details}: {jobId: string; details: CompanionShortsSummary}) {
+  return <section aria-labelledby="companion-shorts-heading" className="bg-white border border-[#E5E5E5] rounded-lg p-4 sm:p-5 space-y-4">
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="flex gap-2 items-center"><Clapperboard size={17} strokeWidth={1.5} /><h2 id="companion-shorts-heading" className="text-sm font-semibold">Companion Shorts</h2></div>
+      {details.mode && <span className="text-[11px] text-[#737373] border border-[#E5E5E5] rounded-full px-2 py-0.5">{details.mode === 'extract' ? 'Extracted clips' : 'Separate generation'}</span>}
+    </div>
+    <div className="grid grid-cols-3 gap-2 border-y border-[#E5E5E5] py-3">
+      {[['Requested', details.requested], ['Rendered', details.rendered], ['Uploaded', details.uploaded]].map(([label, count]) => <div key={label} className="text-center">
+        <p className="text-[20px] font-semibold tabular-nums">{count}</p><p className="text-[11px] text-[#737373]">{label}</p>
+      </div>)}
+    </div>
+    {details.upload_failed > 0 && <p className="text-xs text-[#B45309]">{details.upload_failed} companion Short{details.upload_failed === 1 ? '' : 's'} could not be uploaded.</p>}
+    <div className="space-y-2.5">{details.items.map(item => <CompanionShortCard key={item.index} jobId={jobId} item={item} />)}</div>
+    {details.unmatched_youtube_ids?.map((id, index) => <a key={id} href={`https://www.youtube.com/shorts/${encodeURIComponent(id)}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs underline">Uploaded Short {index + 1} <ExternalLink size={11} /></a>)}
+    {details.render_complete && details.rendered < details.requested && <p className="text-xs text-[#B45309]">{details.requested - details.rendered} requested companion Short{details.requested - details.rendered === 1 ? ' was' : 's were'} not generated.</p>}
+    {!details.items.length && !details.render_complete && <p className="text-xs text-[#737373]">Companion videos will appear here after rendering.</p>}
+  </section>
 }
 
 interface CoverEvent {
@@ -297,6 +383,7 @@ export default function JobDetail() {
       : `https://youtube.com/watch?v=${job.youtube_id}`
     : null
   const duration = job ? computeDuration(job) : null
+  const companions = job && !isShort ? companionDetails(job) : undefined
 
   // ETA label for running jobs
   let etaLabel: string | null = null
@@ -503,8 +590,11 @@ export default function JobDetail() {
               <div className="bg-white border border-[#E5E5E5] rounded-md p-6">
                 <h3 className="text-[11px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-5">Recent Activity</h3>
                 <ul className="space-y-2.5">
-                  {job.events.slice(-8).reverse().map((ev: any, i: number) => (
-                    <li key={`${ev.timestamp || ''}-${i}`} className="flex items-start gap-2.5">
+                  {job.events.slice(-8).reverse().map((event: any, i: number) => {
+                    const ev = job.upload_privacy === 'private' && event.message === 'First comment could not be posted; retry later'
+                      ? { ...event, level: 'info', message: 'First comment unavailable while the video is private.' }
+                      : event
+                    return <li key={`${ev.timestamp || ''}-${i}`} className="flex items-start gap-2.5">
                       {ev.level === 'error' ? (
                         <XCircle size={14} strokeWidth={1.5} className="text-[#BE123C] flex-shrink-0 mt-0.5" />
                       ) : ev.level === 'warning' ? (
@@ -520,7 +610,7 @@ export default function JobDetail() {
                         {ev.message}
                       </span>
                     </li>
-                  ))}
+                  })}
                 </ul>
               </div>
             )}
@@ -555,6 +645,7 @@ export default function JobDetail() {
             {jobId && !isShort && (job.status === 'ready' || job.status === 'done') && (
               <RenderPreview key={jobId} jobId={jobId} />
             )}
+            {jobId && companions && <CompanionShortsPanel jobId={jobId} details={companions} />}
             {readyToUpload && connectedChannels.length === 0 && (
               <Link className="text-sm underline" to="/app/channels">Connect YouTube to publish this video</Link>
             )}

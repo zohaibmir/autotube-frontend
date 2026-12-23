@@ -1,3 +1,4 @@
+import { DEFAULT_LONG_DURATION, LONG_DURATIONS } from "@components/LongDurationSelect"
 import React, { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -73,7 +74,7 @@ function isShortItem(item: QueueItem): boolean {
       || typeLabel === 'shorts' || typeLabel === 'short'
 }
 
-type CompanionOptions = { shortsCount?: number; shortsMode?: 'separate' | 'extract' }
+type CompanionOptions = { shortsCount?: number; shortsMode?: 'separate' | 'extract'; long_duration_minutes?: number }
 
 function useQueueChannelDefaults(slug?: string) {
   const { data } = useQuery({
@@ -88,7 +89,15 @@ function CompanionFields({value, onChange, defaults}: {
   value: CompanionOptions; onChange: (value: CompanionOptions) => void; defaults?: Record<string, any>
 }) {
   const count = value.shortsCount ?? defaults?.default_companion_shorts_count
+  const defaultMinutes = defaults?.default_long_duration_minutes ?? DEFAULT_LONG_DURATION
   return <div className="flex flex-wrap gap-3 items-end">
+    <label className="text-[11px] text-[#525252]">Long-video length
+      <select aria-label="Queue long-video length" className="block border rounded bg-white h-8 px-2 mt-1 text-[12px]" value={value.long_duration_minutes ?? ''}
+        onChange={event => onChange({...value, long_duration_minutes: event.target.value === '' ? undefined : Number(event.target.value)})}>
+        <option value="">Channel default ({defaultMinutes} min)</option>
+        {LONG_DURATIONS.map(minutes => <option key={minutes} value={minutes}>{minutes} min</option>)}
+      </select>
+    </label>
     <label className="text-[11px] text-[#525252]">Companion Shorts
       <select aria-label="Companion Shorts count" className="block border rounded bg-white h-8 px-2 mt-1 text-[12px]" value={value.shortsCount ?? ''}
         onChange={event => onChange({...value, shortsCount: event.target.value === '' ? undefined : Number(event.target.value)})}>
@@ -111,6 +120,7 @@ function CompanionEditor({item, onClose, onSaved}: {item: QueueItem; onClose: ()
   const defaults = useQueueChannelDefaults(item.channel_slug || undefined)
   const payload = parsePayload(item.payload)
   const [value, setValue] = useState<CompanionOptions>({
+    long_duration_minutes: typeof payload.long_duration_minutes === "number" ? payload.long_duration_minutes : undefined,
     shortsCount: typeof payload.shortsCount === 'number' ? payload.shortsCount : undefined,
     shortsMode: payload.shortsMode === 'extract' || payload.shortsMode === 'separate' ? payload.shortsMode : undefined,
   })
@@ -119,7 +129,8 @@ function CompanionEditor({item, onClose, onSaved}: {item: QueueItem; onClose: ()
     setSaving(true)
     try {
       await queueApi.updateCompanionShorts(item.id, value.shortsCount ?? defaults?.default_companion_shorts_count ?? 1,
-        value.shortsMode ?? (defaults?.default_companion_shorts_mode === 'extract' ? 'extract' : 'separate'))
+        value.shortsMode ?? (defaults?.default_companion_shorts_mode === 'extract' ? 'extract' : 'separate'),
+        value.long_duration_minutes ?? (payload.duration_hint ? undefined : defaults?.default_long_duration_minutes ?? DEFAULT_LONG_DURATION))
       toast.success('Queue generation settings saved')
       onSaved()
     } catch (error) { toast.error(apiErrorMessage(error, 'Could not save queue settings')) }
@@ -236,7 +247,7 @@ function QueueRow({
         </span>
       ) : (
         <span className="flex-shrink-0 flex items-center gap-1 text-[9px] font-bold tracking-widest uppercase bg-[#F5F5F5] text-[#A3A3A3] border border-[#E5E5E5] px-1.5 py-0.5 rounded">
-          <Film size={9} strokeWidth={2} /> Video{typeof parsePayload(item.payload).shortsCount === 'number' ? <span title={`${parsePayload(item.payload).shortsCount} companion Shorts`}>+{String(parsePayload(item.payload).shortsCount)}</span> : <span className="hidden sm:inline">· Default</span>}
+          <Film size={9} strokeWidth={2} /> Video{typeof parsePayload(item.payload).long_duration_minutes === "number" && <span>· {String(parsePayload(item.payload).long_duration_minutes)} min</span>}{typeof parsePayload(item.payload).shortsCount === 'number' ? <span title={`${parsePayload(item.payload).shortsCount} companion Shorts`}>+{String(parsePayload(item.payload).shortsCount)}</span> : <span className="hidden sm:inline">· Default</span>}
         </span>
       )}
 
@@ -285,7 +296,7 @@ function QueueRow({
       {/* Actions - visible on hover */}
       {!selectable && (
       <div className="flex-shrink-0 flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-        {!isShort && <button onClick={() => onEditCompanion(item)} title="Edit companion Shorts" aria-label="Edit companion Shorts"
+        {!isShort && <button onClick={() => onEditCompanion(item)} title="Edit video generation settings" aria-label="Edit video generation settings"
           className="w-7 h-7 flex items-center justify-center rounded text-[#525252] bg-[#F5F5F5] hover:bg-[#E5E5E5] border border-[#E5E5E5]">
           <Settings2 size={12} />
         </button>}

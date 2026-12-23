@@ -7,7 +7,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useByokStatus, useByokSave, useByokRemove, useChannels } from '@hooks/useJobs'
 import { useToast } from '@components/Toast'
 import { useAuthStore } from '@store/auth'
-import { byokApi, publicApi, socialApi, automationApi, musicApi, voiceApi, notificationsApi, accountApi, billingApi, settingsApi, type ScriptModelChoice, type VoiceEntry, type VoiceGroup, type NotificationPrefs } from '@api/services'
+import { byokApi, publicApi, socialApi, automationApi, musicApi, voiceApi, channelProfilesApi, notificationsApi, accountApi, billingApi, settingsApi, type ScriptModelChoice, type VoiceEntry, type VoiceGroup, type NotificationPrefs } from '@api/services'
 import apiClient from '@api/client'
 import { apiErrorMessage } from '@lib/apiError'
 import { pingExtension, linkExtension, linkFailureMessage } from '@lib/extension'
@@ -2089,7 +2089,14 @@ function VoicesTab() {
   const [savingEl, setSavingEl]         = useState(false)
   const [channelElVoiceId, setChannelElVoiceId] = useState('')
   const [savingChannelElVoice, setSavingChannelElVoice] = useState(false)
-  const [provider, setProvider]         = useState<'edge' | 'elevenlabs'>('edge')
+  const [provider, setProvider]         = useState<'edge' | 'elevenlabs' | 'gtts'>('edge')
+  const [savingChannelProvider, setSavingChannelProvider] = useState(false)
+
+  const { data: channelProfile, isLoading: isChannelProfileLoading, isError: isChannelProfileError } = useQuery({
+    queryKey: ['channel-profile-provider', accountId, selectedChannel],
+    queryFn: async () => (await channelProfilesApi.get(selectedChannel)).profile,
+    enabled: Boolean(selectedChannel),
+  })
 
   const { data: selectedChannelVoice, isLoading: isChannelVoiceLoading, isError: isChannelVoiceError } = useQuery({
     queryKey: ['channel-profile-voice-setting', accountId, selectedChannel],
@@ -2110,7 +2117,7 @@ function VoicesTab() {
     setElStability(voiceData.elevenlabs_stability ?? 0.48)
     setElSimilarity(voiceData.elevenlabs_similarity ?? 0.82)
     setElStyle(voiceData.elevenlabs_style ?? 0.35)
-    setProvider((voiceData.tts_provider as 'edge' | 'elevenlabs') ?? 'edge')
+    setProvider((voiceData.tts_provider as 'edge' | 'elevenlabs' | 'gtts') ?? 'edge')
   }, [voiceData])
 
   useEffect(() => {
@@ -2160,22 +2167,33 @@ function VoicesTab() {
   // so selecting Edge TTS hid the one control that could persist the choice — and the endpoint it called
   // only rewrote .env, which the running process had already read.
   const [savingProvider, setSavingProvider] = useState<string | null>(null)
-  const chooseProvider = async (next: 'edge' | 'elevenlabs') => {
+  const chooseProvider = async (next: 'edge' | 'elevenlabs' | 'gtts') => {
+    const previous = provider
     setProvider(next)
     setSavingProvider(next)
     try {
-      await voiceApi.saveElevenLabsSettings({
-        voice_id: elVoiceId || undefined,
-        stability: elStability,
-        similarity: elSimilarity,
-        style: elStyle,
-        tts_provider: next,
-      })
-      toast.success(`Default voice provider: ${next === 'edge' ? 'Edge TTS' : 'ElevenLabs'}`)
+      await voiceApi.saveElevenLabsSettings({ tts_provider: next })
+      await queryClient.invalidateQueries({ queryKey: ['voices-list'] })
+      toast.success(`Default voice provider: ${next === 'edge' ? 'Edge TTS' : next === 'gtts' ? 'gTTS' : 'ElevenLabs'}`)
     } catch {
-      toast.error('Could not save the provider — it will revert on reload')
+      setProvider(previous)
+      toast.error('Could not save the provider')
     } finally {
       setSavingProvider(null)
+    }
+  }
+
+  const chooseChannelProvider = async (next: '' | 'edge' | 'elevenlabs' | 'gtts') => {
+    if (!selectedChannel) return
+    setSavingChannelProvider(true)
+    try {
+      await channelProfilesApi.update(selectedChannel, { tts_provider: next || null })
+      await queryClient.invalidateQueries({ queryKey: ['channel-profile-provider', accountId, selectedChannel] })
+      toast.success('Channel voice provider saved')
+    } catch {
+      toast.error('Could not save the channel voice provider')
+    } finally {
+      setSavingChannelProvider(false)
     }
   }
 
@@ -2275,10 +2293,10 @@ function VoicesTab() {
 
       {/* ── Provider toggle ─────────────────────────────────────────────── */}
       <div>
-        <h2 className="text-[15px] font-semibold text-[#0A0A0A] mb-1">Voice Provider</h2>
-        <p className="text-[12px] text-[#525252] mb-3">Choose the TTS engine used when generating narration.</p>
+        <h2 className="text-[15px] font-semibold text-[#0A0A0A] mb-1">Account Voice Provider</h2>
+        <p className="text-[12px] text-[#525252] mb-3">Default for channels that inherit the account provider.</p>
         <div className="flex gap-2">
-          {(['edge', 'elevenlabs'] as const).map(p => (
+          {(['edge', 'elevenlabs', 'gtts'] as const).map(p => (
             <button
               key={p}
               onClick={() => chooseProvider(p)}
@@ -2292,12 +2310,12 @@ function VoicesTab() {
               ].join(' ')}
             >
               <p className={`text-[13px] font-semibold ${provider === p ? 'text-white' : 'text-[#0A0A0A]'}`}>
-                {p === 'edge' ? 'Edge TTS' : 'ElevenLabs'}
+                {p === 'edge' ? 'Edge TTS' : p === 'gtts' ? 'gTTS' : 'ElevenLabs'}
               </p>
               <p className={`text-[11px] mt-0.5 ${provider === p ? 'text-white/70' : 'text-[#A3A3A3]'}`}>
                 {p === 'edge'
                   ? `Free · ${edgeLanguageCount} languages · ${edgeVoiceCount} voices`
-                  : 'Premium AI · Ultra-realistic · Requires API key'}
+                  : p === 'gtts' ? 'Free · Language-dependent' : 'Premium AI · Ultra-realistic · Requires API key'}
               </p>
               {savingProvider === p && (
                 <Loader2 size={12} strokeWidth={1.5}
@@ -2308,8 +2326,25 @@ function VoicesTab() {
         </div>
       </div>
 
+      <div>
+        <label htmlFor="channel-tts-provider" className="block text-[12px] font-medium text-[#0A0A0A] mb-1">Channel voice provider</label>
+        <select
+          id="channel-tts-provider"
+          value={channelProfile?.tts_provider || ''}
+          disabled={!selectedChannel || isChannelProfileLoading || isChannelProfileError || savingChannelProvider}
+          onChange={e => chooseChannelProvider(e.target.value as '' | 'edge' | 'elevenlabs' | 'gtts')}
+          className="w-full h-8 px-2 text-[12px] bg-white border border-[#E5E5E5] rounded"
+        >
+          <option value="">Use account default</option>
+          <option value="edge">Edge TTS</option>
+          <option value="elevenlabs">ElevenLabs</option>
+          <option value="gtts">gTTS</option>
+        </select>
+        {isChannelProfileError && <p className="text-[12px] text-[#DC2626] mt-1">Could not load channel settings.</p>}
+      </div>
+
       {/* ── ElevenLabs panel ────────────────────────────────────────────── */}
-      {provider === 'elevenlabs' && (
+      {(provider === 'elevenlabs' || channelProfile?.tts_provider === 'elevenlabs') && (
         <div className="border border-[#E5E5E5] rounded-lg bg-white overflow-hidden">
           <div className="px-5 py-3 border-b border-[#E5E5E5] bg-[#FAFAFA] flex items-center gap-2">
             <Mic size={13} strokeWidth={1.5} className="text-[#525252]" />

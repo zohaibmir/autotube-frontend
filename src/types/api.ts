@@ -34,6 +34,29 @@ export interface JobEvent {
  *  so it neither described the payload nor checked anything. Corrected in R4 because the publication
  *  states below depend on `status` and `youtube_id` actually being typed.
  */
+export interface CompanionShort {
+  index: number
+  title: string
+  status: 'ready' | 'uploaded' | 'upload_failed' | 'upload_unknown'
+  duration_seconds?: number
+  width?: number
+  height?: number
+  youtube_id?: string | null
+  privacy?: string | null
+  preview_available: boolean
+}
+
+export interface CompanionShortsSummary {
+  requested: number
+  rendered: number
+  render_complete: boolean
+  uploaded: number
+  upload_failed: number
+  mode?: 'separate' | 'extract' | null
+  items: CompanionShort[]
+  unmatched_youtube_ids?: string[]
+}
+
 export interface Job {
   job_id: string
   topic?: string
@@ -55,6 +78,7 @@ export interface Job {
   youtube_url?: string
   error?: string
   events?: JobEvent[]
+  companion_shorts?: CompanionShortsSummary
   multilingual_variants?: Record<string, { youtube_id?: string; youtube_url?: string }>
   /** Visibility the YouTube upload actually got (migration 054). Absent on legacy rows. */
   upload_privacy?: 'public' | 'unlisted' | 'private' | null

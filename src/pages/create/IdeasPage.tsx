@@ -221,7 +221,7 @@ export default function IdeasPage() {
       ?? channels.find(ch => ch.is_default) ?? channels[0]
     setChannel(channel.slug)
     setContentType(previewMode ? 'longform' : channel.default_format || 'longform')
-    setVoiceId(channel.preview_voice_id || '')
+    setVoiceId('')
   }, [channels, requestedChannel, previewMode, selectedTopic, setChannel, setContentType, setVoiceId])
 
   useEffect(() => {
@@ -379,7 +379,7 @@ export default function IdeasPage() {
               const ch = channels.find(item => item.slug === e.target.value)
               setChannel(e.target.value)
               setContentType(previewMode ? 'longform' : ch?.default_format || 'longform')
-              setVoiceId(ch?.preview_voice_id || '')
+              setVoiceId('')
             }}
             className="h-7 pl-2 pr-6 text-[12px] bg-[#FAFAFA] border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors appearance-none"
           >

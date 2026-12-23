@@ -19,8 +19,23 @@ test.beforeEach(async ({ page }) => {
 })
 
 for (const path of allPaths) {
-  test(`WCAG 2.2 AA automated checks: ${path}`, async ({ page }) => {
+  test(`WCAG 2.2 AA and visual integrity: ${path}`, async ({ page }) => {
     await page.goto(path, { waitUntil: 'networkidle' })
+    await expect(page.locator('main')).toBeVisible()
+    await expect(page.locator('h1')).toBeVisible()
+    expect(await page.locator('main').innerText(), `${path} rendered without meaningful content`).not.toHaveLength(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${path} has horizontal overflow`).toBe(true)
+
+    const invisibleControls = await page.locator('main a:visible, main button:visible').evaluateAll((controls) => controls
+      .filter((control) => {
+        const style = getComputedStyle(control)
+        const text = control.textContent?.trim() ?? ''
+        const accessibleName = control.getAttribute('aria-label') ?? control.getAttribute('title') ?? ''
+        return Boolean(text || accessibleName) && (style.visibility === 'hidden' || style.opacity === '0' || style.color === style.backgroundColor)
+      })
+      .map((control) => control.textContent?.trim() || control.getAttribute('aria-label') || control.tagName))
+    expect(invisibleControls, `${path} contains visually hidden labelled controls`).toEqual([])
+
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()
     await test.info().attach('axe-results', { body: JSON.stringify(results), contentType: 'application/json' })
     expect(results.violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })) }))).toEqual([])

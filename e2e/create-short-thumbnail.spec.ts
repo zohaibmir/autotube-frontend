@@ -89,11 +89,15 @@ test('Create wizard submits the exact designed cover and channel through the Sho
   }, { cover })
   await gotoAuthed(page, '/app/create/submit')
   await expect(page.getByRole('img', { name: 'Thumbnail', exact: true })).toHaveAttribute('src', cover)
+  await expect(page.getByLabel('Upload as')).toHaveValue('private')
+  await page.getByLabel('Upload as').selectOption('public')
+  await expect(page.getByRole('button', { name: 'Build Short', exact: true })).toBeDisabled()
+  await page.getByLabel('Publish this Short publicly when rendering finishes.').check()
   await page.getByRole('button', { name: 'Build Short', exact: true }).click()
   await expect.poll(() => payload).not.toBeNull()
   expect(payload).toMatchObject({
     thumbDataUrl: cover, channel_slug: 'mine', duration_seconds: 120,
-    scriptText: 'A complete elephant narration',
+    scriptText: 'A complete elephant narration', privacy_status: 'public', publish_approved: true,
   })
 })
 

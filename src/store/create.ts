@@ -61,6 +61,7 @@ export interface CreateState {
   selectedTopic: TopicIdea | null
   scriptContent: string
   voiceId: string
+  longDurationMinutes: number | null
   shortsDurationSeconds: number | null
   retentionScore: number | null
   seoPackage: SeoPackage | null
@@ -86,6 +87,7 @@ export interface CreateState {
   selectTopic: (topic: TopicIdea) => void
   setScript: (content: string) => void
   setVoiceId: (voiceId: string) => void
+  setLongDurationMinutes: (minutes: number | null) => void
   setShortsDurationSeconds: (seconds: number | null) => void
   setRetentionScore: (score: number) => void
   setSeoPackage: (pkg: SeoPackage) => void
@@ -118,6 +120,7 @@ export const useCreateStore = create<CreateState>()(
       selectedTopic:  null,
       scriptContent:  '',
       voiceId:        '',
+      longDurationMinutes: null,
       shortsDurationSeconds: null,
       retentionScore: null,
       seoPackage:     null,
@@ -152,6 +155,7 @@ export const useCreateStore = create<CreateState>()(
           selectedTopic: null,
           scriptContent: '',
           voiceId: '',
+          longDurationMinutes: null,
           shortsDurationSeconds: null,
           retentionScore: null,
           seoPackage: null,
@@ -181,13 +185,14 @@ export const useCreateStore = create<CreateState>()(
       // to this new topic and the pipeline renders/uploads the wrong video.
       selectTopic:       (topic)   => set({
         selectedTopic: topic, step: 2,
-        scriptContent: '', seoPackage: null, thumbnailData: null, retentionScore: null,
+        scriptContent: '', longDurationMinutes: null, seoPackage: null, thumbnailData: null, retentionScore: null,
         visualSource: 'stock', visualCustomVideoPath: null, artStyle: null, imageProvider: '', bgMusicPath: null,
         musicMode: 'inherit', musicTrackId: null, musicAssetId: null,
         musicVolumeDb: null,
       }),
       setScript:         (content) => set({ scriptContent: content }),
       setVoiceId:        (voiceId) => set({ voiceId }),
+      setLongDurationMinutes: (minutes) => set({ longDurationMinutes: minutes }),
       setShortsDurationSeconds: (seconds) => set({ shortsDurationSeconds: seconds }),
       setRetentionScore: (score)   => set({ retentionScore: score }),
       setSeoPackage:     (pkg)     => set({ seoPackage: pkg }),
@@ -207,7 +212,7 @@ export const useCreateStore = create<CreateState>()(
       reset: () => set({
         ownerId: '', step: 1, channelSlug: '', channelStrategy: null, contentType: 'longform',
         creativeBrief: '', ideaGoal: 'grow',
-        selectedTopic: null, scriptContent: '', voiceId: '', retentionScore: null, shortsDurationSeconds: null,
+        selectedTopic: null, scriptContent: '', voiceId: '', retentionScore: null, longDurationMinutes: null, shortsDurationSeconds: null,
         seoPackage: null, thumbnailData: null,
         visualSource: 'stock', visualCustomVideoPath: null, artStyle: null, imageProvider: '', bgMusicPath: null,
         musicMode: 'inherit', musicTrackId: null, musicAssetId: null,
@@ -226,7 +231,7 @@ export const useCreateStore = create<CreateState>()(
 const INITIAL_CREATE_DATA: Pick<
   CreateState,
   'step' | 'channelSlug' | 'channelStrategy' | 'contentType' | 'creativeBrief' | 'ideaGoal' |
-  'selectedTopic' | 'scriptContent' | 'voiceId' | 'shortsDurationSeconds' | 'retentionScore' |
+  'selectedTopic' | 'scriptContent' | 'voiceId' | 'longDurationMinutes' | 'shortsDurationSeconds' | 'retentionScore' |
   'seoPackage' | 'thumbnailData' | 'visualSource' | 'visualCustomVideoPath' | 'artStyle' |
   'imageProvider' | 'bgMusicPath' | 'musicMode' | 'musicTrackId' | 'musicAssetId' | 'musicVolumeDb'
 > = {
@@ -239,6 +244,7 @@ const INITIAL_CREATE_DATA: Pick<
   selectedTopic: null,
   scriptContent: '',
   voiceId: '',
+  longDurationMinutes: null,
   shortsDurationSeconds: null,
   retentionScore: null,
   seoPackage: null,

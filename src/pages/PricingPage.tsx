@@ -222,36 +222,34 @@ export default function PricingPage() {
 
       {/* Hero */}
       <main className="flex flex-1 flex-col">
-      <section className="border-b border-gray-100">
-        <div className="site-container" style={{ paddingTop: 72, paddingBottom: 56 }}>
+      <section className="border-b border-gray-100 public-pricing-hero">
+        <div className="site-container" style={{ paddingTop: 56, paddingBottom: 42 }}>
           <p className="font-semibold uppercase text-sky-700" style={{ fontSize: 11, letterSpacing: '0.1em', marginBottom: 14 }}>
             Pricing
           </p>
           <h1
             className="font-bold text-navy-600"
-            style={{ fontSize: 'clamp(2.25rem, 4.6vw, 3.25rem)', lineHeight: 1.06, letterSpacing: '-0.03em', maxWidth: 760 }}
+            style={{ fontSize: 'clamp(2.25rem, 4.6vw, 3.5rem)', lineHeight: 1.04, letterSpacing: '0', maxWidth: 780 }}
           >
-            Pay for what you make.
-            <br />
-            Not for what you don&apos;t.
+            Pricing you can calculate before you create.
           </h1>
-          <p className="text-gray-500" style={{ fontSize: 17, lineHeight: 1.7, marginTop: 18, maxWidth: 680 }}>
-            Every plan comes with credits. A Short costs {UNIT_CREDITS.shortStock}, a long-form
-            video costs {UNIT_CREDITS.longformStock}, and an animated episode is priced by how many
-            scenes you animate — about {ANIMATED_EPISODE.defaultCredits} credits for a{' '}
-            {ANIMATED_EPISODE.minutes}-minute episode, up to {ANIMATED_EPISODE.fullCredits} if you
-            animate every scene. You always see the exact cost before you render. Unused credits
-            roll over for a month.
+          <p className="text-gray-500" style={{ fontSize: 17, lineHeight: 1.65, marginTop: 18, maxWidth: 720 }}>
+            Start free, use one clear credit balance, and see the exact render cost before anything
+            runs. Bring your own provider keys whenever that is the better deal.
           </p>
-          <p className="text-gray-500" style={{ fontSize: 13.5, lineHeight: 1.7, marginTop: 16 }}>
-            Month-to-month, or pay yearly and get two months free. Cancel any time. Already pay
-            for Claude, OpenAI, Gemini, Kling or ElevenLabs?{' '}
-            <Link to="/app/settings" className="font-semibold text-sky-700 underline hover:no-underline">
-              Connect your own key
-            </Link>{' '}
-            and you are only charged for the parts of a render that run on ours. Or skip credits
-            entirely with the ${PLAN_PRICE_USD.own_keys} Own Keys plan.
-          </p>
+
+          <div className="public-pricing-signals">
+            <div><strong>{PLAN_CREDITS.free}</strong><span>free credits to start</span></div>
+            <div><strong>{UNIT_CREDITS.shortStock}</strong><span>credits for a Short</span></div>
+            <div><strong>{UNIT_CREDITS.longformStock}</strong><span>credits for long form</span></div>
+            <p>
+              Month-to-month or yearly with two months free.{' '}
+              <Link to="/app/settings" className="font-semibold text-sky-700 underline hover:no-underline">
+                Use your own keys
+              </Link>{' '}
+              from ${PLAN_PRICE_USD.own_keys}/mo.
+            </p>
+          </div>
         </div>
       </section>
 

@@ -1,3 +1,4 @@
+import LongDurationSelect, { DEFAULT_LONG_DURATION } from "@components/LongDurationSelect"
 import { ScheduleEditor } from "@components/ChannelSchedulePanel"
 import { channelCategories } from '@lib/channelCategories'
 import React, { useState } from 'react'
@@ -82,6 +83,7 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
   const [imageProvider, setImageProvider] = useState<string>('')
   const [captionsEnabled, setCaptionsEnabled] = useState(true)
   const [defaultFormat, setDefaultFormat] = useState<'longform' | 'short'>('longform')
+  const [longDuration, setLongDuration] = useState(DEFAULT_LONG_DURATION)
   const [companionCount, setCompanionCount] = useState(1)
   const [companionMode, setCompanionMode] = useState<'separate' | 'extract'>('separate')
   const [shortsDuration, setShortsDuration] = useState(120)
@@ -164,6 +166,7 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
     setImageProvider(profile.default_image_provider || '')
     setCaptionsEnabled(profile.captions_enabled !== false)
     setDefaultFormat(profile.default_format === 'short' ? 'short' : 'longform')
+    setLongDuration(profile.default_long_duration_minutes ?? DEFAULT_LONG_DURATION)
     setCompanionCount(profile.default_companion_shorts_count ?? 1)
     setCompanionMode(profile.default_companion_shorts_mode === 'extract' ? 'extract' : 'separate')
     setShortsDuration(profile.shorts_duration_seconds ?? 120)
@@ -591,6 +594,10 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
               <option value="longform">Long-form video</option><option value="short">Standalone Short</option>
             </select>
           </label>
+          <div className="rounded-md bg-[#F9FAFB] border border-[#E5E5E5] p-3 space-y-2">
+            <LongDurationSelect label="Default long-video length" value={longDuration} onChange={minutes => setLongDuration(minutes ?? DEFAULT_LONG_DURATION)} />
+            <p className="text-[11px] text-[#737373]">Target duration for generated scripts. Queue and scheduled videos inherit this setting. Actual runtime depends on narration pace.</p>
+          </div>
           <label className="block text-xs">Companion Shorts per long video
             <select className="block w-full border rounded p-2 mt-1" value={companionCount} onChange={event => setCompanionCount(Number(event.target.value))}>
               {[0, 1, 2, 3].map(count => <option key={count} value={count}>{count === 0 ? '0 — Long video only' : `${count} companion Short${count === 1 ? '' : 's'}`}</option>)}
@@ -648,6 +655,7 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
         <button
           onClick={() => save.mutate({
             default_format: defaultFormat,
+            default_long_duration_minutes: longDuration,
             default_companion_shorts_count: companionCount,
             default_companion_shorts_mode: companionMode,
             shorts_duration_seconds: shortsDuration,

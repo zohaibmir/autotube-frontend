@@ -71,7 +71,7 @@ test.describe('Queue workflow states', () => {
 
   test('queue topic can override the channel companion count to zero', async ({ page }) => {
     await page.route('**/api/channel-profiles/wild', route => route.fulfill({ json: { ok: true, profile: {
-      default_format: 'longform', default_companion_shorts_count: 2, default_companion_shorts_mode: 'separate',
+      default_format: 'longform', default_long_duration_minutes: 8, default_companion_shorts_count: 2, default_companion_shorts_mode: 'separate',
     } } }))
     let submitted: Record<string, unknown> | undefined
     await page.route('**/api/queue/add', async route => {
@@ -80,10 +80,12 @@ test.describe('Queue workflow states', () => {
     })
     await page.getByRole('button', { name: 'Add Topic', exact: true }).click()
     await expect(page.getByLabel('Companion Shorts count').locator('option', { hasText: 'Channel default (2)' })).toHaveCount(1)
+    await expect(page.getByLabel('Queue long-video length').locator('option', { hasText: 'Channel default (8 min)' })).toHaveCount(1)
+    await page.getByLabel('Queue long-video length').selectOption('12')
     await page.getByLabel('Companion Shorts count').selectOption('0')
     await page.getByPlaceholder('Topic or video title...').fill('Long video only')
     await page.getByRole('button', { name: 'Add', exact: true }).click()
-    await expect.poll(() => submitted).toMatchObject({ content_type: 'video', payload: { shortsCount: 0 } })
+    await expect.poll(() => submitted).toMatchObject({ content_type: 'video', payload: { shortsCount: 0, long_duration_minutes: 12 } })
   })
 
   test('existing long video queue item can edit its companion settings', async ({ page }) => {
@@ -92,11 +94,12 @@ test.describe('Queue workflow states', () => {
       submitted = route.request().postDataJSON()
       await route.fulfill({ json: { ok: true } })
     })
-    await page.getByRole('button', { name: 'Edit companion Shorts' }).click()
+    await page.getByRole('button', { name: 'Edit video generation settings' }).click()
+    await page.getByLabel('Queue long-video length').selectOption('20')
     await page.getByLabel('Companion Shorts count').selectOption('2')
     await page.getByLabel('Companion Shorts mode').selectOption('extract')
     await page.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect.poll(() => submitted).toEqual({ shorts_count: 2, shorts_mode: 'extract' })
+    await expect.poll(() => submitted).toEqual({ shorts_count: 2, shorts_mode: 'extract', long_duration_minutes: 20 })
   })
 
   test('AI Ideas opens with labelled controls and restores with Escape', async ({ page }) => {

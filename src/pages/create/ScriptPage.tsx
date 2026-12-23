@@ -1,3 +1,4 @@
+import LongDurationSelect, { useLongDuration } from "@components/LongDurationSelect"
 import { useState, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronRight, ChevronDown, RefreshCw, Copy, Loader2, CheckCheck } from 'lucide-react'
@@ -10,7 +11,6 @@ import { useCreateChannelStrategy } from '@hooks/useJobs'
 
 // ─── Config types ─────────────────────────────────────────────────────────────
 
-type DurationOption  = '3–5 min' | '8–12 min' | '15–20 min' | '25+ min'
 
 // Spoken-narration pace for the duration estimate. 140 wpm is a typical
 // documentary/narration pace; kids' story narration runs a little slower, so
@@ -97,11 +97,11 @@ export default function ScriptPage() {
     voiceId,
     setVoiceId,
     shortsDurationSeconds, setShortsDurationSeconds,
+    longDurationMinutes, setLongDurationMinutes,
   } = useCreateStore()
   const { strategy } = useCreateChannelStrategy()
 
   // Config state
-  const [duration,    setDuration]    = useState<DurationOption>('8–12 min')
   const [style,       setStyle]       = useState<StyleOption>('Educational')
   const [hook,        setHook]        = useState<HookOption>('Question')
   const [structure,   setStructure]   = useState<StructureOption>('Viral Story')
@@ -136,6 +136,8 @@ export default function ScriptPage() {
   const topicText = selectedTopic?.topic ?? ''
   const isShort = contentType === 'short'
   const shortDuration = useShortsDuration(channelSlug, shortsDurationSeconds)
+  const longDuration = useLongDuration(channelSlug, longDurationMinutes)
+  const duration = `${longDuration.minutes} minutes`
 
   const buildPrompt = () => {
     if (isShort) {
@@ -199,6 +201,7 @@ Channel language: ${strategy?.language || 'not configured'}
 Channel tone: ${strategy?.tone || 'not configured'}
 Content type: ${contentType}
 Duration: ${duration}
+Aim for approximately ${Math.round(longDuration.minutes * WORDS_PER_MINUTE * .9)}–${Math.round(longDuration.minutes * WORDS_PER_MINUTE * 1.1)} spoken words at a natural pace.
 Style: ${style}
 Hook type: ${hook}
 Structure profile: ${structure}
@@ -222,12 +225,17 @@ Do NOT include timestamps or stage directions. Write as if spoken aloud naturall
       toast.error('Load the channel default or select an explicit Shorts length first.')
       return
     }
+    if (!isShort && (longDuration.loading || longDuration.error)) {
+      toast.error("Choose a long-video length first.")
+      return
+    }
     if (!topicText) {
       toast.error('No topic selected - go back to Ideas first')
       return
     }
     if (script.trim() && !window.confirm('Generate a new AI draft and replace the current script?')) return
     if (isShort) setShortsDurationSeconds(shortDuration.seconds)
+    else setLongDurationMinutes(longDuration.minutes)
 
     abortRef.current?.abort()
     const controller = new AbortController()
@@ -241,7 +249,7 @@ Do NOT include timestamps or stage directions. Write as if spoken aloud naturall
       // body `{ text, stop_reason }` once the full completion is ready.
       const response = await aiApi.claude(
         buildPrompt(),
-        4096,
+        isShort ? 4096 : Math.min(8192, Math.max(4096, longDuration.minutes * 450)),
         { channel_slug: channelSlug || undefined, script_draft: true },
       )
       if (!response.ok) {
@@ -308,7 +316,9 @@ Do NOT include timestamps or stage directions. Write as if spoken aloud naturall
 
   const handleContinue = () => {
     if (!script.trim()) { toast.error('Generate or write a script first'); return }
+    if (!isShort && (longDuration.loading || longDuration.error)) { toast.error('Choose a long-video length first.'); return }
     setScript(script)
+    if (!isShort) setLongDurationMinutes(longDuration.minutes)
     setStep(3)
     navigate('/app/create/visuals')
   }
@@ -376,7 +386,9 @@ Do NOT include timestamps or stage directions. Write as if spoken aloud naturall
               </div>
             ) : (
               <>
-                <PillSelector label="Duration"   options={['3–5 min', '8–12 min', '15–20 min', '25+ min'] as DurationOption[]} value={duration} onChange={setDuration} />
+                <LongDurationSelect value={longDurationMinutes} onChange={setLongDurationMinutes} channelDefault={longDuration.channelDefault} />
+                <p className="text-[11px] text-[#737373]">Target for AI scripts; pasted scripts keep their natural runtime.</p>
+                {longDuration.error && <p role="alert" className="text-xs text-red-600">Could not load the channel default. Choose a length to continue.</p>}
                 <PillSelector label="Style"      options={['Educational', 'Storytelling', 'Opinion', 'Tutorial', 'Interview'] as StyleOption[]}  value={style}    onChange={setStyle}    />
                 <PillSelector label="Structure profile" options={['Viral Story', 'Record Breaker', 'Rule Explainer', 'Mystery & Twist', 'Controversy w/ context', 'Deep Dive'] as StructureOption[]} value={structure} onChange={setStructure} />
               </>
@@ -416,7 +428,7 @@ Do NOT include timestamps or stage directions. Write as if spoken aloud naturall
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Voice <span className="normal-case text-[#D4D4D4]">(override channel default)</span></label>
+                  <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Voice <span className="normal-case text-[#D4D4D4]">(choosing an Edge voice overrides the channel provider)</span></label>
                   <select
                     value={voiceId}
                     onChange={(e) => setVoiceId(e.target.value)}
@@ -448,7 +460,7 @@ Do NOT include timestamps or stage directions. Write as if spoken aloud naturall
           {/* Generate button */}
           <button
             onClick={handleGenerate}
-            disabled={preparing || streaming || !topicText || (isShort && (shortDuration.loading || !!shortDuration.error))}
+            disabled={preparing || streaming || !topicText || (isShort ? (shortDuration.loading || !!shortDuration.error) : (longDuration.loading || !!longDuration.error))}
             className="w-full h-9 bg-[#0A0A0A] text-white text-[12px] font-medium rounded hover:bg-[#262626] transition-colors disabled:opacity-40 flex items-center justify-center gap-2"
           >
             {streaming ? (
@@ -458,7 +470,7 @@ Do NOT include timestamps or stage directions. Write as if spoken aloud naturall
             )}
           </button>
           {script.trim() && (
-            <button onClick={handlePrepare} disabled={preparing || streaming || !topicText || (isShort && (shortDuration.loading || !!shortDuration.error))}
+            <button onClick={handlePrepare} disabled={preparing || streaming || !topicText || (isShort ? (shortDuration.loading || !!shortDuration.error) : (longDuration.loading || !!longDuration.error))}
               className="w-full min-h-9 px-3 border border-[#D4D4D4] bg-white rounded text-[12px] font-medium flex items-center justify-center gap-2 disabled:opacity-40">
               {preparing && <Loader2 size={13} className="animate-spin" />}
               {preparing ? 'Preparing script…' : 'Prepare script with AI'}

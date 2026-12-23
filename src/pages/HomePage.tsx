@@ -84,97 +84,49 @@ export default function HomePage() {
         }, { '@context': 'https://schema.org', ...publisherSchema() }, websiteSchema()]}
       />
 
-      {/* ── Hero ───────────────────────────────────────────────────────────
-          Two columns on desktop: the claim on the left, the product on the
-          right. The previous hero was a single column of text, which is most of
-          why the page read as unfinished — every reference in this space shows
-          the product itself above the fold. Sizing is explicit because
-          tailwind.config.js doubles spacing keys 0-16. */}
+      {/* The public site leads with the production workspace as the product,
+          rather than framing it as another split-layout SaaS landing page. */}
       <main className="flex flex-1 flex-col">
-      <section className="border-b border-gray-100">
-        <div className="site-container" style={{ paddingTop: 72, paddingBottom: 76 }}>
-          <div className="grid items-center gap-[48px] lg:grid-cols-[minmax(0,1fr)_minmax(0,520px)]">
-            <div>
-              <p
-                className="inline-flex items-center rounded-full border border-gray-200 bg-gray-50 font-medium text-gray-600"
-                style={{ gap: 7, padding: '5px 12px', fontSize: 12 }}
-              >
-                <span className="rounded-full bg-emerald-500" style={{ width: 6, height: 6 }} />
-                One workspace, from idea to review
+      <section className="public-hero">
+        <div className="site-container public-hero-inner">
+          <div className="public-hero-copy">
+            <p className="public-kicker">
+              <span className="public-kicker-dot" />
+              Creator operations, finally in one workspace
+            </p>
+
+            <h1 className="public-display-title">
+              Make the next video.
+              <span>Not another project.</span>
+            </h1>
+
+            <div className="public-hero-intro">
+              <p>
+                Vidora turns one idea into a review-ready video, with script, voice,
+                visuals, music, metadata, and publishing decisions kept in view.
               </p>
-
-              <h1
-                className="font-bold text-navy-600"
-                style={{ fontSize: 'clamp(2.5rem, 5vw, 3.75rem)', lineHeight: 1.05, letterSpacing: '-0.03em', marginTop: 20 }}
-              >
-                Publish more.
-                <br />
-                Work less.
-              </h1>
-
-              <p className="text-gray-500" style={{ fontSize: 19, lineHeight: 1.65, marginTop: 20, maxWidth: 500 }}>
-                Give Vidora a topic. It writes the script, records the voiceover, sources the
-                visuals and applies your selected background music — with channel defaults and
-                per-video control across every channel you run.
-              </p>
-
-              <div className="flex flex-col sm:flex-row" style={{ gap: 12, marginTop: 32 }}>
-                <Link to="/signup" className="btn-primary btn-lg">
-                  Start free <ArrowRight size={17} />
+              <div className="public-hero-actions">
+                <Link to="/signup" className="public-primary-action">
+                  Start creating <ArrowRight size={18} />
                 </Link>
-                <a href="#product-tour" className="btn-secondary btn-lg">
-                  Watch the 20-sec tour
+                <a href="#product-tour" className="public-text-action">
+                  See the workflow <span aria-hidden="true">↓</span>
                 </a>
               </div>
-
-              <p className="text-gray-500" style={{ fontSize: 13, marginTop: 18 }}>
-                {/* Derived, not typed: the E3 guard requires every credit figure in
-                    the marketing UI to come from @lib/creditCosts. */}
-                {_fmt(PLAN_CREDITS.free)} free credits · No credit card · Cancel anytime
-              </p>
             </div>
+          </div>
 
+          <div className="public-hero-workbench" aria-label="Vidora production workflow preview">
+            <div className="public-hero-workbench-bar">
+              <span>VIDORA / LIVE WORKSPACE</span>
+              <span className="public-live-indicator"><i /> Render in progress</span>
+            </div>
             <PipelinePreview />
           </div>
-        </div>
-      </section>
 
-      {/* ── Product film ───────────────────────────────────────────────── */}
-      <section id="product-tour" className="scroll-mt-24 border-b border-gray-100 bg-[#FAFBFC]">
-        <div className="site-container" style={{ paddingTop: 72, paddingBottom: 80 }}>
-          <div className="mx-auto text-center" style={{ maxWidth: 760, marginBottom: 30 }}>
-            <p className="font-semibold uppercase text-sky-700" style={{ fontSize: 11, letterSpacing: '0.1em', marginBottom: 12 }}>
-              Vidora in action
-            </p>
-            <h2 className="font-bold text-navy-600" style={{ fontSize: 'clamp(1.75rem, 3vw, 2.25rem)', lineHeight: 1.2, letterSpacing: '-0.02em' }}>
-              One workspace for the complete publishing loop.
-            </h2>
-            <p className="text-gray-500" style={{ fontSize: 17, lineHeight: 1.65, marginTop: 12 }}>
-              See how Vidora moves from an idea through production, review, publishing, distribution, and improvement.
-            </p>
-          </div>
-          <div className="mx-auto overflow-hidden rounded-[18px] border border-gray-200 bg-navy-600 shadow-sm" style={{ maxWidth: 1100 }}>
-            <video
-              controls
-              preload="none"
-              playsInline
-              width={1920}
-              height={1080}
-              poster="/videos/vidora-platform-overview.jpg"
-              aria-label="Twenty-second Vidora platform overview"
-              className="block h-auto w-full"
-            >
-              <source src="/videos/vidora-platform-overview.mp4" type="video/mp4" />
-              Your browser does not support embedded video.{' '}
-              <a href="/videos/vidora-platform-overview.mp4">Download the Vidora overview.</a>
-            </video>
-          </div>
-          <details className="mx-auto text-gray-500" style={{ maxWidth: 1100, marginTop: 12, fontSize: 12.5 }}>
-            <summary className="cursor-pointer hover:text-navy-600">Video credits</summary>
-            <p style={{ lineHeight: 1.6, marginTop: 6 }}>
-              Music: Sascha Ende, ende.app (CC BY 4.0). Product screens use illustrative demo data.
-            </p>
-          </details>
+          <p className="public-hero-note">
+            {_fmt(PLAN_CREDITS.free)} free credits · No credit card · Cancel anytime
+          </p>
         </div>
       </section>
 
@@ -207,7 +159,7 @@ export default function HomePage() {
       </section>
 
       {/* ── How It Works ─────────────────────────────────────────────────── */}
-      <section className="border-b border-gray-100">
+      <section id="product-tour" className="scroll-mt-24 border-b border-gray-100 public-story-section">
         <div className="site-container" style={{ paddingTop: 88, paddingBottom: 88 }}>
           <div style={{ marginBottom: 48 }}>
             <p className="font-semibold uppercase text-sky-700" style={{ fontSize: 11, letterSpacing: '0.1em', marginBottom: 12 }}>
@@ -221,9 +173,9 @@ export default function HomePage() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3" style={{ gap: 40 }}>
+          <div className="public-step-list">
             {steps.map((step) => (
-              <div key={step.num}>
+              <div key={step.num} className="public-step">
                 {/* Measured at 1.10:1 against white as `text-gray-100` (rgb(243
                     244 246) on #fff) -- effectively invisible at any size, so the
                     section rendered as three empty columns. Now a deliberate,
@@ -259,9 +211,9 @@ export default function HomePage() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-px bg-gray-200 rounded-[14px] overflow-hidden border border-gray-200">
+          <div className="public-feature-list">
             {features.map((f) => (
-              <div key={f.title} className="bg-white" style={{ padding: 28 }}>
+              <div key={f.title} className="public-feature-item">
                 <span
                   className="inline-flex items-center justify-center rounded-[10px] bg-navy-50 text-navy-600"
                   style={{ width: 38, height: 38, marginBottom: 16 }}
@@ -284,7 +236,7 @@ export default function HomePage() {
           testimonials; they were removed as fabricated endorsements, and these
           numbers come from the same registry the product itself reads. The free
           credit figure is derived so it cannot drift from the charge. */}
-      <section className="border-b border-gray-100">
+      <section className="border-b border-gray-100 public-proof-band">
         <div
           className="site-container grid grid-cols-2 lg:grid-cols-4"
           style={{ paddingTop: 44, paddingBottom: 44, gap: 28 }}
@@ -325,14 +277,11 @@ export default function HomePage() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4" style={{ gap: 18, marginBottom: 24 }}>
+          <div className="public-plan-list">
             {plans.map((plan) => (
               <div
                 key={plan.name}
-                className={`rounded-[14px] border-2 ${
-                  plan.highlight ? 'border-navy-600' : 'border-gray-200'
-                }`}
-                style={{ padding: 26 }}
+                className={`public-plan ${plan.highlight ? 'public-plan-featured' : ''}`}
               >
                 {plan.highlight && (
                   <p className="font-bold text-navy-600 uppercase" style={{ fontSize: 10.5, letterSpacing: '0.1em', marginBottom: 14 }}>
@@ -381,13 +330,9 @@ export default function HomePage() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3" style={{ gap: 18 }}>
+          <div className="public-commitment-list">
             {commitments.map((c) => (
-              <div
-                key={c.title}
-                className="rounded-[14px] border border-gray-200 bg-white"
-                style={{ padding: 24 }}
-              >
+              <div key={c.title} className="public-commitment">
                 <span
                   className="inline-flex items-center justify-center rounded-full"
                   style={{ width: 26, height: 26, backgroundColor: '#EAF6EF', marginBottom: 14 }}
