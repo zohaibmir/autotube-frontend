@@ -51,7 +51,8 @@ export default function HowItWorksPage() {
       {/* Hero */}
       <main className="flex flex-1 flex-col">
       <section className="border-b border-gray-100">
-        <div className="site-container" style={{ paddingTop: 72, paddingBottom: 64 }}>
+        <div className="site-container public-workflow-hero">
+          <div>
           <p className="font-semibold uppercase text-sky-700" style={{ fontSize: 11, letterSpacing: '0.1em', marginBottom: 14 }}>
             How it works
           </p>
@@ -73,6 +74,26 @@ export default function HowItWorksPage() {
               See pricing
             </Link>
           </div>
+          </div>
+
+          <nav className="public-workflow-map" aria-label="Workflow stages">
+            <div className="public-workflow-map-heading">
+              <span>THE WORKFLOW</span>
+              <span>05 STAGES</span>
+            </div>
+            <ol>
+              {pipeline.map((stage) => (
+                <li key={stage.step}>
+                  <a href={`#stage-${stage.step}`} className="public-workflow-map-link">
+                    <span className="public-workflow-map-number">{stage.step}</span>
+                    <span>{stage.title}</span>
+                    <ArrowRight size={16} aria-hidden="true" />
+                  </a>
+                </li>
+              ))}
+            </ol>
+            <p className="public-workflow-map-note">From the first idea to the next iteration.</p>
+          </nav>
         </div>
       </section>
 
@@ -92,7 +113,8 @@ export default function HowItWorksPage() {
               {pipeline.map((stage, i) => (
                 <div
                   key={stage.step}
-                  className="relative flex"
+                  id={`stage-${stage.step}`}
+                  className="public-workflow-stage relative flex"
                   style={{ gap: 26, paddingBottom: i === pipeline.length - 1 ? 0 : 40 }}
                 >
                   <div

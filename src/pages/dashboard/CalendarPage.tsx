@@ -793,7 +793,7 @@ export default function CalendarPage() {
       <header className="flex flex-wrap items-start justify-between gap-3 pt-2">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-[#171717]">Content calendar</h1>
-          <p className="mt-1 text-sm text-[#737373]">
+          <p className="mt-1 text-sm text-[#595959]">
             Plan generations and track upcoming publications across your channels.
           </p>
         </div>
@@ -894,7 +894,7 @@ export default function CalendarPage() {
                 <button
                   key={key}
                   aria-pressed={view === key}
-                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium sm:text-sm ${key === view ? 'bg-white shadow-sm text-[#171717]' : 'text-[#737373] hover:text-[#171717]'}`}
+                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium sm:text-sm ${key === view ? 'bg-white shadow-sm text-[#171717]' : 'text-[#595959] hover:text-[#171717]'}`}
                   onClick={() => {
                     setView(key)
                     clearPanel()

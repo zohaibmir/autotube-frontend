@@ -92,26 +92,44 @@ test.describe('Channels list as an admin', () => {
 })
 
 test.describe('Channel detail page', () => {
-  test('channel settings save a default long-video length from 3 to 20 minutes', async ({ page }) => {
+  test('content generation saves duration and preserves channel language and voice settings', async ({ page }) => {
+    test.setTimeout(120_000)
     await page.route('**/api/channels**', route => route.fulfill({ json: { ok: true, channels: [{ slug: 'wild', name: 'WildFacts', language: 'english' }] } }))
     let saved: Record<string, unknown> | undefined
-    let minutes = 7
+    let profile: Record<string, unknown> = {
+      default_long_duration_minutes: 7, shorts_duration_seconds: 120,
+      language: 'urdu', target_languages: ['urdu'], publishing_language: 'roman_hindi',
+      script_preparation: 'native_script', tts_provider: 'elevenlabs', elevenlabs_voice_id: 'saved-voice',
+    }
     await page.route('**/api/channel-profiles/wild', async route => {
       if (route.request().method() === 'POST') {
         saved = route.request().postDataJSON()
-        minutes = Number(saved?.default_long_duration_minutes)
+        profile = { ...profile, ...saved }
       }
-      await route.fulfill({ json: { ok: true, profile: { default_long_duration_minutes: minutes, shorts_duration_seconds: 120, language: 'english' } } })
+      await route.fulfill({ json: { ok: true, profile } })
     })
-    await gotoAuthed(page, '/app/channels/wild/setup')
+    await gotoAuthed(page, '/app/channels/wild/content-generation')
+    await expect(page.getByLabel('This channel language', { exact: true })).toHaveValue('urdu')
+    await expect(page.getByLabel('Publishing language', { exact: true })).toHaveValue('roman_hindi')
+    await expect(page.getByLabel('Pasted script preparation', { exact: true })).toHaveValue('native_script')
+    await expect(page.getByText('saved-voice', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Toggle multi-language dubbing' })).toHaveAttribute('aria-pressed', 'false')
     const duration = page.getByLabel('Default long-video length', { exact: true })
     await expect(duration).toHaveValue('7')
     await expect(duration.locator('option')).toHaveCount(18)
     await duration.selectOption('20')
-    await page.getByRole('button', { name: 'Save defaults' }).click()
+    await page.getByRole('button', { name: 'Save content generation settings' }).click()
     await expect.poll(() => saved?.default_long_duration_minutes).toBe(20)
+    expect(saved).toMatchObject({
+      language: 'urdu', target_languages: ['urdu'], publishing_language: 'roman_hindi',
+      script_preparation: 'native_script', multilingual_enabled: false,
+    })
+    expect(saved).not.toHaveProperty('tts_provider')
+    expect(saved).not.toHaveProperty('elevenlabs_voice_id')
     await page.reload()
     await expect(duration).toHaveValue('20')
+    await expect(page.getByLabel('This channel language', { exact: true })).toHaveValue('urdu')
+    expect(profile.elevenlabs_voice_id).toBe('saved-voice')
   })
 
   test('offers Reconnect and Remove, which previously had no UI at all', async ({ page }) => {

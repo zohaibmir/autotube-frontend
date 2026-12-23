@@ -116,10 +116,10 @@ export default function HomePage() {
             </div>
           </div>
 
-          <div className="public-hero-workbench" aria-label="Vidora production workflow preview">
+          <div className="public-hero-workbench" aria-label="Example Vidora production workflow">
             <div className="public-hero-workbench-bar">
-              <span>VIDORA / LIVE WORKSPACE</span>
-              <span className="public-live-indicator"><i /> Render in progress</span>
+              <span>VIDORA / WORKSPACE PREVIEW</span>
+              <span className="public-live-indicator"><i /> Example render</span>
             </div>
             <PipelinePreview />
           </div>

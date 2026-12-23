@@ -172,12 +172,20 @@ test('blog index lists newest articles first and category filters retain their g
   const hrefs = await cards.evaluateAll((links) => links.map((link) => link.getAttribute('href')))
   const sortedPosts = [...BLOG_POSTS].sort((a, b) => b.date.localeCompare(a.date))
   expect(hrefs).toEqual(sortedPosts.map((post) => `/blog/${post.slug}`))
+  await expect(cards.first()).toHaveClass(/public-blog-feature/)
+  await expect(page.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true')
   const dates = hrefs.map((href) => BLOG_POSTS.find((post) => href === `/blog/${post.slug}`)!.date)
   expect(dates).toEqual([...dates].sort().reverse())
   for (const category of CATEGORIES) {
     await page.getByRole('button', { name: category, exact: true }).click()
     const expected = BLOG_POSTS.filter((post) => post.category === category)
     await expect(cards).toHaveCount(expected.length)
+    await expect(page.getByRole('button', { name: category, exact: true })).toHaveAttribute('aria-pressed', 'true')
+    if (expected.length) {
+      const newestInCategory = sortedPosts.find((post) => post.category === category)!
+      await expect(cards.first()).toHaveAttribute('href', `/blog/${newestInCategory.slug}`)
+      await expect(cards.first()).toHaveClass(/public-blog-feature/)
+    }
     expect(new Set(await cards.evaluateAll((links) => links.map((link) => link.getAttribute('href')))))
       .toEqual(new Set(expected.map((post) => `/blog/${post.slug}`)))
   }
@@ -284,6 +292,29 @@ for (const decision of ['unset', 'granted', 'denied', 'stale', 'malformed', 'una
     expect(errors).toEqual([])
   })
 }
+
+test('slow first navigation keeps site navigation visible while the next page loads', async ({ page }) => {
+  let release: () => void = () => {}
+  let requested: () => void = () => {}
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const requestStarted = new Promise<void>((resolve) => { requested = resolve })
+  await page.route('**/assets/HomePage-*.js', async (route) => {
+    requested()
+    await gate
+    await route.continue()
+  })
+  try {
+    await page.goto('/pricing')
+    await page.getByRole('button', { name: 'Essential only' }).click()
+    await page.getByRole('link', { name: 'Vidora home' }).first().click()
+    await requestStarted
+    await expect(page.getByRole('status')).toContainText('Loading page...')
+    await expect(page.locator('header:visible')).toBeVisible()
+  } finally {
+    release()
+  }
+  await expect(page.getByRole('heading', { name: 'Make the next video. Not another project.' })).toBeVisible()
+})
 
 test('hydration and client navigation replace metadata without stale tags', async ({ page }) => {
   const errors: string[] = []

@@ -7,6 +7,12 @@
 The same route definitions drive the browser, prerenderer, sitemap, and Vercel
 routing. No new framework or browser installation is required to build.
 
+The Vite development server renders pages in the browser, so a first visit can
+look slower than the prerendered production build. Generated Vercel, performance,
+and Playwright reports are excluded from its file watcher to prevent build and
+audit output from repeatedly reloading open pages. While an uncached public page
+loads, the site navigation remains available alongside a loading message.
+
 In Vercel, use **Other** as the framework preset and set **Root Directory** to
 `./` for the standalone `autotube-frontend` repository (`frontend/app` only when
 deploying from the backend monorepo). The committed `vercel.json` runs
@@ -75,8 +81,8 @@ codes; those generated routing rules have focused Node tests and still require
 a post-deploy Vercel smoke test.
 
 The Chromium/Firefox suite includes axe WCAG 2.2 AA/best-practice checks on all
-48 public pages, representative layout checks at 320/375/768px, mobile-menu
-keyboard checks and on-demand authentication/dashboard loading. Mocked analyzer
+public pages, representative layout checks at 320/375/768px, short-screen mobile-menu
+keyboard checks, public navigation scroll checks and on-demand authentication/dashboard loading. Mocked analyzer
 success/rate-limit/server-error states and contact-form failure/stored-message
 states are checked without contacting providers. Automated checks do not replace
 manual assistive-technology or real-device testing.

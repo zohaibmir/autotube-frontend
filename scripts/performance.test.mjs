@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { gzipSync } from 'node:zlib'
+import { mkdtemp, mkdir, rm, rmdir, unlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { createServer } from 'vite'
 import { assertPerformanceBudgets, measureInitialJs, PERFORMANCE_BUDGETS } from './performance-budget.mjs'
 
 function chunk(fileName, code, imports = [], isEntry = false) {
@@ -42,5 +46,46 @@ test('missing or invalid measurements cannot produce a passing audit', () => {
   for (const value of [undefined, NaN, Infinity, -1]) {
     assert.throws(() => assertPerformanceBudgets(bundle, [{ route: '/', lcpMs: value, cls: 0 }]), /lab LCP/)
     assert.throws(() => assertPerformanceBudgets({ ...bundle, initialGzipBytes: value }, [{ route: '/', lcpMs: 100, cls: 0 }]), /gzip bytes/)
+  }
+})
+
+test('development watcher ignores generated reports but watches source changes', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'vidora-vite-watch-'))
+  const directories = ['src', '.vercel', '.vercel/output', 'performance-results', 'playwright-report']
+  const files = ['src/watch-probe.js', '.vercel/output/watch-probe.html', 'performance-results/watch-probe.json', 'playwright-report/watch-probe.html']
+  let server
+  try {
+    for (const dir of directories) await mkdir(path.join(root, dir))
+    for (const file of files) await writeFile(path.join(root, file), 'initial')
+    server = await createServer({
+      configFile: path.resolve('vite.config.js'),
+      root,
+      appType: 'custom',
+      logLevel: 'silent',
+      server: { middlewareMode: true, open: false },
+    })
+    await new Promise((resolve) => server.watcher.once('ready', resolve))
+    const changed = []
+    server.watcher.on('change', (file) => changed.push(path.relative(root, file)))
+    for (const file of files) await writeFile(path.join(root, file), 'changed')
+    const deadline = Date.now() + 5000
+    while (!changed.includes(files[0]) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    assert.deepEqual(changed, [files[0]])
+  } finally {
+    await server?.close()
+    for (const file of files) await unlink(path.join(root, file))
+    for (const dir of directories.reverse()) await rmdir(path.join(root, dir))
+    for (const file of ['_metadata.json', 'package.json']) {
+      await rm(path.join(root, '.vite/deps', file), { force: true })
+    }
+    for (const dir of ['.vite/deps', '.vite']) {
+      await rmdir(path.join(root, dir)).catch((error) => {
+        if (error.code !== 'ENOENT') throw error
+      })
+    }
+    await rmdir(root)
   }
 })

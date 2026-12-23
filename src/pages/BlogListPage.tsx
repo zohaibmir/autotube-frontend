@@ -37,7 +37,7 @@ export default function BlogListPage() {
       {/* Hero */}
       <main className="flex flex-1 flex-col">
       <section className="border-b border-gray-100">
-        <div className="site-container" style={{ paddingTop: 72, paddingBottom: 48 }}>
+        <div className="site-container public-blog-hero">
           <p className="font-semibold uppercase text-sky-700" style={{ fontSize: 11, letterSpacing: '0.1em', marginBottom: 14 }}>
             Blog
           </p>
@@ -56,14 +56,17 @@ export default function BlogListPage() {
 
       {/* Category filter */}
       <section className="border-b border-gray-100 bg-[#FAFBFC]">
-        <div
-          className="site-container flex flex-wrap items-center"
-          style={{ paddingTop: 20, paddingBottom: 20, gap: 8 }}
-        >
+        <div className="site-container" style={{ paddingTop: 20, paddingBottom: 20 }}>
+          <div className="public-blog-filter-heading">
+            <span>Browse topics</span>
+            <span>Scroll to explore →</span>
+          </div>
+          <div className="public-blog-filters" role="group" aria-label="Filter articles by topic">
           {(['All', ...CATEGORIES] as const).map((cat) => (
             <button
               key={cat}
               onClick={() => setActiveCategory(cat)}
+              aria-pressed={activeCategory === cat}
               className={`rounded-full font-medium transition-colors ${
                 activeCategory === cat
                   ? 'bg-navy-600 text-white'
@@ -74,24 +77,25 @@ export default function BlogListPage() {
               {cat}
             </button>
           ))}
+          </div>
         </div>
       </section>
 
       {/* Post grid */}
       <section className="flex-1 border-b border-gray-100">
         <div
-          className="site-container grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
-          style={{ paddingTop: 56, paddingBottom: 72, gap: 18 }}
+          className="site-container public-blog-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
+          style={{ gap: 18 }}
         >
-          {posts.map((post) => (
+          {posts.map((post, index) => (
             <Link
               key={post.slug}
               to={`/blog/${post.slug}`}
-              className="group flex flex-col rounded-[14px] border border-gray-200 bg-white hover:border-navy-600 transition-colors"
+              className={`group rounded-[14px] border border-gray-200 bg-white hover:border-navy-600 transition-colors ${index === 0 ? 'public-blog-feature' : 'flex flex-col'}`}
               style={{ overflow: 'hidden' }}
             >
               {post.video && (
-                <div className="relative overflow-hidden bg-gray-100" style={{ aspectRatio: '16 / 9' }}>
+                <div className={`relative overflow-hidden bg-gray-100 ${index === 0 ? 'public-blog-feature-video' : ''}`} style={{ aspectRatio: '16 / 9' }}>
                   <img
                     src={post.video.poster}
                     alt=""
@@ -110,7 +114,15 @@ export default function BlogListPage() {
                   </span>
                 </div>
               )}
-              <div className="flex flex-1 flex-col" style={{ padding: 22 }}>
+              {index === 0 && !post.video && (
+                <div className="public-blog-feature-art" aria-hidden="true">
+                  <div className="public-blog-art-label"><span>VIDORA / JOURNAL</span><span>IDEAS IN MOTION</span></div>
+                  <div className="public-blog-art-shape"><span /><span /><span /></div>
+                  <div className="public-blog-art-caption">For the work<br />behind the video.</div>
+                </div>
+              )}
+              <div className={`flex flex-1 flex-col ${index === 0 ? 'public-blog-feature-content' : ''}`} style={{ padding: 22 }}>
+              {index === 0 && <p className="public-blog-feature-label">Latest article</p>}
               <p
                 className="font-semibold uppercase text-sky-700"
                 style={{ fontSize: 10.5, letterSpacing: '0.09em', marginBottom: 10 }}
@@ -118,8 +130,8 @@ export default function BlogListPage() {
                 {post.category}
               </p>
               <h2
-                className="font-semibold text-navy-600 line-clamp-2 group-hover:text-navy-700"
-                style={{ fontSize: 17, lineHeight: 1.35, marginBottom: 8 }}
+                className={`font-semibold text-navy-600 group-hover:text-navy-700 ${index === 0 ? 'public-blog-feature-title' : 'line-clamp-2'}`}
+                style={{ lineHeight: 1.35, marginBottom: 8 }}
               >
                 {post.title}
               </h2>

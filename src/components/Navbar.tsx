@@ -13,6 +13,12 @@ const NAV_LINKS = [
   { to: '/about', label: 'About' },
 ]
 
+function currentSection(pathname: string, to: string): 'page' | 'location' | undefined {
+  if (pathname === to) return 'page'
+  if (pathname.startsWith(`${to}/`)) return 'location'
+  return undefined
+}
+
 /**
  * Site header for the static/marketing pages.
  *
@@ -59,7 +65,7 @@ export default function Navbar() {
                 key={link.to}
                 to={link.to}
                 className="site-nav-link"
-                aria-current={pathname === link.to ? 'page' : undefined}
+                aria-current={currentSection(pathname, link.to)}
               >
                 {link.label}
               </Link>
@@ -81,7 +87,7 @@ export default function Navbar() {
             ref={toggleRef}
             type="button"
             className="lg:hidden inline-flex items-center justify-center rounded-[8px] text-navy-600 hover:bg-gray-100 transition-colors"
-            style={{ width: 40, height: 40 }}
+            style={{ width: 44, height: 44 }}
             aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
             aria-expanded={mobileOpen}
             aria-controls={mobileOpen ? 'mobile-navigation' : undefined}
@@ -94,16 +100,16 @@ export default function Navbar() {
 
       {/* Mobile panel */}
       {mobileOpen && (
-        <div id="mobile-navigation" className="lg:hidden border-t border-gray-100 bg-white">
+        <div id="mobile-navigation" className="site-mobile-navigation lg:hidden border-t border-gray-100 bg-white">
           <div className="site-container" style={{ paddingTop: 8, paddingBottom: 24 }}>
             <nav className="flex flex-col" aria-label="Mobile">
               {NAV_LINKS.map((link) => (
                 <Link
                   key={link.to}
                   to={link.to}
-                  className="text-[15px] font-medium text-gray-700 hover:text-navy-600 border-b border-gray-100 last:border-0 transition-colors"
+                  className="site-mobile-nav-link text-[15px] font-medium text-gray-700 border-b border-gray-100 last:border-0 transition-colors"
                   style={{ paddingTop: 14, paddingBottom: 14 }}
-                  aria-current={pathname === link.to ? 'page' : undefined}
+                  aria-current={currentSection(pathname, link.to)}
                 >
                   {link.label}
                 </Link>

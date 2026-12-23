@@ -36,7 +36,7 @@ function SectionCard({ title, children }: { title: string; children: React.React
   )
 }
 
-// ─── Video Defaults panel (per-channel visual source / art style / captions) ──
+// ─── Content generation settings ────────────────────────────────────────────
 
 // "english" -> "English". The API returns canonical lowercase keys.
 const _langLabel = (id: string) => id.charAt(0).toUpperCase() + id.slice(1)
@@ -57,7 +57,7 @@ const _ART_STYLE_OPTIONS = [
   { id: 'gothic',         label: 'Midnight Gothic',  bestFor: 'horror & mystery' },
 ]
 
-function VideoDefaultsPanel({ slug }: { slug: string }) {
+function ContentGenerationPanel({ slug }: { slug: string }) {
   const toast = useToast()
   const queryClient = useQueryClient()
 
@@ -203,7 +203,7 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
     mutationFn: (fields: Parameters<typeof channelProfilesApi.update>[1]) =>
       channelProfilesApi.update(slug, fields),
     onSuccess: () => {
-      toast.success('Video defaults saved')
+      toast.success('Content generation settings saved')
       queryClient.invalidateQueries({ queryKey: ['channel-profile', slug] })
       queryClient.invalidateQueries({ queryKey: ['channels'] })
     },
@@ -211,23 +211,25 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
   })
 
   return (
-    <SectionCard title="Video Defaults">
+    <SectionCard title="Content Generation">
       <div className="px-5 py-4 space-y-4">
         {profileError && <p role="alert" className="text-xs text-red-600">Could not load channel defaults. Reload before saving.</p>}
-        {/* Identity is edited only on the channel-identity page so niche, audience, tone, voice and format
-            are always saved together. */}
-        <div aria-label="Channel identity summary" className="p-3 rounded-lg border border-[#E5E5E5] bg-[#FAFAFA] space-y-2">
+        {/* Reuse the identity editor; provider inheritance is resolved by the backend. */}
+        <fieldset aria-label="Channel identity summary" className="min-w-0 p-3 rounded-lg border border-[#E5E5E5] bg-[#FAFAFA] space-y-2">
+          <legend className="px-1 text-[12px] font-medium text-[#525252]">Channel identity and narration</legend>
           <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-2 text-[11px]">
             {([
               ['Niche', profile.niche],
               ['Audience', profile.audience],
               ['Tone', profile.tone],
               ['Default format', profile.default_format === 'short' ? 'YouTube Short' : profile.default_format === 'longform' ? 'Long-form video' : null],
-              ['Narration voice', profile.preview_voice_id || (profile.default_format ? 'Language default' : null)],
+              ['Voice provider', profile.tts_provider || 'Account / platform default'],
+              ['ElevenLabs voice', profile.elevenlabs_voice_id || 'Account / platform default'],
+              ['Edge voice', profile.preview_voice_id || 'Language default'],
             ] as const).map(([label, value]) => (
               <div key={label} className="flex gap-1.5 min-w-0">
                 <dt className="text-[#737373] shrink-0">{label}:</dt>
-                <dd className="text-[#0A0A0A] truncate">{value || 'Not set'}</dd>
+                <dd className="text-[#0A0A0A] truncate" title={value || 'Not set'}>{value || 'Not set'}</dd>
               </div>
             ))}
           </dl>
@@ -239,12 +241,58 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
               Edit channel identity
             </Link>
           </div>
-        </div>
+        </fieldset>
         <p className="text-[11px] text-[#A3A3A3] -mt-1">
-          Defaults for new videos on this channel. Can still be overridden per-video in the Visuals step.
+          Channel defaults for new videos, queue topics and scheduled generation. Individual videos can override supported choices.
         </p>
 
-        {/* Default visual source */}
+        <fieldset className="min-w-0 space-y-3">
+          <legend className="text-[12px] font-medium text-[#525252] mb-2">Language and publishing</legend>
+          <div>
+            <label htmlFor="channel-language" className="text-[11px] font-medium text-[#525252] block mb-1">
+              Narration language
+            </label>
+            <select
+              id="channel-language"
+              aria-label="This channel language"
+              value={primaryLanguage}
+              onChange={(e) => setPrimaryLanguage(e.target.value)}
+              className="h-8 px-2 text-[12px] border border-[#E5E5E5] rounded bg-white text-[#0A0A0A]"
+            >
+              {(dubbingLanguages ?? [primaryLanguage]).map((l) => (
+                <option key={l} value={l}>{_langLabel(l)}</option>
+              ))}
+            </select>
+            <p className="text-[10px] text-[#A3A3A3] mt-1">
+              Used for scripts, captions, narration, and YouTube audio language. Publishing metadata can follow a separate style.
+            </p>
+          </div>
+          {['hindi', 'urdu'].includes(primaryLanguage) && <div>
+            <label htmlFor="script-preparation" className="text-[11px] font-medium text-[#525252] block mb-1">Pasted script preparation</label>
+            <select id="script-preparation" value={scriptPreparation}
+              onChange={event => setScriptPreparation(event.target.value as typeof scriptPreparation)}
+              className="h-8 px-2 text-[12px] border border-[#E5E5E5] rounded bg-white text-[#0A0A0A]">
+              <option value="verbatim">Keep original writing system</option>
+              <option value="native_script">Convert to {primaryLanguage === 'hindi' ? 'Devanagari Hindi' : 'Urdu script'}</option>
+            </select>
+            <p className="text-[11px] text-[#525252] mt-1.5">When enabled, AI transliterates Roman narration into the channel's writing system for speech, including queued videos. Review the result in the Script step.</p>
+          </div>}
+          <div>
+            <label htmlFor="publishing-language" className="text-[11px] font-medium text-[#525252] block mb-1">Publishing language</label>
+            <select id="publishing-language" value={publishingLanguage}
+              onChange={event => setPublishingLanguage(event.target.value as typeof publishingLanguage)}
+              className="h-8 px-2 text-[12px] border border-[#E5E5E5] rounded bg-white text-[#0A0A0A]">
+              <option value="channel">Same as narration language</option>
+              <option value="roman_hindi">Roman Hindi / Urdu publishing</option>
+            </select>
+            {publishingLanguage === 'roman_hindi' && <p className="text-[11px] text-[#525252] mt-1.5">
+              Roman Hindi or Urdu titles and thumbnails, descriptions with natural English terms, and relevant search tags. Native-script tags are optional. Narration, captions, and voice keep the channel&apos;s selected language.
+            </p>}
+          </div>
+        </fieldset>
+
+        <fieldset className="min-w-0 space-y-4 border-t border-[#E5E5E5] pt-3">
+          <legend className="text-[12px] font-medium text-[#525252]">Visuals and captions</legend>
         <div>
           <p className="text-[11px] font-medium text-[#525252] mb-2">Default video source</p>
           <div className="flex gap-2">
@@ -325,8 +373,10 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
             />
           </button>
         </div>
+        </fieldset>
 
-        {/* Made for Kids — YouTube COPPA declaration, per channel */}
+        <fieldset className="min-w-0 space-y-4 border-t border-[#E5E5E5] pt-3">
+          <legend className="text-[12px] font-medium text-[#525252]">Upload defaults</legend>
         <div className="pt-2 border-t border-[#F5F5F5]">
           <div className="flex items-center gap-1.5 mb-1">
             <ShieldCheck size={13} strokeWidth={1.5} className="text-[#525252]" />
@@ -364,10 +414,32 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
               : 'Videos upload declared as NOT made for kids.'}
           </p>
         </div>
+        <div>
+          <label htmlFor="upload-category" className="text-[11px] font-medium text-[#525252] block mb-1">
+            YouTube category for new uploads
+          </label>
+          <select
+            id="upload-category"
+            aria-label="YouTube category for new uploads"
+            value={categoryId}
+            onChange={(e) => setCategoryId(e.target.value)}
+            className="h-8 px-2 text-[12px] border border-[#E5E5E5] rounded bg-white text-[#0A0A0A]"
+          >
+            <option value="">Platform default</option>
+            {ytCategories.map((c) => (
+              <option key={c.id} value={c.id}>{c.title}</option>
+            ))}
+          </select>
+          <p className="text-[11px] text-[#A3A3A3] mt-1">
+            Set per channel, so one account can run a science channel and a music channel without them
+            competing for the same category. Changing this affects future uploads only — existing videos
+            keep theirs.
+          </p>
+        </div>
+        </fieldset>
 
-        {/* Multi-language dubbing — one extra upload per extra language */}
-        <div className="pt-2 border-t border-[#F5F5F5]">
-          <p className="text-[11px] font-medium text-[#525252] mb-2">Default background music</p>
+        <fieldset className="min-w-0 border-t border-[#E5E5E5] pt-3">
+          <legend className="text-[12px] font-medium text-[#525252] mb-2">Background music</legend>
           <div className="flex flex-wrap gap-2">
             <select
               aria-label="Channel background music mode"
@@ -388,6 +460,7 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
             {musicMode === 'platform' && (
               <>
                 <select
+                  aria-label="Channel platform music track"
                   value={musicTrackId}
                   onChange={(event) => {
                     musicAudioRef.current?.pause()
@@ -419,6 +492,7 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
             )}
             {musicMode === 'upload' && (
               <select
+                aria-label="Channel uploaded music track"
                 value={musicAssetId}
                 onChange={(event) => setMusicAssetId(event.target.value)}
                 className="h-8 px-2 text-[12px] border border-[#E5E5E5] rounded bg-white"
@@ -461,10 +535,11 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
           <p className="text-[11px] text-[#A3A3A3] mt-1">
             A creator can still override this for an individual video. Platform disablement remains the hard gate.
           </p>
-        </div>
+        </fieldset>
 
         {/* Multi-language dubbing — one extra upload per extra language */}
-        <div className="pt-2 border-t border-[#F5F5F5]">
+        <fieldset className="min-w-0 border-t border-[#E5E5E5] pt-3">
+          <legend className="text-[12px] font-medium text-[#525252] mb-2">Additional languages</legend>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <Languages size={13} strokeWidth={1.5} className="text-[#525252]" />
@@ -494,46 +569,6 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
                 ? `One extra upload per video, dubbed into ${extraLanguages.map(_langLabel).join(', ')}.`
                 : 'Choose at least one extra language below — otherwise nothing extra is uploaded.'}
           </p>
-          <div className="mt-2">
-            <label className="text-[11px] font-medium text-[#525252] block mb-1">
-              This channel&apos;s language
-            </label>
-            <select
-              aria-label="This channel language"
-              value={primaryLanguage}
-              onChange={(e) => setPrimaryLanguage(e.target.value)}
-              className="h-8 px-2 text-[12px] border border-[#E5E5E5] rounded bg-white text-[#0A0A0A]"
-            >
-              {(dubbingLanguages ?? [primaryLanguage]).map((l) => (
-                <option key={l} value={l}>{_langLabel(l)}</option>
-              ))}
-            </select>
-            <p className="text-[10px] text-[#A3A3A3] mt-1">
-              Used for scripts, captions, narration, and YouTube audio language. Publishing metadata can follow a separate style.
-            </p>
-          </div>
-          {['hindi', 'urdu'].includes(primaryLanguage) && <div className="mt-3">
-            <label htmlFor="script-preparation" className="text-[11px] font-medium text-[#525252] block mb-1">Pasted script preparation</label>
-            <select id="script-preparation" value={scriptPreparation}
-              onChange={event => setScriptPreparation(event.target.value as typeof scriptPreparation)}
-              className="h-8 px-2 text-[12px] border border-[#E5E5E5] rounded bg-white text-[#0A0A0A]">
-              <option value="verbatim">Keep original writing system</option>
-              <option value="native_script">Convert to {primaryLanguage === 'hindi' ? 'Devanagari Hindi' : 'Urdu script'}</option>
-            </select>
-            <p className="text-[11px] text-[#525252] mt-1.5">When enabled, AI transliterates Roman narration into the channel's writing system for speech, including queued videos. Review the result in the Script step.</p>
-          </div>}
-          <div className="mt-3">
-            <label htmlFor="publishing-language" className="text-[11px] font-medium text-[#525252] block mb-1">Publishing language</label>
-            <select id="publishing-language" value={publishingLanguage}
-              onChange={event => setPublishingLanguage(event.target.value as typeof publishingLanguage)}
-              className="h-8 px-2 text-[12px] border border-[#E5E5E5] rounded bg-white text-[#0A0A0A]">
-              <option value="channel">Same as narration language</option>
-              <option value="roman_hindi">Roman Hindi publishing</option>
-            </select>
-            {publishingLanguage === 'roman_hindi' && <p className="text-[11px] text-[#525252] mt-1.5">
-              Roman Hindi titles and thumbnails, Roman Hindi + English descriptions, and relevant search tags. Hindi and Urdu script tags are optional. Keep Hindi as the narration language for Devanagari scripts and conversational Hindi voiceover.
-            </p>}
-          </div>
           {multilingualEnabled && (
             <div className="mt-2 space-y-2">
               <div>
@@ -563,32 +598,10 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
               </div>
             </div>
           )}
-        </div>
+        </fieldset>
 
-        <div>
-          <label className="text-[11px] font-medium text-[#525252] block mb-1">
-            YouTube category for new uploads
-          </label>
-          <select
-            aria-label="YouTube category for new uploads"
-            value={categoryId}
-            onChange={(e) => setCategoryId(e.target.value)}
-            className="h-8 px-2 text-[12px] border border-[#E5E5E5] rounded bg-white text-[#0A0A0A]"
-          >
-            <option value="">Platform default</option>
-            {ytCategories.map((c) => (
-              <option key={c.id} value={c.id}>{c.title}</option>
-            ))}
-          </select>
-          <p className="text-[11px] text-[#A3A3A3] mt-1">
-            Set per channel, so one account can run a science channel and a music channel without them
-            competing for the same category. Changing this affects future uploads only — existing videos
-            keep theirs.
-          </p>
-        </div>
-
-        <div className="rounded-lg border border-[#E5E5E5] p-3 space-y-3">
-          <h4 className="text-[13px] font-semibold">Video generation defaults</h4>
+        <fieldset className="min-w-0 border-t border-[#E5E5E5] pt-3 space-y-3">
+          <legend className="text-[12px] font-medium text-[#525252]">Format and duration</legend>
           <label className="block text-xs">Default video type
             <select className="block w-full border rounded p-2 mt-1" value={defaultFormat} onChange={event => setDefaultFormat(event.target.value as 'longform' | 'short')}>
               <option value="longform">Long-form video</option><option value="short">Standalone Short</option>
@@ -609,7 +622,6 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
             </select>
           </label>}
           <p className="text-[11px] text-[#737373]">Used for new videos and queue topics. You can override these choices for individual topics.</p>
-        </div>
         <label className="block text-xs">
           Default Shorts length (seconds)
           <input aria-label="Default Shorts length" type="number" min={30} max={180} step={1}
@@ -651,6 +663,7 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
         <p className="text-[11px] text-[#737373] -mt-2">
           Set both to accept naturally rendered Shorts in that range, even when narration differs from the target. The video is never padded or truncated.
         </p>
+        </fieldset>
 
         <button
           onClick={() => save.mutate({
@@ -698,7 +711,7 @@ function VideoDefaultsPanel({ slug }: { slug: string }) {
           className="h-8 px-3 text-[12px] font-medium bg-[#0A0A0A] text-white rounded hover:bg-[#262626] transition-colors disabled:opacity-40 flex items-center gap-1.5"
         >
           {save.isPending ? <Loader2 size={12} strokeWidth={1.5} className="animate-spin" /> : null}
-          Save defaults
+          Save content generation settings
         </button>
       </div>
     </SectionCard>
@@ -2504,6 +2517,11 @@ const CHANNEL_TABS = [
     blurb: 'Everything published on this channel, with the numbers that matter. Select any to fix titles, descriptions and tags together.',
   },
   {
+    id: 'content-generation',
+    label: 'Content Generation',
+    blurb: 'How this channel creates content: identity, narration language, publishing style, visuals, music and video lengths.',
+  },
+  {
     id: 'seo',
     label: 'SEO',
     blurb: 'How discoverable the channel is: the audit checklist, the keyword clusters worth targeting, and where you rank for them.',
@@ -2516,7 +2534,7 @@ const CHANNEL_TABS = [
   {
     id: 'setup',
     label: 'Setup',
-    blurb: 'How this channel produces videos, and the access and branding it publishes under.',
+    blurb: 'Scheduling, channel access and branding. Video creation defaults live in Content Generation.',
   },
 ] as const
 
@@ -2661,10 +2679,17 @@ export default function ChannelDetailPage() {
       </nav>
 
       <div className="app-page !pt-6">
+        <h2 className="sr-only">{activeTab.label}</h2>
         {/* What this tab is for, said once, above its panels. */}
         <p className="text-[12px] text-[#A3A3A3] max-w-3xl mb-5">{activeTab.blurb}</p>
 
         {activeTab.id === 'videos' && <VideosPanel slug={slug} />}
+
+        {activeTab.id === 'content-generation' && (
+          <div className="max-w-3xl">
+            <ContentGenerationPanel key={slug} slug={slug} />
+          </div>
+        )}
 
         {activeTab.id === 'seo' && (
           <div className="grid gap-5 xl:grid-cols-2 items-start">
@@ -2683,12 +2708,11 @@ export default function ChannelDetailPage() {
         )}
 
         {activeTab.id === 'setup' && (
-          /* Two explicit columns, not a uniform grid. A grid paired the 784px Video Defaults panel with the
-             312px Branding panel and left a 472px hole under Branding; stacking the three short panels
-             opposite the tall one gives 784 against ~800. */
           <div className="grid gap-5 xl:grid-cols-2 items-start">
             <div className="space-y-5">
-              <VideoDefaultsPanel key={slug} slug={slug} />
+              <Link to={`/app/channels/${encodeURIComponent(slug)}/content-generation`} className="app-button app-button-secondary">
+                Open content generation settings
+              </Link>
               <ScheduleEditor key={`schedule-${slug}`} channelSlug={slug} title="Channel scheduler" />
             </div>
             <div className="space-y-5">

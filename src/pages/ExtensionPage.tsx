@@ -123,7 +123,7 @@ export default function ExtensionPage() {
                 </Link>
               </div>
               <p className="text-gray-500" style={{ fontSize: 13, marginTop: 14, maxWidth: 520 }}>
-                The analyzer above runs in your browser with no install at all — the extension just
+                The analyzer works without an installation or account — the extension
                 puts the same report next to the video you are already looking at.
               </p>
             </div>

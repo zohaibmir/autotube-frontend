@@ -1,4 +1,5 @@
 import { Link, useParams } from 'react-router-dom'
+import { Helmet } from 'react-helmet-async'
 import Navbar from '@components/Navbar'
 import Footer from '@components/Footer'
 import SEO, { SITE_NAME, SITE_URL } from '@components/SEO'
@@ -70,6 +71,11 @@ export default function BlogPostPage() {
           },
         ]}
       />
+      {post.video && (
+        <Helmet>
+          <link rel="preload" as="image" href={post.video.poster} fetchPriority="high" />
+        </Helmet>
+      )}
 
       <main className="flex flex-1 flex-col">
       <article style={{ paddingTop: 56, paddingBottom: 72 }}>

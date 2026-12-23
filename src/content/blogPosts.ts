@@ -44,7 +44,7 @@ const FEATURE_VIDEO_POSTS: BlogPost[] = [
     excerpt: 'See how Vidora connects research, production, review, publishing, distribution and channel improvement in one workflow.',
     date: '2026-12-02',
     readMins: 3,
-    video: { src: '/videos/vidora-platform-overview.mp4', poster: '/videos/vidora-platform-overview.jpg', title: 'Vidora platform overview', durationSeconds: 20 },
+    video: { src: '/videos/vidora-platform-overview.mp4', poster: '/videos/vidora-platform-overview.webp', title: 'Vidora platform overview', durationSeconds: 20 },
     body: [
       'A creator usually does not lose time at one large task. The work disappears between research, scripts, voice, visuals, SEO, thumbnails, publishing, Shorts and analytics. Vidora brings those stages into one operating view so a topic can move through production without becoming a collection of disconnected files and tabs.',
       '## What the demo shows',
@@ -62,7 +62,7 @@ const FEATURE_VIDEO_POSTS: BlogPost[] = [
     excerpt: 'Move from an idea to a private-ready production package through Ideas, Script, Visuals, SEO, Thumbnail and Submit.',
     date: '2026-12-02',
     readMins: 3,
-    video: { src: '/videos/vidora-first-video-workflow.mp4', poster: '/videos/vidora-first-video-workflow.jpg', title: 'Vidora first-video workflow', durationSeconds: 20 },
+    video: { src: '/videos/vidora-first-video-workflow.mp4', poster: '/videos/vidora-first-video-workflow.webp', title: 'Vidora first-video workflow', durationSeconds: 20 },
     body: [
       'The first production should be understandable, not mysterious. Vidora separates setup into six decisions so you can review the story and packaging before spending the final render.',
       '## Follow the production decisions',
@@ -80,7 +80,7 @@ const FEATURE_VIDEO_POSTS: BlogPost[] = [
     excerpt: 'Bulk-add topics, choose timing and content type once, then monitor, retry and publish from a single queue.',
     date: '2026-12-02',
     readMins: 3,
-    video: { src: '/videos/vidora-queue-automation.mp4', poster: '/videos/vidora-queue-automation.jpg', title: 'Vidora queue automation', durationSeconds: 20 },
+    video: { src: '/videos/vidora-queue-automation.mp4', poster: '/videos/vidora-queue-automation.webp', title: 'Vidora queue automation', durationSeconds: 20 },
     body: [
       'A queue is useful only when it is a reliable operating record. It needs the topic, destination, content type, intended timing and current result in one place. Vidora turns scattered ideas into structured work without forcing creators to create and submit every job separately.',
       '## Add topics in bulk without losing context',
@@ -98,7 +98,7 @@ const FEATURE_VIDEO_POSTS: BlogPost[] = [
     excerpt: 'Analyze a public video or the current Studio page, review title, description, tags, chapters and category, and open the fuller report when needed.',
     date: '2026-12-02',
     readMins: 3,
-    video: { src: '/videos/vidora-chrome-extension.mp4', poster: '/videos/vidora-chrome-extension.jpg', title: 'Vidora Chrome extension', durationSeconds: 20 },
+    video: { src: '/videos/vidora-chrome-extension.mp4', poster: '/videos/vidora-chrome-extension.webp', title: 'Vidora Chrome extension', durationSeconds: 20 },
     body: [
       'Metadata checks are most useful in the moment the creator is editing the video. The Vidora extension places a compact SEO report beside the YouTube workflow instead of asking the creator to copy a URL into another tab.',
       '## Review concrete checks',
@@ -116,7 +116,7 @@ const FEATURE_VIDEO_POSTS: BlogPost[] = [
     excerpt: 'Connect views, retention, CTR, publishing cadence and channel health, then prioritize the next optimization instead of reading another KPI wall.',
     date: '2026-12-02',
     readMins: 3,
-    video: { src: '/videos/vidora-analytics-optimization.mp4', poster: '/videos/vidora-analytics-optimization.jpg', title: 'Vidora analytics and optimization', durationSeconds: 20 },
+    video: { src: '/videos/vidora-analytics-optimization.mp4', poster: '/videos/vidora-analytics-optimization.webp', title: 'Vidora analytics and optimization', durationSeconds: 20 },
     body: [
       'Analytics become useful when they change a decision. A chart that shows the same weak retention every week does not help unless the creator can connect that pattern to a script, opening, cover or publishing action.',
       '## Read the operating signals together',
@@ -134,7 +134,7 @@ const FEATURE_VIDEO_POSTS: BlogPost[] = [
     excerpt: 'Prepare and track distribution across YouTube, Instagram, Facebook, TikTok and Telegram without collapsing every platform into one status.',
     date: '2026-12-02',
     readMins: 3,
-    video: { src: '/videos/vidora-social-distribution.mp4', poster: '/videos/vidora-social-distribution.jpg', title: 'Vidora social distribution', durationSeconds: 20 },
+    video: { src: '/videos/vidora-social-distribution.mp4', poster: '/videos/vidora-social-distribution.webp', title: 'Vidora social distribution', durationSeconds: 20 },
     body: [
       'Cross-posting fails when every destination is treated as the same upload. Platforms need different aspect ratios, captions, permissions and publishing behavior. Vidora keeps distribution in the same production record while preserving the result for each connected destination.',
       '## Keep each outcome visible',
@@ -152,7 +152,7 @@ const FEATURE_VIDEO_POSTS: BlogPost[] = [
     excerpt: 'Create dedicated vertical stories or review extracted clips, then approve the cover, captions and destination before publishing.',
     date: '2026-12-02',
     readMins: 3,
-    video: { src: '/videos/vidora-shorts-reels-tiktok.mp4', poster: '/videos/vidora-shorts-reels-tiktok.jpg', title: 'Vidora Shorts, Reels and TikTok workflow', durationSeconds: 20 },
+    video: { src: '/videos/vidora-shorts-reels-tiktok.mp4', poster: '/videos/vidora-shorts-reels-tiktok.webp', title: 'Vidora Shorts, Reels and TikTok workflow', durationSeconds: 20 },
     body: [
       'A Short should work as a complete vertical story, not simply a landscape video squeezed into a phone. Vidora supports purpose-written Short scripts and extracted clips, with review before distribution.',
       '## Choose the production route',
@@ -170,7 +170,7 @@ const FEATURE_VIDEO_POSTS: BlogPost[] = [
     excerpt: 'Save channel voice, audience, visual defaults, captions and branding, then prepare covers, metadata and final publishing assets in Studio.',
     date: '2026-12-02',
     readMins: 3,
-    video: { src: '/videos/vidora-brand-kit-studio.mp4', poster: '/videos/vidora-brand-kit-studio.jpg', title: 'Vidora Brand Kit and Studio', durationSeconds: 20 },
+    video: { src: '/videos/vidora-brand-kit-studio.mp4', poster: '/videos/vidora-brand-kit-studio.webp', title: 'Vidora Brand Kit and Studio', durationSeconds: 20 },
     body: [
       'Consistency is easier when channel decisions are saved once. Vidora Brand Kit keeps recurring production choices such as voice, audience, visual mode, language, captions and visual identity available to future jobs.',
       '## Reduce repeated setup without freezing creativity',
@@ -188,7 +188,7 @@ const FEATURE_VIDEO_POSTS: BlogPost[] = [
     excerpt: 'Monitor users, channels, queue risk, active jobs, provider cost, margin and failures from an operator-focused control room.',
     date: '2026-12-02',
     readMins: 3,
-    video: { src: '/videos/vidora-admin-operations.mp4', poster: '/videos/vidora-admin-operations.jpg', title: 'Vidora admin operations', durationSeconds: 20 },
+    video: { src: '/videos/vidora-admin-operations.mp4', poster: '/videos/vidora-admin-operations.webp', title: 'Vidora admin operations', durationSeconds: 20 },
     body: [
       'A production dashboard should help an operator decide what to inspect next. Vidora Admin groups platform-level users, channels, queue depth, running jobs, recent failures, provider exposure and margin into one control room.',
       '## Separate health from activity',
@@ -206,7 +206,7 @@ const FEATURE_VIDEO_POSTS: BlogPost[] = [
     excerpt: 'Build a character profile, plan an episode, prepare scenes and voice, and review the finished story before release.',
     date: '2026-12-02',
     readMins: 3,
-    video: { src: '/videos/vidora-kids-creator-studio.mp4', poster: '/videos/vidora-kids-creator-studio.jpg', title: 'Vidora Kids Creator Studio', durationSeconds: 20 },
+    video: { src: '/videos/vidora-kids-creator-studio.mp4', poster: '/videos/vidora-kids-creator-studio.webp', title: 'Vidora Kids Creator Studio', durationSeconds: 20 },
     body: [
       'Character-led channels depend on continuity. The same character needs a stable visual identity, voice, personality and audience context while still having a new episode premise each time.',
       '## Save the series profile',

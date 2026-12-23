@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
+import { BLOG_POSTS } from '../src/content/blogPosts'
 
 const routing = JSON.parse(readFileSync('.vercel/output/config.json', 'utf8')) as {
   routes: Array<{ dest?: string; status?: number }>
@@ -113,6 +114,54 @@ test('public templates and mobile navigation fit small screens and tablets', asy
   }
 })
 
+test('workflow map links to visible stages and blog feature fits narrow screens', async ({ page }) => {
+  for (const width of [320, 375, 768, 1280]) {
+    await page.setViewportSize({ width, height: 812 })
+    await page.goto('/how-it-works')
+    const map = page.getByRole('navigation', { name: 'Workflow stages' })
+    await expect(map.getByRole('link')).toHaveCount(5)
+    for (const link of await map.getByRole('link').all()) {
+      const bounds = await link.boundingBox()
+      expect(bounds).not.toBeNull()
+      expect(bounds!.x).toBeGreaterThanOrEqual(0)
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width)
+    }
+    await map.getByRole('link', { name: /Review & Publish/ }).click()
+    await expect(page).toHaveURL(/#stage-04$/)
+    const stage = page.getByRole('heading', { name: 'Review & Publish' })
+    await expect(stage).toBeInViewport()
+    const heading = await stage.boundingBox()
+    const header = await page.locator('header').boundingBox()
+    expect(heading!.y).toBeGreaterThanOrEqual(header!.y + header!.height)
+
+    await page.goto('/blog')
+    const feature = page.locator('main a.public-blog-feature')
+    await expect(feature).toHaveCount(1)
+    const bounds = await feature.boundingBox()
+    expect(bounds).not.toBeNull()
+    expect(bounds!.x).toBeGreaterThanOrEqual(0)
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width)
+    await expect(feature.getByText('Latest article')).toBeVisible()
+    if (width < 768) {
+      const filters = page.getByRole('group', { name: 'Filter articles by topic' })
+      const lastCategory = filters.getByRole('button', { name: 'Automation & Productivity' })
+      await lastCategory.focus()
+      await page.keyboard.press('Enter')
+      await expect(lastCategory).toHaveAttribute('aria-pressed', 'true')
+      expect(await filters.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0)
+    }
+  }
+})
+
+test('redesigned workflow and blog remain accessible on a small screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 812 })
+  for (const path of ['/how-it-works', '/blog']) {
+    await page.goto(path, { waitUntil: 'networkidle' })
+    const audit = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()
+    expect(audit.violations.map(({ id, nodes }) => ({ id, targets: nodes.map(({ target }) => target) })), path).toEqual([])
+  }
+})
+
 test('mobile navigation supports keyboard dismissal and restores focus', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto('/', { waitUntil: 'networkidle' })
@@ -127,4 +176,111 @@ test('mobile navigation supports keyboard dismissal and restores focus', async (
   await expect(page.getByRole('navigation', { name: 'Mobile', exact: true })).toHaveCount(0)
   await expect(toggle).toBeFocused()
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+})
+
+test('mobile navigation identifies the current section on nested pages', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/extension/privacy')
+  await page.getByRole('button', { name: 'Open navigation menu' }).click()
+  const current = page.getByRole('navigation', { name: 'Mobile' }).getByRole('link', { name: 'Extension', exact: true })
+  await expect(current).toHaveAttribute('aria-current', 'location')
+  expect(await current.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
+})
+
+test('cookie policy content fits mobile screens and tables can be scrolled with a keyboard', async ({ page }) => {
+  for (const width of [320, 375, 390]) {
+    await page.setViewportSize({ width, height: 812 })
+    await page.goto('/cookies')
+    const intro = page.getByText('Vidora does not use advertising cookies', { exact: false })
+    const box = await intro.boundingBox()
+    expect(box).not.toBeNull()
+    expect(box!.x + box!.width, `Cookie policy content at ${width}px`).toBeLessThanOrEqual(width)
+
+    for (const name of ['Essential stored data', 'Optional stored data']) {
+      const region = page.getByRole('region', { name })
+      const bounds = await region.boundingBox()
+      expect(bounds).not.toBeNull()
+      expect(bounds!.x + bounds!.width, `${name} at ${width}px`).toBeLessThanOrEqual(width)
+      expect(await region.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true)
+      await region.focus()
+      await page.keyboard.press('ArrowRight')
+      await expect.poll(() => region.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0)
+      await region.evaluate((element) => { element.scrollLeft = element.scrollWidth })
+      expect(await region.evaluate((element) => element.scrollLeft + element.clientWidth >= element.scrollWidth - 1)).toBe(true)
+    }
+  }
+})
+
+test('pricing comparison tables can be scrolled with a keyboard on mobile', async ({ page }) => {
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 812 })
+    await page.goto('/pricing')
+    for (const name of ['What your credits buy', 'Plan entitlements']) {
+      const region = page.getByRole('region', { name })
+      expect(await region.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true)
+      await region.focus()
+      await page.keyboard.press('ArrowRight')
+      await expect.poll(() => region.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0)
+    }
+  }
+})
+
+test('mobile footer keeps legal links alongside the product links', async ({ page }) => {
+  for (const width of [320, 375]) {
+    await page.setViewportSize({ width, height: 812 })
+    await page.goto('/')
+    const groups = page.getByRole('navigation', { name: 'Footer' }).locator(':scope > div')
+    const product = await groups.nth(0).boundingBox()
+    const company = await groups.nth(1).boundingBox()
+    const legal = await groups.nth(2).boundingBox()
+    expect(product).not.toBeNull()
+    expect(company).not.toBeNull()
+    expect(legal).not.toBeNull()
+    expect(legal!.x).toBe(company!.x)
+    expect(legal!.y).toBeGreaterThan(company!.y)
+    expect(legal!.y).toBeLessThan(product!.y + product!.height)
+  }
+})
+
+test('mobile navigation remains usable on a short screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 400 })
+  await page.goto('/')
+  const consent = page.getByRole('dialog', { name: 'Cookies and stored data' })
+  await expect(consent.getByRole('button', { name: 'Essential only' })).toBeInViewport()
+  await expect(consent.getByRole('button', { name: 'Accept all' })).toBeInViewport()
+  await consent.getByRole('button', { name: 'Essential only' }).click()
+  await page.getByRole('button', { name: 'Open navigation menu' }).click()
+  const panel = page.locator('#mobile-navigation')
+  const signIn = panel.getByRole('link', { name: 'Sign in' })
+  await signIn.focus()
+  await expect(signIn).toBeInViewport()
+  expect(await panel.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: 'Open navigation menu' })).toBeFocused()
+})
+
+test('public navigation starts the next page at the top', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/extension')
+  const pricing = page.getByRole('navigation', { name: 'Footer' }).getByRole('link', { name: 'Pricing' })
+  await pricing.click()
+  await expect(page).toHaveURL(/\/pricing$/)
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
+  await expect(page.locator('h1')).toBeInViewport()
+})
+
+test('video article prioritizes its poster in the initial document', async ({ page, request }) => {
+  for (const post of BLOG_POSTS) {
+    if (!post.video) continue
+    const response = await request.get(`/blog/${post.slug}`)
+    expect(response.ok()).toBe(true)
+    const html = await response.text()
+    expect(html).toMatch(/<link[^>]*rel="preload"[^>]*as="image"[^>]*fetchpriority="high"/i)
+    expect(html).toContain(`href="${post.video.poster}"`)
+    const poster = await request.get(post.video.poster)
+    expect(poster.ok()).toBe(true)
+    expect(poster.headers()['content-type']).toContain('image/webp')
+  }
+  await page.goto('/blog/vidora-platform-tour-one-publishing-system')
+  await expect(page.locator('video')).toHaveAttribute('poster', '/videos/vidora-platform-overview.webp')
 })

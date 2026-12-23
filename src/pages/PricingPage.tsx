@@ -373,7 +373,8 @@ export default function PricingPage() {
             You are charged per render, and the cost is shown before you start. Nothing is deducted
             for a render that fails.
           </p>
-          <div className="overflow-x-auto">
+          <p className="text-xs text-gray-500 mb-2 lg:hidden">Scroll sideways to see the full table.</p>
+          <div className="overflow-x-auto" role="region" aria-label="What your credits buy" tabIndex={0}>
             <table className="w-full">
               <thead>
                 <tr className="border-b border-gray-200">
@@ -417,7 +418,8 @@ export default function PricingPage() {
           <h2 className="font-bold text-navy-600" style={{ fontSize: 22, letterSpacing: '-0.02em', marginBottom: 28 }}>
             Plan entitlements
           </h2>
-          <div className="overflow-x-auto">
+          <p className="text-xs text-gray-500 mb-2 lg:hidden">Scroll sideways to see the full table.</p>
+          <div className="overflow-x-auto" role="region" aria-label="Plan entitlements" tabIndex={0}>
             <table className="w-full" style={{ minWidth: 820 }}>
               <thead>
                 <tr className="border-b border-gray-200">

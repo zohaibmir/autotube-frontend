@@ -87,31 +87,34 @@ const OPTIONAL: Row[] = [
   },
 ]
 
-function StorageTable({ rows }: { rows: Row[] }) {
+function StorageTable({ rows, label }: { rows: Row[]; label: string }) {
   return (
-    <div className="overflow-x-auto border border-gray-200 rounded-lg">
-      <table className="w-full text-sm">
-        <thead className="bg-gray-50 text-gray-500">
-          <tr>
-            <th className="text-left font-semibold px-4 py-3 whitespace-nowrap">Name</th>
-            <th className="text-left font-semibold px-4 py-3">What it is for</th>
-            <th className="text-left font-semibold px-4 py-3 whitespace-nowrap">Kept for</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.name} className="border-t border-gray-100 align-top">
-              <td className="px-4 py-3">
-                <code className="text-xs text-navy-600 break-all">{r.name}</code>
-                <p className="text-xs text-gray-500 mt-1">{r.type}</p>
-              </td>
-              <td className="px-4 py-3 text-gray-500 leading-relaxed">{r.purpose}</td>
-              <td className="px-4 py-3 text-gray-500">{r.retention}</td>
+    <>
+      <p className="text-xs text-gray-500 mb-2 sm:hidden">Scroll sideways to see the full table.</p>
+      <div className="overflow-x-auto border border-gray-200 rounded-lg" role="region" aria-label={label} tabIndex={0}>
+        <table className="w-full text-sm">
+          <thead className="bg-gray-50 text-gray-500">
+            <tr>
+              <th className="text-left font-semibold px-4 py-3 whitespace-nowrap">Name</th>
+              <th className="text-left font-semibold px-4 py-3">What it is for</th>
+              <th className="text-left font-semibold px-4 py-3 whitespace-nowrap">Kept for</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.name} className="border-t border-gray-100 align-top">
+                <td className="px-4 py-3">
+                  <code className="text-xs text-navy-600 break-all">{r.name}</code>
+                  <p className="text-xs text-gray-500 mt-1">{r.type}</p>
+                </td>
+                <td className="px-4 py-3 text-gray-500 leading-relaxed">{r.purpose}</td>
+                <td className="px-4 py-3 text-gray-500">{r.retention}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   )
 }
 
@@ -152,7 +155,7 @@ export default function CookiePolicyPage() {
       <section className="flex-1">
         <div
           className="site-container"
-          style={{ maxWidth: 760, paddingTop: 48, paddingBottom: 72, display: 'grid', gap: 36 }}
+          style={{ maxWidth: 760, paddingTop: 48, paddingBottom: 72, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 36 }}
         >
 
           <div>
@@ -174,7 +177,7 @@ export default function CookiePolicyPage() {
               These exist only to provide the service you asked for. Turning them off would break
               sign-in or lose your drafts, so they do not require consent.
             </p>
-            <StorageTable rows={ESSENTIAL} />
+            <StorageTable rows={ESSENTIAL} label="Essential stored data" />
           </div>
 
           <div>
@@ -183,7 +186,7 @@ export default function CookiePolicyPage() {
               This is the only non-essential purpose on the site. It stays off until you say yes,
               and everything above works identically if you say no.
             </p>
-            <StorageTable rows={OPTIONAL} />
+            <StorageTable rows={OPTIONAL} label="Optional stored data" />
           </div>
 
           <div>

@@ -59,7 +59,7 @@ test.describe('First-value onboarding', () => {
     await page.getByLabel('Audience').fill('Families on weekend walks')
     await page.getByRole('button', { name: 'Save channel identity' }).click()
 
-    await expect(page).toHaveURL(/\/app\/channels\/wild\/setup$/)
+    await expect(page).toHaveURL(/\/app\/channels\/wild\/content-generation$/)
     expect(saved).toMatchObject({ audience: 'Families on weekend walks', tone: 'Calm', default_format: 'short' })
   })
 

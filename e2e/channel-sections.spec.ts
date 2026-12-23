@@ -46,11 +46,15 @@ async function firstChannelSlug(page: import('@playwright/test').Page) {
 }
 
 test.describe('Channel page sections', () => {
-  test('live: the four sections exist, and the URL decides which one is open', async ({ page }) => {
+  test('the five sections exist, and the URL decides which one is open', async ({ page }) => {
     test.setTimeout(180_000)
-
-    const slug = await firstChannelSlug(page)
-    test.skip(!slug, 'this account owns no channels')
+    const slug = 'navigation'
+    await page.route('**/api/channels**', route =>
+      route.fulfill({ json: { ok: true, channels: [{ slug, name: 'Navigation channel' }] } }),
+    )
+    await page.route(`**/api/channel-profiles/${slug}`, route =>
+      route.fulfill({ json: { ok: true, profile: { language: 'english', shorts_duration_seconds: 120 } } }),
+    )
 
     await gotoAuthed(page, `/app/channels/${slug}`)
     const nav = page.getByRole('navigation', { name: 'Channel sections' })
@@ -58,8 +62,15 @@ test.describe('Channel page sections', () => {
 
     // Labelled as navigation, not as a tab widget: these links change the URL, so `aria-current` is the
     // honest signal — a `role="tablist"` would promise an in-page swap that does not happen.
-    await expect(nav.getByRole('link')).toHaveText(['Videos', 'SEO', 'Growth', 'Setup'])
+    await expect(nav.getByRole('link')).toHaveText(['Videos', 'Content Generation', 'SEO', 'Growth', 'Setup'])
     await expect(nav.locator('[aria-current="page"]')).toHaveText('Videos')
+
+    await nav.getByRole('link', { name: 'Content Generation' }).focus()
+    await expect(nav.getByRole('link', { name: 'Content Generation' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(new RegExp(`/app/channels/${slug}/content-generation$`))
+    await expect(page.getByRole('group', { name: 'Language and publishing' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Edit channel identity' })).toBeVisible()
 
     // The deep link is the whole reason for URL-backed sections.
     await page.goto(`${BASE_URL}/app/channels/${slug}/seo`, { waitUntil: 'domcontentloaded' })
@@ -123,7 +134,7 @@ test.describe('Channel page sections', () => {
 
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 900 })
-      for (const section of ['videos', 'seo', 'growth', 'setup']) {
+      for (const section of ['videos', 'content-generation', 'seo', 'growth', 'setup']) {
         await page.goto(`${BASE_URL}/app/channels/${slug}/${section}`, { waitUntil: 'domcontentloaded' })
         await page.waitForTimeout(900)
         expect(
@@ -140,6 +151,62 @@ test.describe('Channel page sections', () => {
           })),
           `${section} is inaccessible at ${width}px`,
         ).toEqual([])
+      }
+    }
+  })
+
+  test('content generation and setup remain accessible at mobile, tablet and desktop widths', async ({ page }) => {
+    test.setTimeout(180_000)
+    await page.route('**/api/channels**', route =>
+      route.fulfill({ json: { ok: true, channels: [{ slug: 'layout', name: 'Layout channel' }] } }),
+    )
+    await page.route('**/api/channel-profiles/layout', route =>
+      route.fulfill({ json: { ok: true, profile: {
+        language: 'urdu', publishing_language: 'roman_hindi', script_preparation: 'native_script',
+        target_languages: ['urdu'], shorts_duration_seconds: 120,
+      } } }),
+    )
+    await page.route('**/api/voices/languages', route =>
+      route.fulfill({ json: { ok: true, languages: ['english', 'hindi', 'urdu', 'swedish'] } }),
+    )
+    await page.route(/\/api\/scheduler\/schedule(?:\?.*)?$/, route =>
+      route.fulfill({ json: { ok: true, schedule: {
+        mode: 'inherit', enabled: false, times: ['09:30'], time: '09:30', timezone: 'UTC',
+        days: ['mon'], per_run: 1, publish_mode: 'auto', daily_limit: 0, daily_credit_limit: 0,
+        lead_minutes: 90, master_paused: false,
+      }, effective_schedule: { timezone: 'UTC' }, next_run_at: null, master_paused: false } }),
+    )
+    await gotoAuthed(page, '/app/channels/layout/content-generation')
+
+    for (const width of [320, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      for (const section of ['content-generation', 'setup']) {
+        await page.goto(`${BASE_URL}/app/channels/layout/${section}`, { waitUntil: 'domcontentloaded' })
+        if (section === 'content-generation') {
+          await expect(page.getByRole('group', { name: 'Language and publishing' })).toBeVisible()
+          await expect(page.getByRole('button', { name: 'Save content generation settings' })).toBeEnabled()
+        } else {
+          await expect(page.getByRole('link', { name: 'Open content generation settings' })).toBeVisible()
+          await expect(page.getByLabel('Scheduling mode')).toHaveValue('inherit')
+          await expect(page.getByRole('button', { name: 'Save content generation settings' })).toHaveCount(0)
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          `${section} overflowed at ${width}px`).toBe(true)
+        const audit = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa', 'best-practice'])
+          .analyze()
+        expect(audit.violations.map(({ id, nodes }) => ({ id, targets: nodes.map(({ target }) => target) })),
+          `${section} is inaccessible at ${width}px`).toEqual([])
+        await test.info().attach(`${section}-${width}.png`, {
+          body: await page.screenshot({ fullPage: true }), contentType: 'image/png',
+        })
+        if (section === 'setup') {
+          const link = page.getByRole('link', { name: 'Open content generation settings' })
+          await link.focus()
+          await expect(link).toBeFocused()
+          await page.keyboard.press('Enter')
+          await expect(page).toHaveURL(/\/content-generation$/)
+        }
       }
     }
   })

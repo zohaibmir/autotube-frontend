@@ -45,7 +45,7 @@ function IdentityForm({ profile, returnToChannel }: { profile?: Channel; returnT
         queryClient.invalidateQueries({ queryKey: ['channel-profile', slug] }),
       ])
       if (returnToChannel) {
-        navigate(`/app/channels/${encodeURIComponent(slug)}/setup`)
+        navigate(`/app/channels/${encodeURIComponent(slug)}/content-generation`)
         return
       }
       const draft = useCreateStore.getState()

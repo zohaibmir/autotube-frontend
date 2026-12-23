@@ -109,8 +109,8 @@ export default function Footer() {
             className="col-span-2 grid grid-cols-2 sm:grid-cols-3 lg:col-span-1"
             style={{ columnGap: 32, rowGap: 40 }}
           >
-            {COLUMNS.map((column) => (
-              <div key={column.heading}>
+            {COLUMNS.map((column, index) => (
+              <div key={column.heading} className={index === 0 ? 'row-span-2 sm:row-span-1' : undefined}>
                 <p className="site-footer-heading">{column.heading}</p>
                 <ul>
                   {column.links.map((link) => (
