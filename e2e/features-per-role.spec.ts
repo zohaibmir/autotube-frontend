@@ -216,6 +216,8 @@ test.describe('features per role', () => {
 
         await gotoAuthedAs(page, 'user_a', `/app/create/${step}`)
         expect(page.url(), `redirected away from /app/create/${step}`).not.toContain('/login')
+        // The shell shows a loader until account data arrives; reading the body before then is a race.
+        await expect(page.getByText('Loading your workspace')).toHaveCount(0, { timeout: 20_000 })
 
         const text = await page.locator('body').innerText().catch(() => '')
         expect(text.length, `blank page at /app/create/${step}`).toBeGreaterThan(40)

@@ -181,6 +181,50 @@ for (const [service, label] of [['openai', 'OpenAI'], ['gemini', 'Gemini'], ['an
 }
 
 test.describe('Free onboarding', () => {
+  test('switching accounts in one browser clears the previous account query cache', async ({ page }) => {
+    let activeUser = {
+      id: '11111111-1111-1111-1111-111111111111',
+      email: 'account-a@example.test',
+      plan: 'free',
+    }
+
+    await mockApp(page, activeUser.plan)
+    await page.addInitScript(user => localStorage.setItem('vidora_user', JSON.stringify(user)), activeUser)
+    await page.route('**/api/auth/me', route => route.fulfill({ json: {
+      user_id: activeUser.id, email: activeUser.email, plan: activeUser.plan, role: 'user', channels: [],
+    } }))
+    await page.route('**/api/auth/login', route => route.fulfill({ json: {
+      access_token: 'account-b-test-access', refresh_token: 'account-b-test-refresh',
+      user: { id: activeUser.id, email: activeUser.email, plan: activeUser.plan, role: 'user' },
+    } }))
+    await page.route('**/api/channels**', route => route.fulfill({ json: { ok: true, channels: [
+      activeUser.id === '11111111-1111-1111-1111-111111111111'
+        ? { ...identityChannel, slug: 'account-a-channel', name: 'Account A private channel' }
+        : { ...identityChannel, slug: 'account-b-channel', name: 'Account B private channel' },
+    ] } }))
+
+    await page.goto('/app/channels')
+    await expect(page.getByText('account-a@example.test')).toBeVisible()
+    await expect(page.getByText('Account A private channel')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Sign out' }).click()
+    await expect(page).toHaveURL(/\/login$/)
+    activeUser = {
+      id: '22222222-2222-2222-2222-222222222222',
+      email: 'account-b@example.test',
+      plan: 'starter',
+    }
+
+    await page.getByLabel('Email').fill(activeUser.email)
+    await page.getByRole('textbox', { name: 'Password' }).fill('offline-test-password')
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await expect(page).toHaveURL(/\/app$/)
+    await page.goto('/app/channels')
+    await expect(page.getByText('account-b@example.test')).toBeVisible()
+    await expect(page.getByText('Account B private channel')).toBeVisible()
+    await expect(page.getByText('Account A private channel')).toHaveCount(0)
+  })
+
   test('after a first render a Free customer can review Creator without starting checkout', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 })
     const checkouts: string[] = []
