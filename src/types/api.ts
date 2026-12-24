@@ -11,7 +11,7 @@ export interface ProviderReadiness {
   /** One canonical classification of the four booleans (R4 criterion 2). The two "not usable" cases are
    *  distinct because they have different fixes: `needs_key` (this deployment cannot provide it) vs
    *  `needs_credits` (included, but the balance cannot cover it). */
-  state: 'user_key' | 'platform' | 'needs_key' | 'needs_credits'
+  state: 'user_key' | 'platform' | 'needs_key' | 'needs_credits' | 'plan_locked'
   /** A human sentence naming the specific fix, so a UI does not have to derive one. */
   why: string
 }

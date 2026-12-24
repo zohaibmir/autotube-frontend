@@ -16,7 +16,7 @@
 
 /** `core/metering.PLAN_CREDITS`. `null` means unmetered. */
 export const PLAN_CREDITS: Record<string, number | null> = {
-  free: 40, // starting balance; refilled monthly (FREE_REFILL)
+  free: 21,
   own_keys: 0, // runs on the user's own API keys; only top-up credits spend
   starter: 300,
   pro: 900,
@@ -38,10 +38,28 @@ export const PLAN_PRICE_USD: Record<string, number> = {
 /** `core/pricing.OWN_KEYS_MONTHLY_RENDER_CAP` -- fair-use renders a month on Own Keys. */
 export const OWN_KEYS_RENDER_CAP = 40
 
-/** `core/pricing.FREE_MONTHLY_REFILL` / `FREE_CREDIT_CAP`: Free gets +refill a month, up to cap. */
-export const FREE_REFILL = {
-  monthly: 10,
-  cap: 40,
+export function renderLimitReached(usage?: { renders_limit?: number | null; renders_used?: number | null }) {
+  return usage?.renders_limit != null && usage.renders_used != null && usage.renders_used >= usage.renders_limit
+}
+
+export function spendableCredits(usage?: {
+  credits_total?: number | null
+  credits_remaining?: number | null
+  credits_topup?: number | null
+}) {
+  if (usage?.credits_total != null) return usage.credits_total
+  if (usage?.credits_remaining == null) return null
+  return usage.credits_remaining + (usage.credits_topup ?? 0)
+}
+
+export const FREE_LIMITS = {
+  shortSeconds: 60,
+  longMinutes: 5,
+}
+
+export function stockOutputs(plan: string): string {
+  const videos = perMonth(plan, UNIT_CREDITS.longformStock)
+  return `${perMonth(plan, UNIT_CREDITS.shortStock)} stock Shorts or ${videos} standard video${videos === 1 ? '' : 's'}`
 }
 
 /** `core/pricing.PLAN_PRICE_ANNUAL_USD` -- yearly price; credits are still granted monthly. */
@@ -125,6 +143,19 @@ export const ANIMATED_EPISODE = {
   /*  * `episode_quote(24, 1.0)` -- every scene animated with Kling 4.0 Flash at 720p. */
   fullCredits: 642,
 } as const
+
+export const CREATOR_EXAMPLE = {
+  shorts: 30,
+  videos: 4,
+  get credits() { return this.shorts * UNIT_CREDITS.shortStock + this.videos * UNIT_CREDITS.longformStock },
+}
+
+export const CREATOR_OUTCOME = `Publish a Short every day and a long video every week for $${PLAN_PRICE_USD.starter}/month.`
+export const CREATOR_SETTINGS = 'With stock footage and standard narration. Premium options cost extra credits.'
+
+export const OWN_KEY_CHARGES = `Creator, Pro and Studio already support optional API keys. Own Keys is a separate subscription, not an add-on. Top-ups do not add renders to its monthly limit. Your providers bill you directly for use of your keys. Stock renders on credit plans keep their quoted price. For own-key animation, hosted services still cost credits. Creator adds a ${UNIT_CREDITS.byokPlatformFee}-credit platform fee per episode or animated Short; other paid plans waive that fee.`
+
+export const OWN_KEYS_DESCRIPTION = `Own Keys costs $${PLAN_PRICE_USD.own_keys}/month or $${PLAN_PRICE_ANNUAL_USD.own_keys}/year for ${channelPhrase('own_keys')} and up to ${OWN_KEYS_RENDER_CAP} renders a month. Connect a Claude, OpenAI or Gemini API key for scripts. Provider bills are separate. There are no included hosted credits. Top-ups pay for supported hosted services, not extra renders.`
 
 /** How many of a unit a plan's monthly allowance buys. */
 export function perMonth(

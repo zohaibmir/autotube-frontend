@@ -1,10 +1,12 @@
 import React, { useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Film, Upload, Sparkles, Music, CheckCircle2, Loader2, X, ChevronRight } from 'lucide-react'
 import { useCreateStore, type VisualSource, type ArtStyle, type ImageProvider } from '@store/create'
 import { channelProfilesApi, musicApi, visualsApi } from '@api/services'
 import { useToast } from '@components/Toast'
+import { useFreePlan } from '@hooks/useFreePlan'
+import { upgradeHref } from '@lib/planBlock'
 
 const ART_STYLES: { id: ArtStyle; label: string; bestFor: string; image: string }[] = [
   { id: 'anime',          label: 'Anime Dream',      bestFor: 'Anime, fantasy & action stories',        image: '/art-styles/anime.jpg' },
@@ -28,6 +30,7 @@ function SourceCard({
   label,
   description,
   badge,
+  expanded,
   onClick,
 }: {
   active: boolean
@@ -36,23 +39,26 @@ function SourceCard({
   label: string
   description: string
   badge?: string
+  expanded?: boolean
   onClick: () => void
 }) {
   return (
     <button
       onClick={onClick}
       disabled={disabled}
+      aria-pressed={expanded == null ? active : undefined}
+      aria-expanded={expanded}
       className={[
-        'text-left border rounded-lg p-4 transition-colors relative',
+        'text-left border rounded-lg p-4 transition-colors relative min-w-0',
         disabled
-          ? 'border-[#E5E5E5] bg-[#FAFAFA] opacity-50 cursor-not-allowed'
+          ? 'border-dashed border-[#D4D4D4] bg-[#FAFAFA] cursor-not-allowed'
           : active
           ? 'border-[#0A0A0A] bg-[#FAFAFA]'
           : 'border-[#E5E5E5] hover:border-[#D4D4D4]',
       ].join(' ')}
     >
       {badge && (
-        <span className="absolute top-3 right-3 text-[9px] font-bold tracking-widest uppercase bg-[#F5F5F5] text-[#A3A3A3] px-1.5 py-0.5 rounded">
+        <span className="absolute top-3 right-3 text-[10px] font-semibold bg-sky-50 text-sky-800 px-1.5 py-0.5 rounded">
           {badge}
         </span>
       )}
@@ -124,6 +130,7 @@ function UploadDropzone({
 // ─── Visuals Page ─────────────────────────────────────────────────────────────
 
 export default function VisualsPage() {
+  const free = useFreePlan()
   const navigate = useNavigate()
   const toast    = useToast()
   const {
@@ -134,6 +141,7 @@ export default function VisualsPage() {
   } = useCreateStore()
 
   const [uploading, setUploading] = useState(false)
+  const [previewStyles, setPreviewStyles] = useState(false)
   const [fileName, setFileName]   = useState<string | null>(null)
   const [musicUploading, setMusicUploading] = useState(false)
   const [musicFileName, setMusicFileName]   = useState<string | null>(null)
@@ -182,11 +190,11 @@ export default function VisualsPage() {
   }
 
   const handleContinue = () => {
-    if (visualSource === 'custom_video' && !visualCustomVideoPath) {
+    if (!free && visualSource === 'custom_video' && !visualCustomVideoPath) {
       toast.error('Upload a background video first, or switch to Stock footage')
       return
     }
-    if (visualSource === 'ai_image' && !artStyle) {
+    if (!free && visualSource === 'ai_image' && !artStyle) {
       toast.error('Pick an art style first, or switch to Stock footage')
       return
     }
@@ -198,7 +206,7 @@ export default function VisualsPage() {
       toast.error('Choose an uploaded track, or change the background music option')
       return
     }
-    if (musicMode === 'generate') {
+    if (!free && musicMode === 'generate') {
       toast.error('Preview and use the generated track before continuing')
       return
     }
@@ -212,43 +220,47 @@ export default function VisualsPage() {
       <div className="mb-5">
         <h1 className="text-[18px] font-semibold text-[#0A0A0A] mb-1">Visuals</h1>
         <p className="text-[13px] text-[#737373]">
-          Choose what plays behind your narration. Stock footage matches each scene automatically -
-          or bring your own background video.
+          Stock footage matches each scene automatically.
+          {free ? <> Stock is included on Free. <Link className="underline font-medium text-sky-800" to={upgradeHref('starter')}>Compare Creator</Link> for custom footage, AI images and generated music.</> : ' Or bring your own background video.'}
         </p>
       </div>
 
       {/* Video source picker */}
-      <div className="grid grid-cols-3 gap-3 mb-5">
+      <div className="grid sm:grid-cols-3 gap-3 mb-5">
         <SourceCard
-          active={visualSource === 'stock'}
+          active={free || visualSource === 'stock'}
           icon={<Film size={16} strokeWidth={1.5} />}
           label="Stock footage"
           description="Auto-matched photos/clips per scene. Default, no setup needed."
           onClick={() => handlePick('stock')}
         />
         <SourceCard
-          active={visualSource === 'custom_video'}
+          active={!free && visualSource === 'custom_video'}
+          disabled={free}
+          badge={free ? 'Creator' : undefined}
           icon={<Upload size={16} strokeWidth={1.5} />}
           label="Upload your own video"
           description="Loops your footage under the whole narration - your content, your rights."
           onClick={() => handlePick('custom_video')}
         />
         <SourceCard
-          active={visualSource === 'ai_image'}
+          active={!free && visualSource === 'ai_image'}
+          expanded={free ? previewStyles : undefined}
+          badge={free ? 'Creator' : undefined}
           icon={<Sparkles size={16} strokeWidth={1.5} />}
-          label="AI-generated images"
-          description={`Consistent art style, generated once per scene group (max ${MAX_AI_IMAGES_PER_VIDEO}/video) — cost stays predictable no matter how long the video is.`}
-          onClick={() => handlePick('ai_image')}
+          label={free ? 'Preview AI styles' : 'AI-generated images'}
+          description={free ? 'Explore sample images without spending credits or changing your stock video.' : `Generate a consistent art style across scenes, up to ${MAX_AI_IMAGES_PER_VIDEO} images per video.`}
+          onClick={() => free ? setPreviewStyles(open => !open) : handlePick('ai_image')}
         />
       </div>
 
       {/* Inline art-style picker for AI-generated images */}
-      {visualSource === 'ai_image' && (
+      {(free ? previewStyles : visualSource === 'ai_image') && (
         <div className="mb-6">
-          <div className="flex items-center justify-between mb-2">
-            <p className="text-[11px] font-medium text-[#525252]">Art style</p>
-            <p className="text-[11px] text-[#A3A3A3]">
-              Up to {MAX_AI_IMAGES_PER_VIDEO} images/video · ~$0.04 each · ≈${(MAX_AI_IMAGES_PER_VIDEO * 0.04).toFixed(2)} max
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <p className="text-xs font-medium text-[#525252]">{free ? 'Creator samples · Stock footage is still selected' : 'Art style'}</p>
+            <p className="text-xs text-[#525252]">
+              Up to {MAX_AI_IMAGES_PER_VIDEO} images/video · Costs depend on the provider and whose key you use.
             </p>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -256,10 +268,11 @@ export default function VisualsPage() {
               <button
                 key={s.id}
                 onClick={() => setArtStyle(s.id)}
+                disabled={free}
                 title={s.bestFor}
                 className={[
                   'relative rounded-lg overflow-hidden border-2 transition-colors group text-left',
-                  artStyle === s.id ? 'border-[#0A0A0A]' : 'border-transparent hover:border-[#D4D4D4]',
+                  !free && artStyle === s.id ? 'border-[#0A0A0A]' : 'border-transparent enabled:hover:border-[#D4D4D4]',
                 ].join(' ')}
               >
                 <img
@@ -268,7 +281,7 @@ export default function VisualsPage() {
                   className="w-full aspect-[4/3] object-cover"
                   loading="lazy"
                 />
-                {artStyle === s.id && (
+                {!free && artStyle === s.id && (
                   <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-[#0A0A0A] text-white flex items-center justify-center">
                     <CheckCircle2 size={13} strokeWidth={2} />
                   </span>
@@ -282,7 +295,7 @@ export default function VisualsPage() {
           </div>
 
           {/* AI image provider picker — per-video override of the platform/channel default */}
-          <div className="mt-4">
+          {!free && <div className="mt-4">
             <p className="text-[11px] font-medium text-[#525252] mb-2">Image provider</p>
             <select
               value={imageProvider}
@@ -291,18 +304,18 @@ export default function VisualsPage() {
             >
               <option value="">Platform default</option>
               <option value="openai">OpenAI gpt-image-1 (paid)</option>
-              <option value="replicate">Replicate Flux/SDXL (paid, cheaper)</option>
+              <option value="replicate">Replicate Flux/SDXL (paid)</option>
               <option value="pollinations">Pollinations.ai (free)</option>
             </select>
             <p className="text-[11px] text-[#A3A3A3] mt-1">
               Overrides the channel default. Empty uses the channel's choice (or the platform default).
             </p>
-          </div>
+          </div>}
         </div>
       )}
 
       {/* Inline dropzone for custom video */}
-      {visualSource === 'custom_video' && (
+      {!free && visualSource === 'custom_video' && (
         <div className="mb-6">
           <UploadDropzone
             accept="video/mp4,video/quicktime,video/webm,video/x-matroska"
@@ -346,16 +359,18 @@ export default function VisualsPage() {
               onClick={() => setMusicSelection(opt)}
               disabled={
                 (opt === 'platform' && musicCatalogue?.enabled === false)
-                ||                 (opt === 'upload' && musicCatalogue?.uploads_enabled === false)
+                || (opt === 'upload' && musicCatalogue?.uploads_enabled === false)
+                || (free && opt === 'generate')
               }
               className={[
                 'h-8 px-3 text-[12px] font-medium rounded border transition-colors',
-                opt === musicMode
-                  ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
-                  :                   'bg-white border-[#E5E5E5] text-[#525252] hover:border-[#D4D4D4] disabled:opacity-40 disabled:cursor-not-allowed',
+                free && opt === 'generate' ? 'bg-sky-50 text-sky-800 border-sky-100 cursor-not-allowed'
+                  : opt === musicMode
+                    ? 'bg-[#0A0A0A] text-white border-[#0A0A0A]'
+                    : 'bg-white border-[#E5E5E5] text-[#525252] hover:border-[#D4D4D4] disabled:opacity-40 disabled:cursor-not-allowed',
               ].join(' ')}
             >
-              {label}
+              {label}{free && opt === 'generate' && ' · Creator'}
             </button>
           ))}
         </div>
@@ -448,7 +463,7 @@ export default function VisualsPage() {
             />
           </div>
         )}
-        {musicMode === 'generate' && (
+        {!free && musicMode === 'generate' && (
           <div className="rounded-lg border border-[#E5E5E5] bg-[#FAFAFA] p-4 space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <label className="block text-[11px] text-[#525252]">

@@ -8,7 +8,10 @@ import {
 } from 'lucide-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useDashboardJobs, usePipelineStatus, useChannels } from '@hooks/useJobs'
-import { byokApi, analyticsApi } from '@api/services'
+import { byokApi, analyticsApi, billingApi } from '@api/services'
+import { upgradeHref } from '@lib/planBlock'
+import { CREATOR_EXAMPLE, CREATOR_OUTCOME, CREATOR_SETTINGS, PLAN_CREDITS, UNIT_CREDITS, perMonth, spendableCredits } from '@lib/creditCosts'
+import { purchaseUrl } from '@lib/purchaseIntent'
 import { useAuthStore } from '@store/auth'
 import { JobLifecycleBadge } from '@components/JobLifecycleBadge'
 
@@ -51,9 +54,11 @@ type ChecklistStep = {
 function OnboardingChecklist({
   steps,
   onDismiss,
+  note,
 }: {
   steps: ChecklistStep[]
   onDismiss: () => void
+  note?: string | null
 }) {
   const done  = steps.filter((s) => s.done).length
   const total = steps.length
@@ -80,10 +85,12 @@ function OnboardingChecklist({
           <X size={14} strokeWidth={1.5} />
         </button>
       </div>
+      {note && <p className="px-5 pt-3 text-[12px] text-[#525252]">{note}</p>}
       <div className="divide-y divide-[#F5F5F5]">
         {steps.map((step) => (
           <div
             key={step.id}
+            data-step={step.id}
             className="flex items-center gap-4 px-5 py-3"
           >
             {/* Circle check */}
@@ -127,6 +134,13 @@ function OnboardingChecklist({
 
 // ── Component ─────────────────────────────────────────────────────────────────
 export default function DashboardHome() {
+  const { data: usage, isLoading: usageLoading } = useQuery({
+    queryKey: ['billing-usage'],
+    queryFn: billingApi.usage,
+    refetchOnMount: 'always',
+  })
+  const free = usage?.plan === 'free'
+  const ownKeys = usage?.plan === 'own_keys'
   const user     = useAuthStore((s) => s.user)
   const userId   = user?.id ?? 'anon'
   const queryClient = useQueryClient()
@@ -137,8 +151,9 @@ export default function DashboardHome() {
   const { data: channels = [], isLoading: channelsLoading } = useChannels()
   // `keys` = what the account has stored; `readiness` = what will actually work (R4/F1).
   const { data: providerReadiness = {}, isLoading: readinessLoading }  = useQuery({
-    queryKey: ['byok-readiness'],
-    queryFn: () => byokApi.readiness('anthropic'),
+    queryKey: ['byok', 'readiness', ownKeys, userId],
+    queryFn: () => ownKeys ? byokApi.readiness() : byokApi.readiness('anthropic'),
+    enabled: !!usage,
     staleTime: 120_000,
   })
 
@@ -232,6 +247,10 @@ export default function DashboardHome() {
   //
   const anthropicReadiness = providerReadiness['anthropic']
   const hasApiKey   = anthropicReadiness?.usable === true
+  const scriptKeys = { anthropic: 'Claude', openai: 'OpenAI', gemini: 'Gemini' }
+  const scriptKey = Object.entries(scriptKeys).find(([service]) =>
+    providerReadiness[service]?.usable && providerReadiness[service]?.funding === 'byok',
+  )?.[1]
   const { data: profiles = [], isLoading: profilesLoading } = useChannels(false, true)
   const identity = profiles.find(ch => ch.default_format && ch.niche && ch.audience && ch.tone && ch.category_id && ch.language)
   const previewEntry = identity ? `/app/create/ideas?preview=1&channel=${encodeURIComponent(identity.slug)}` : '/app/create/setup'
@@ -257,15 +276,23 @@ export default function DashboardHome() {
   // problem at once. Before this, the label read "Give Vidora a way to write scripts" even when the plan
   // already provided one — an unnecessary BYOK instruction for exactly the cohort that needs nothing.
   const anthropicState = anthropicReadiness?.state
-  const scriptStep = anthropicState === 'platform'
+  const scriptStep = ownKeys
+    ? scriptKey
+      ? { label: `Using your own ${scriptKey} key`, sub: 'Your provider bills you for script generation' }
+      : { label: 'Connect a script API key', sub: 'Own Keys requires Claude, OpenAI or Gemini, even with purchased credits.' }
+    : anthropicState === 'platform'
     ? { label: 'Scripts are included with your plan', sub: 'No key needed — nothing to set up' }
     : anthropicState === 'user_key'
       ? { label: 'Using your own Anthropic key', sub: 'Your key pays for script generation' }
+      : free
+        ? anthropicState === 'needs_credits'
+          ? { label: 'Your script credits are used up', sub: 'Wait for your reset, top up or upgrade to Creator.' }
+          : { label: 'Script generation is unavailable', sub: 'Try again later. Free does not require a personal key.' }
       : anthropicState === 'needs_credits'
         ? { label: 'Top up credits, or add your own key', sub: providerNote }
         : { label: 'Give Vidora a way to write scripts', sub: providerNote }
 
-  const checklistSteps: ChecklistStep[] = [
+  const paidSteps: ChecklistStep[] = [
     {
       id:    'identity',
       label: 'Set up your channel identity',
@@ -279,8 +306,8 @@ export default function DashboardHome() {
       // short-balance user sees "top up" rather than everyone being told to add a key.
       label: scriptStep.label,
       sub:   scriptStep.sub,
-      done:  hasApiKey,
-      href:  '/app/settings',
+      done:  ownKeys ? !!scriptKey : hasApiKey,
+      href:  free ? '/app/billing' : '/app/settings',
     },
     {
       id:    'job',
@@ -298,9 +325,83 @@ export default function DashboardHome() {
     },
   ]
 
+  // Free: the steps that turn a sign-up into a creator who comes back — a first video made, published and
+  // scheduled — sized against the free allowance. Scripts are platform-funded on Free, so no key step.
+  const purchased = usage?.credits_topup ?? 0
+  const creditsLeft = spendableCredits(usage)
+  const shortCost = usage?.recipe_costs?.short_stock ?? UNIT_CREDITS.shortStock
+  const standardCost = usage?.recipe_costs?.longform_stock ?? UNIT_CREDITS.longformStock
+  const outOfCredits = creditsLeft != null && creditsLeft < shortCost
+  const refillDate = usage?.credits_reset_at
+    ? new Date(usage.credits_reset_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+    : null
+  const hasConnectedChannel = (channels as any[]).some(
+    (channel) => channel.channel_id && !['error', 'revoked', 'missing'].includes(channel.auth_status),
+  )
+  const scheduleTrial = usage?.schedule_trial
+  const firstMade = !!preview || totalJobs > 0
+  const firstFinished = preview?.status === 'done' || hasCreated
+  const finishedJobHref = preview?.status === 'done' ? `/app/jobs/${preview.job_id}` : '/app/jobs'
+  const freeSteps: ChecklistStep[] = [
+    paidSteps[0],
+    {
+      id:    'job',
+      label: 'Make your first video',
+      sub:   outOfCredits && !firstMade
+        ? 'Wait for your next allowance, buy credits or upgrade to Creator.'
+        : 'Pick a topic and let Vidora build it. A Short is the quickest start.',
+      done:  firstMade,
+      href:  outOfCredits && !firstMade ? upgradeHref('starter') : previewEntry,
+    },
+    {
+      id:    'preview',
+      label: 'Finish your first video',
+      sub:   'Open the completed job to review your render',
+      done:  firstFinished,
+      href:  preview ? `/app/jobs/${preview.job_id}` : previewEntry,
+    },
+    {
+      id:    'publish',
+      label: 'Publish it to YouTube',
+      sub:   hasConnectedChannel
+        ? 'Upload the finished video from its job page'
+        : 'Connect your YouTube channel, then upload the finished video',
+      done:  hasUploaded,
+      href:  hasConnectedChannel ? finishedJobHref : '/app/channels',
+    },
+    {
+      id:    'schedule',
+      label: 'Try your free scheduled post',
+      sub:   'Free includes one video published at an exact time you choose',
+      done:  scheduleTrial === 'booked' || scheduleTrial === 'used',
+      href:  '/app/calendar',
+    },
+  ]
+  const checklistSteps = free ? freeSteps : paidSteps
+  let freeNote = null
+  if (free && creditsLeft != null) {
+    const shorts = Math.floor(creditsLeft / shortCost)
+    const videos = Math.floor(creditsLeft / standardCost)
+    const outputs = [
+      shorts > 0 && `${shorts} stock Short${shorts === 1 ? '' : 's'}`,
+      videos > 0 && `${videos} standard video${videos === 1 ? '' : 's'}`,
+    ].filter(Boolean).join(' or ')
+    const gap = shortCost - creditsLeft
+    const balance = purchased > 0
+      ? `${creditsLeft} credit${creditsLeft === 1 ? '' : 's'} available: ${creditsLeft - purchased} included, ${purchased} purchased. Purchased credits never expire.`
+      : `${creditsLeft} free credit${creditsLeft === 1 ? '' : 's'} left.`
+    const capacity = outputs ? `Enough for ${outputs}.` : `You need ${gap} more credit${gap === 1 ? '' : 's'} for a stock Short.`
+    freeNote = `${balance} ${capacity} Free allowance resets ${refillDate ? `on ${refillDate}` : 'every 30 days'}.`
+  }
+  const challengeGoal = perMonth('free', shortCost)
+  const weeklyShorts = usage?.stock_shorts_last_week == null ? null : Math.min(usage.stock_shorts_last_week, challengeGoal)
+  const showCreator = free && !isAdmin && (
+    firstFinished || outOfCredits || (weeklyShorts ?? 0) > 0 || scheduleTrial === 'booked' || scheduleTrial === 'used'
+  )
+
   const allStepsDone      = checklistSteps.every((s) => s.done)
-  const onboardingReady   = !isLoading && !channelsLoading && !profilesLoading && !readinessLoading
-  const showChecklist     = onboardingReady && !checklistDismissed && !allStepsDone
+  const onboardingReady   = !isLoading && !channelsLoading && !profilesLoading && !readinessLoading && !usageLoading
+  const showChecklist     = onboardingReady && !!usage && !checklistDismissed && !allStepsDone
   const showFirstVidBanner = hasCreated && !firstVideoCelebrated
   const disconnectedChannel = (channels as any[]).find(
     (channel) => ['error', 'revoked'].includes(channel.auth_status) || (channel.channel_id && channel.auth_status === 'missing'),
@@ -389,7 +490,29 @@ export default function DashboardHome() {
         <OnboardingChecklist
           steps={checklistSteps}
           onDismiss={dismissChecklist}
+          note={freeNote}
         />
+      )}
+
+      {free && !isAdmin && weeklyShorts != null && (
+        <details className="app-surface px-5 py-4 text-sm">
+          <summary className="cursor-pointer font-semibold">
+            7-day Creator Challenge · {weeklyShorts} of {challengeGoal} stock Shorts rendered
+          </summary>
+          <progress className="w-full mt-3 accent-sky-700" aria-label="Stock Shorts rendered in the last seven days"
+            value={weeklyShorts} max={challengeGoal} />
+          <p className="mt-2 text-[#525252]">
+            {weeklyShorts >= challengeGoal ? 'Goal reached! Review your videos before publishing.' : 'Try one Short a day on a topic your viewers care about.'}
+            {' '}Counts completed stock renders in the last seven days, not uploads. Each uses {shortCost} credits
+            from your balance. Free includes {PLAN_CREDITS.free} every 30 days, not a daily refill.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-4">
+            <Link className="app-button app-button-primary" to={weeklyShorts >= challengeGoal ? '/app/jobs' : outOfCredits ? '/app/billing' : '/app/shorts'}>
+              {weeklyShorts >= challengeGoal ? 'Review jobs' : outOfCredits ? 'Check your balance' : 'Make a stock Short'}
+            </Link>
+            <Link className="underline" to="/blog/seven-day-shorts-challenge">See the seven-day guide</Link>
+          </div>
+        </details>
       )}
 
       {/* First-render banner. The heading used to read "First video published" while being driven by a
@@ -403,8 +526,7 @@ export default function DashboardHome() {
               <>
                 <p className="text-[13px] font-semibold text-[#15803D]">Your first video is on YouTube</p>
                 <p className="text-[12px] text-[#166534] mt-0.5">
-                  The pipeline rendered it and uploaded it. Keep the queue full to grow your channel
-                  consistently - check the Jobs page for the link.
+                  Open Jobs for the YouTube link. {free ? 'You can keep publishing manually on Free.' : 'Plan your next video in the queue.'}
                 </p>
               </>
             ) : (
@@ -425,6 +547,23 @@ export default function DashboardHome() {
             <X size={14} strokeWidth={1.5} />
           </button>
         </div>
+      )}
+
+      {showCreator && (
+        <section aria-label="Free and Creator" className="app-surface flex flex-col sm:flex-row sm:items-center gap-4 p-4 sm:p-5">
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-semibold text-sky-800 mb-1">Creator · Recurring schedules and bulk queues</p>
+            <h2 className="text-sm font-semibold">{CREATOR_OUTCOME}</h2>
+            <p className="mt-1 text-xs leading-relaxed text-[#525252]">
+              {CREATOR_SETTINGS} For example, {CREATOR_EXAMPLE.shorts} Shorts and {CREATOR_EXAMPLE.videos} long videos
+              use {CREATOR_EXAMPLE.credits} of {PLAN_CREDITS.starter} credits.
+            </p>
+            {!showChecklist && freeNote && <p className="mt-2 text-xs text-[#525252]">{freeNote}</p>}
+          </div>
+          <Link className="app-button app-button-secondary" to={purchaseUrl('/app/billing', { upgrade: 'starter', interval: 'month' })}>
+            Review Creator <ArrowRight size={14} />
+          </Link>
+        </section>
       )}
 
       {/* Active pipeline banner */}

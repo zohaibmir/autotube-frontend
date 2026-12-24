@@ -13,6 +13,7 @@ import { apiErrorMessage } from '@lib/apiError'
 import { pingExtension, linkExtension, linkFailureMessage } from '@lib/extension'
 import { API_KEY_GUIDES, STAGE_LABELS, formatProviderCost, hostedStages, type ProviderCost } from '@content/apiKeyGuides'
 import { UNIT_CREDITS } from '@lib/creditCosts'
+import { upgradeHref } from '@lib/planBlock'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -47,12 +48,14 @@ const SERVICES = API_KEY_GUIDES.map(g => ({ ...g, docUrl: g.consoleUrl }))
 function ServiceRow({
   service,
   isSet,
+  locked,
   cost,
   onSave,
   onRemove,
 }: {
   service: typeof SERVICES[0]
   isSet: boolean
+  locked: boolean
   cost?: ProviderCost
   onSave: (key: string) => Promise<void>
   onRemove: () => Promise<void>
@@ -110,6 +113,7 @@ function ServiceRow({
     <div className="border-b border-[#E5E5E5] last:border-b-0">
       <button
         onClick={() => setExpanded(!expanded)}
+        aria-expanded={expanded}
         className="w-full flex items-center gap-3 px-5 py-3.5 text-left hover:bg-[#FAFAFA] transition-colors"
       >
         <span className={`w-2 h-2 rounded-full flex-shrink-0 ${isSet ? 'bg-[#16A34A]' : 'bg-[#D4D4D4]'}`} />
@@ -117,20 +121,20 @@ function ServiceRow({
           <span className="text-[13px] font-medium text-[#0A0A0A]">{service.name}</span>
           <span className="text-[12px] text-[#A3A3A3] ml-2">{service.description}</span>
         </div>
-        <span className={`text-[11px] font-medium flex-shrink-0 ${isSet ? 'text-[#16A34A]' : 'text-[#A3A3A3]'}`}>
-          {isSet ? 'Connected' : 'Not set'}
+        <span className={`text-[11px] font-medium flex-shrink-0 ${locked ? 'text-sky-800' : isSet ? 'text-green-700' : 'text-[#525252]'}`}>
+          {locked ? (isSet ? 'Saved · inactive' : 'Paid plan') : isSet ? 'Connected' : 'Not set'}
         </span>
         <span className={`text-[#A3A3A3] text-[11px] ml-1 transition-transform inline-block ${expanded ? 'rotate-90' : ''}`}>›</span>
       </button>
 
       {expanded && (
         <div className="px-5 pb-4 bg-[#FAFAFA] border-t border-[#E5E5E5]">
-          {wan && <label className="block pt-3 text-xs">Singapore workspace ID
+          {!locked && wan && <label className="block pt-3 text-xs">Singapore workspace ID
             <input className="block mt-1 border rounded px-3 h-8 w-full" value={workspace}
               placeholder="Workspace for this DashScope key" onChange={e=>setWorkspace(e.target.value)} />
           </label>}
           <div className="flex items-center gap-2 mt-3">
-            <div className="relative flex-1">
+            {!locked && <><div className="relative flex-1">
               <input
                 type={show ? 'text' : 'password'}
                 value={value}
@@ -166,6 +170,7 @@ function ServiceRow({
                 {testing ? <Loader2 size={11} strokeWidth={1.5} className="animate-spin" /> : 'Test key'}
               </button>
             )}
+            </>}
             {isSet && (
               <button
                 onClick={handleRemove}
@@ -229,7 +234,7 @@ function APIKeysTab() {
     staleTime: 60 * 60_000,
     retry: false,
   })
-  const { data: usage } = useQuery({
+  const { data: usage, isLoading: loadingPlan, isError: planError, refetch: retryPlan } = useQuery({
     queryKey: ['billing-usage'],
     queryFn: () => billingApi.usage(),
     staleTime: 30_000,
@@ -262,14 +267,20 @@ function APIKeysTab() {
     <div>
       <div className="mb-5">
         <h2 className="text-[15px] font-semibold text-[#0A0A0A]">Service API Keys</h2>
-        <p className="text-[12px] text-[#525252] mt-1">
+        {plan === 'free' ? <p className="text-xs text-[#525252] mt-1">
+          Free uses Vidora’s keys. Browse supported providers below. On Creator you can use your own keys
+          alongside included credits. Your providers bill you separately.{' '}
+          <Link to={upgradeHref('starter')} className="underline font-medium text-sky-800">Compare Creator</Link>
+        </p> : plan && <p className="text-[12px] text-[#525252] mt-1">
           Your keys are encrypted and never exposed.{' '}
           {connectedCount > 0 && (
             <span className="text-[#16A34A]">{connectedCount} of {SERVICES.length} connected.</span>
           )}
-        </p>
+        </p>}
       </div>
-      {isLoading ? (
+      {planError || (!loadingPlan && !plan) ? (
+        <p role="alert" className="text-sm">Could not check your plan. <button className="underline" onClick={() => retryPlan()}>Retry</button></p>
+      ) : isLoading || loadingPlan ? (
         <div className="border border-[#E5E5E5] rounded-lg overflow-hidden">
           {SERVICES.map((s) => (
             <div key={s.id} className="h-12 border-b border-[#E5E5E5] last:border-b-0 px-5 flex items-center gap-3">
@@ -283,6 +294,7 @@ function APIKeysTab() {
           {SERVICES.map((service) => (
             <ServiceRow
               key={service.id}
+              locked={plan === 'free'}
               service={service}
               isSet={!!(status as Record<string, boolean>)[service.id]}
               cost={costs?.providers?.[service.id]}
@@ -292,18 +304,14 @@ function APIKeysTab() {
           ))}
         </div>
       )}
-      {!isLoading && (
+      {!isLoading && !planError && plan && plan !== 'free' && (
         <div className="mt-3 px-4 py-3 border border-[#E5E5E5] rounded-lg bg-[#FAFAFA] text-[12px] text-[#525252]">
-          <span className="font-medium text-[#0A0A0A]">What you still pay us for: </span>
-          {plan === 'free'
-            ? 'Free runs on our keys only. Own keys need a paid plan, including the Own Keys plan.'
-            : <>
-                {stillHosted.length === 0
-                  ? 'nothing per provider: every paid stage runs on your keys. Stock footage and the standard voice are free.'
-                  : `${stillHosted.map(s => STAGE_LABELS[s]).join(', ')} run on our keys and are charged in credits. Stock footage and the standard voice are free.`}
-                {plan === 'starter' && ` Starter adds a ${UNIT_CREDITS.byokPlatformFee}-credit platform fee to each run on your keys.`}
-                {plan === 'own_keys' && stillHosted.length > 0 && ' On Own Keys those stages draw on top-up credits.'}
-              </>}
+          <span className="font-medium text-[#0A0A0A]">How billing works: </span>
+          Your providers bill you directly for stages using your keys.
+          {stillHosted.length > 0 && ` Hosted services such as ${stillHosted.map(s => STAGE_LABELS[s]).join(', ')} can cost credits when used. Check the render quote.`}
+          {plan !== 'own_keys' && ' No second subscription is needed. Stock renders retain their quoted credit price.'}
+          {plan === 'starter' && ` Creator adds a ${UNIT_CREDITS.byokPlatformFee}-credit platform fee to own-key animation.`}
+          {plan === 'own_keys' && ' Own Keys requires a script API key. Top-ups pay for hosted extras, not additional renders.'}
         </div>
       )}
     </div>
@@ -637,7 +645,7 @@ function ScriptModelPanel() {
       <div className="px-5 py-4">
         <p className="text-[12px] text-[#525252] mb-3">
           Which AI writes your scripts. Premium models write richer scripts and cost a few more credits per
-          episode; with your own key for that provider there is no extra charge.
+          episode. With your own script key, your provider bills you directly. The render quote still applies.
         </p>
         <label className="flex items-start gap-2.5 py-1.5 cursor-pointer">
           <input
@@ -1639,6 +1647,12 @@ function NotificationsTab() {
     saveMutation.mutate({ ...updated, email_override: emailInput.trim() || null })
   }
 
+  const handleLifecycleToggle = () => {
+    const updated = { ...local, lifecycle_emails: !(local.lifecycle_emails ?? true) }
+    setLocal(updated)
+    saveMutation.mutate({ ...updated, email_override: emailInput.trim() || null })
+  }
+
   const handleEmailBlur = () => {
     const updated = { ...local, email_override: emailInput.trim() || null }
     setLocal(updated)
@@ -1725,6 +1739,31 @@ function NotificationsTab() {
         ))}
       </div>
 
+      {/* Lifecycle emails (api/services/lifecycle_emails.py) */}
+      <div className="flex items-center justify-between gap-4 bg-white border border-[#E5E5E5] rounded-md px-5 py-4">
+        <div>
+          <p className="text-[13px] font-medium text-[#0A0A0A]">Tips and credit reminders</p>
+          <p className="mt-0.5 text-[11px] text-[#A3A3A3]">
+            Getting-started help and a heads-up before your credits run out. Billing notices are always sent.
+          </p>
+        </div>
+        <button
+          role="switch"
+          aria-label="Tips and credit reminder emails"
+          aria-checked={local.lifecycle_emails ?? true}
+          onClick={handleLifecycleToggle}
+          className={[
+            'relative inline-flex h-5 w-9 items-center rounded-full transition-colors flex-shrink-0',
+            (local.lifecycle_emails ?? true) ? 'bg-[#0A0A0A]' : 'bg-[#E5E5E5]',
+          ].join(' ')}
+        >
+          <span className={[
+            'inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform',
+            (local.lifecycle_emails ?? true) ? 'translate-x-4' : 'translate-x-1',
+          ].join(' ')} />
+        </button>
+      </div>
+
       {/* Email override */}
       <div className="bg-white border border-[#E5E5E5] rounded-md p-5">
         <label className="block text-[12px] font-semibold text-[#0A0A0A] mb-1.5">
@@ -1773,15 +1812,10 @@ function _initials(name: string, email: string): string {
 }
 
 // Must cover every plan id core/metering.PLAN_CREDITS knows about, otherwise a
-// Starter/Studio/Agency customer sees their raw plan id instead of a label.
+// Creator/Studio/Agency customer sees their raw plan id instead of a label.
 const PLAN_LABELS: Record<string, string> = {
-  free: 'Free', starter: 'Starter', pro: 'Pro', studio: 'Studio',
+  free: 'Free', own_keys: 'Own Keys', starter: 'Creator', pro: 'Pro', studio: 'Studio',
   agency: 'Agency', enterprise: 'Enterprise', unlimited: 'Unlimited',
-}
-// Credit allowance per plan (0 = unmetered). Videos are no longer the currency.
-const PLAN_CREDITS: Record<string, number> = {
-  free: 40, starter: 300, pro: 900, studio: 2200, agency: 8000,
-  enterprise: 0, unlimited: 0,
 }
 
 function AccountTab() {
@@ -1806,7 +1840,7 @@ function AccountTab() {
   const profile = profileData?.profile
 
   // Credits are the currency now; the profile's video counter is dead.
-  const { data: creditsUsage } = useQuery({
+  const { data: creditsUsage, isError: usageError } = useQuery({
     queryKey: ['billing-usage'],
     queryFn: () => billingApi.usage(),
     staleTime: 30_000,
@@ -1866,14 +1900,10 @@ function AccountTab() {
   }
 
   const email = profile?.email || ''
-  const plan  = profile?.plan  || 'free'
-  // Credits, not videos: `videos_used_this_month` is no longer incremented by
-  // anything, so this bar used to sit at 0 forever.
-  const allowance = PLAN_CREDITS[plan] ?? 40
-  const remaining = creditsUsage?.credits_remaining ?? null
-  const unlimitecredits = allowance === 0
-  const used = remaining != null ? Math.max(0, allowance - remaining) : 0
-  const usagePct = (!unlimitecredits && allowance > 0) ? Math.min(100, Math.round(used / allowance * 100)) : 0
+  const plan = creditsUsage?.plan ?? profile?.plan ?? 'free'
+  const renderMeter = creditsUsage?.renders_limit != null
+  const allowance = creditsUsage?.renders_limit ?? creditsUsage?.plan_credits
+  const used = renderMeter ? creditsUsage?.renders_used : creditsUsage?.used
 
   return (
     <div className="max-w-xl space-y-6">
@@ -1923,22 +1953,23 @@ function AccountTab() {
           </div>
         </div>
 
-        {/* Credit bar (hidden for unmetered plans) */}
-        {!unlimitecredits && (
+        {usageError && <p role="alert" className="text-xs text-red-700">Could not load usage. <Link to="/app/billing" className="underline">Retry in Billing</Link></p>}
+        {creditsUsage && allowance != null && allowance > 0 && used != null && (
           <div>
-            <div className="flex justify-between text-[11px] text-[#A3A3A3] mb-1.5">
-              <span>Credits used this period</span>
+            <div className="flex justify-between text-[11px] text-[#525252] mb-1.5">
+              <span>{renderMeter ? 'Renders' : 'Credits'} used this period</span>
               <span className="tabular-nums text-[#0A0A0A] font-medium">
                 {used} / {allowance}
-                {remaining != null && <span className="text-[#A3A3A3] font-normal"> · {remaining} left</span>}
+                {!renderMeter && creditsUsage.credits_remaining != null && <span className="font-normal"> · {creditsUsage.credits_remaining} left</span>}
               </span>
             </div>
             <div className="h-1.5 bg-[#F5F5F5] rounded-full overflow-hidden">
               <div
-                className={`h-full rounded-full transition-all ${usagePct >= 90 ? 'bg-[#BE123C]' : 'bg-[#0A0A0A]'}`}
-                style={{ width: `${usagePct}%` }}
+                className={`h-full rounded-full transition-all ${creditsUsage.pct >= 90 ? 'bg-[#BE123C]' : 'bg-[#0A0A0A]'}`}
+                style={{ width: `${Math.min(100, creditsUsage.pct)}%` }}
               />
             </div>
+            {!!creditsUsage.credits_topup && <p className="text-xs text-[#525252] mt-2">{creditsUsage.credits_topup} purchased credits</p>}
           </div>
         )}
       </div>

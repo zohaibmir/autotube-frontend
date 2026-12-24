@@ -63,7 +63,7 @@ export default function PipelinePreview() {
           <p className="font-semibold text-[#191919]" style={{ fontSize: 13.5, lineHeight: 1.4, marginTop: 7 }}>
             Why the ocean is getting warmer
           </p>
-          <dl className="grid grid-cols-2 lg:grid-cols-1" style={{ gap: '8px 16px', marginTop: 14 }}>
+          <dl className="hidden grid-cols-2 md:grid lg:grid-cols-1" style={{ gap: '8px 16px', marginTop: 14 }}>
             <div><dt className="text-[#69645D]" style={{ fontSize: 10 }}>Format</dt><dd className="text-[#36332E]" style={{ fontSize: 11.5 }}>Long form · 16:9</dd></div>
             <div><dt className="text-[#69645D]" style={{ fontSize: 10 }}>Language</dt><dd className="text-[#36332E]" style={{ fontSize: 11.5 }}>English</dd></div>
             <div><dt className="text-[#69645D]" style={{ fontSize: 10 }}>Visibility</dt><dd className="text-[#36332E]" style={{ fontSize: 11.5 }}>Review first</dd></div>
@@ -85,20 +85,20 @@ export default function PipelinePreview() {
             {STAGES.map((stage, i) => (
               <div
                 key={stage.label}
-                className="border border-[#E0DDD6] bg-white"
+                className="public-preview-stage border border-[#E0DDD6] bg-white"
                 style={{ padding: '9px 10px', borderRadius: 6, boxShadow: stage.state === 'running' ? 'inset 0 0 0 1px #006AA7' : undefined }}
               >
                 <div className="flex items-center" style={{ gap: 8 }}>
                   <StateIcon state={stage.state} />
-                  <span className="font-medium text-[#292722]" style={{ fontSize: 11.5 }}>{stage.label}</span>
+                  <span className="font-medium text-[#292722]" style={{ fontSize: 12 }}>{stage.label}</span>
                   <span className="ml-auto text-[#69645D]" style={{ fontSize: 9.5 }}>{String(i + 1).padStart(2, '0')}</span>
                 </div>
-                <p className="text-[#777168]" style={{ fontSize: 9.5, lineHeight: 1.4, marginTop: 7 }}>{stage.detail}</p>
+                <p className="text-[#6C665E]" style={{ fontSize: 11, lineHeight: 1.4, marginTop: 7 }}>{stage.detail}</p>
               </div>
             ))}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-[1.05fr_0.95fr]" style={{ gap: 8, marginTop: 8 }}>
+          <div className="hidden grid-cols-1 md:grid md:grid-cols-[1.05fr_0.95fr]" style={{ gap: 8, marginTop: 8 }}>
             <div className="border border-[#E0DDD6]" style={{ padding: 11, borderRadius: 6 }}>
               <div className="flex items-center" style={{ gap: 6 }}>
                 <Sparkles size={12} color="#006AA7" />

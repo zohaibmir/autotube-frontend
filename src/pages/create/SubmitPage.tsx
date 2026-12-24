@@ -1,4 +1,7 @@
 import { useLongDuration } from "@components/LongDurationSelect"
+import { PLAN_CREDITS, PLAN_PRICE_USD, renderLimitReached, spendableCredits } from '@lib/creditCosts'
+import { purchaseUrl } from '@lib/purchaseIntent'
+import { apiErrorMessage } from '@lib/apiError'
 import { useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { CheckCircle2, Loader2, ListOrdered, Plus, Zap, ArrowRight, Clapperboard } from 'lucide-react'
@@ -15,7 +18,7 @@ export default function SubmitPage() {
   const toast     = useToast()
   const {
     selectedTopic, scriptContent, seoPackage, channelSlug, contentType,
-    thumbnailData, voiceId, visualSource, visualCustomVideoPath, artStyle, imageProvider, bgMusicPath,
+    thumbnailData, voiceId, visualSource: selectedSource, visualCustomVideoPath, artStyle, imageProvider, bgMusicPath,
     musicMode, musicTrackId, musicAssetId, musicVolumeDb, reset,
     shortsDurationSeconds, setShortsDurationSeconds, longDurationMinutes,
   } = useCreateStore()
@@ -34,7 +37,6 @@ export default function SubmitPage() {
   })
   const [shortsCountOverride, setShortsCount] = useState<number | undefined>()
   const [shortsModeOverride, setShortsMode] = useState<'separate' | 'extract' | undefined>()
-  const shortsCount = shortsCountOverride ?? channelDefaults?.profile.default_companion_shorts_count ?? 0
   const shortsMode = shortsModeOverride ?? (channelDefaults?.profile.default_companion_shorts_mode === 'extract' ? 'extract' : 'separate')
   const [done, setDone]  = useState(false)
   // Snapshot of isShort at the moment of successful submission - the done
@@ -42,7 +44,6 @@ export default function SubmitPage() {
   // (and its contentType) gets reset right after success (see onSuccess).
   const [doneWasShort, setDoneWasShort] = useState(false)
   const [doneJobId, setDoneJobId] = useState<string | null>(null)
-  const [checkingOut, setCheckingOut] = useState(false)
   // W8: backend 402 insufficient_credits → full-page upgrade gate.
   const [creditGate, setCreditGate] = useState<{
     cost_credits: number
@@ -57,12 +58,15 @@ export default function SubmitPage() {
   // that will actually be charged. Reading `recipe_costs.longform_stock` here -- what this used to do --
   // showed a *recipe* as if it were a price, and was wrong for a premium voice and meaningless for an
   // animated channel, where no fixed price exists until the script does.
-  const { data: usageData } = useQuery({
+  const { data: usageData, refetch: refreshUsage } = useQuery({
     queryKey: ['billing-usage'],
     queryFn: () => billingApi.usage(),
     staleTime: 30_000,
     retry: false,
   })
+  const free = usageData?.plan === 'free'
+  const shortsCount = free ? 0 : shortsCountOverride ?? channelDefaults?.profile.default_companion_shorts_count ?? 0
+  const visualSource = free ? 'stock' : selectedSource
   const musicSelection: MusicSelection = musicMode === 'platform' && musicTrackId
     ? { mode: 'platform', trackId: musicTrackId, ...(musicVolumeDb == null ? {} : { volumeDb: musicVolumeDb }) }
     : musicMode === 'upload' && musicAssetId
@@ -76,16 +80,15 @@ export default function SubmitPage() {
     shortsMode,
     long_duration_minutes: longDuration.minutes,
     visualSource: visualSource !== 'stock' ? visualSource : undefined,
+    imageProvider: visualSource === 'ai_image' ? imageProvider || undefined : undefined,
     bgMusicPath: bgMusicPath || undefined,
     musicSelection,
     voice_id: voiceId || undefined,
     language: strategy?.language || undefined,
   }
   const { data: quote, isLoading: quoteLoading } = useQuery({
-    queryKey: ['pipeline-quote', quotePayload],
+    queryKey: ['byok', 'pipeline-quote', usageData?.plan, usageData?.renders_used, usageData?.credits_total, quotePayload],
     queryFn: () => jobsApi.quote(quotePayload),
-    // Re-quote only when the configuration changes: the server resolves it from channel profile and
-    // platform config, so nothing on this screen invalidates it.
     staleTime: 60_000,
     retry: false,
     // A quote that fails to load must not block submitting -- `/run` is the real gate.
@@ -95,18 +98,25 @@ export default function SubmitPage() {
   // The Shorts path is a different pipeline (`shortsApi.scriptRun`) with its own recipe, so the long-form
   // quote does not describe it. Kept as-is rather than replaced with a number that would be about the wrong
   // job; wiring Shorts into the quote is separate work.
-  const shortCost = usageData?.recipe_costs?.short_stock ?? null
+  const ownKeys = usageData?.plan === 'own_keys'
+  const unmetered = ['unlimited', 'enterprise'].includes(usageData?.plan ?? '')
+  const shortCost = unmetered || ownKeys ? 0 : usageData?.recipe_costs?.short_stock ?? null
+  const blockers = isShort ? [] : quote?.readiness.blockers ?? []
+  const atRenderLimit = ownKeys && (
+    renderLimitReached(usageData) || blockers.some(blocker => blocker.error_code === 'own_keys_render_cap')
+  )
+  const needsScriptKey = ownKeys && blockers.some(blocker => blocker.error_code === 'own_keys_missing_key')
+  const ownKeysBlocked = mode === 'run' && (atRenderLimit || needsScriptKey)
 
   // `mode === 'measured'` means the figure is a floor, not a total, and `affordable: null` means the
   // balance could not be read. Neither is rendered as a fact below.
   const quotedCredits = quote?.pricing.credits ?? null
   const pricedCredits = isShort ? shortCost : quotedCredits
   const isMeasured = !isShort && quote?.pricing.mode === 'measured'
-  const creditsRemaining = quote?.pricing.credits_remaining ?? usageData?.credits_remaining ?? null
-  const cannotAfford =
-    mode === 'run' &&
-    !isShort &&
-    quote?.pricing.affordable === false
+  const creditsRemaining = spendableCredits(usageData) ?? (isShort ? null : spendableCredits(quote?.pricing))
+  const cannotAfford = mode === 'run' && !unmetered && (isShort
+    ? shortCost != null && creditsRemaining != null && shortCost > creditsRemaining
+    : quote?.pricing.affordable === false)
 
   const topic = selectedTopic?.topic ?? ''
   const title = seoPackage?.selectedTitle ?? topic
@@ -215,13 +225,14 @@ export default function SubmitPage() {
       const detail = err?.response?.data?.detail
       if (err?.response?.status === 402 && detail?.code === 'insufficient_credits') {
         // W8: structured credits 402 from the pre-render gate
+        void refreshUsage()
         setCreditGate({
           cost_credits: detail.cost_credits,
           credits_remaining: detail.credits_remaining,
           message: detail.message,
         })
       } else {
-        toast.error('Submission failed - try again')
+        toast.error(apiErrorMessage(err, 'Submission failed - try again'))
       }
     },
   })
@@ -266,17 +277,6 @@ export default function SubmitPage() {
 
   // ── Credit gate (W8) ─────────────────────────────────────────────────────────
   if (creditGate) {
-    const handleUpgrade = async () => {
-      setCheckingOut(true)
-      try {
-        const { checkout_url } = await billingApi.checkout('pro')
-        window.location.href = checkout_url
-      } catch {
-        toast.error('Could not start checkout - try again')
-        setCheckingOut(false)
-      }
-    }
-
     return (
       <div className="max-w-[480px] mx-auto px-6 py-16 flex flex-col items-center text-center">
         <div className="w-12 h-12 rounded-full bg-[#FEF3C7] flex items-center justify-center mb-5">
@@ -286,22 +286,21 @@ export default function SubmitPage() {
         <p className="text-[13px] text-[#525252] mb-6 max-w-xs">
           {creditGate.message ??
             `This render costs ${creditGate.cost_credits} credits and you have ${creditGate.credits_remaining}.`}{' '}
-          Upgrade to <strong>Pro</strong> for 900 credits/month, 5 channels, and all social platforms.
+          {free && <>Wait for your reset, buy a top-up or choose <strong>Creator</strong> for {PLAN_CREDITS.starter} credits/month.</>}
         </p>
 
-        <button
-          onClick={handleUpgrade}
-          disabled={checkingOut}
-          className="w-full h-10 bg-[#0A0A0A] text-white text-[13px] font-medium rounded hover:bg-[#262626] transition-colors disabled:opacity-40 flex items-center justify-center gap-2 mb-3"
+        {free && <Link
+          to={purchaseUrl('/app/billing', { upgrade: 'starter', interval: 'month' })}
+          className="app-button app-button-primary w-full mb-3"
         >
-          {checkingOut
-            ? <Loader2 size={14} strokeWidth={1.5} className="animate-spin" />
-            : <><Zap size={14} strokeWidth={1.5} /> Upgrade to Pro <ArrowRight size={13} strokeWidth={1.5} /></>
-          }
+          Review Creator · ${PLAN_PRICE_USD.starter}/month <ArrowRight size={13} strokeWidth={1.5} />
+        </Link>}
+        <button onClick={() => setCreditGate(null)} className="app-button app-button-secondary w-full mb-3">
+          Back to my draft
         </button>
         <Link
           to="/app/billing"
-          className="text-[12px] text-[#A3A3A3] hover:text-[#525252] transition-colors"
+          className="text-[12px] text-[#525252] underline"
         >
           View billing & usage →
         </Link>
@@ -411,7 +410,8 @@ export default function SubmitPage() {
       )}
 
       {/* The same companion settings apply to immediate and queued long-form videos. */}
-      {!isShort && (
+      {free && <p className="text-sm mb-4">Free renders one 720p video with stock visuals and standard narration. Use Calendar for your one scheduled post trial.</p>}
+      {!isShort && !free && (
         <div className="bg-white border border-[#E5E5E5] rounded-lg p-5 mb-6">
           <div className="flex items-center gap-2 mb-4">
             <Clapperboard size={14} strokeWidth={1.5} className="text-[#525252]" />
@@ -490,7 +490,7 @@ export default function SubmitPage() {
           the one the server's gate will apply (both read the same recipe decision). A *measured* job shows
           a floor with "from", because its clip count is not known until the script exists; quoting a total
           there would be inventing precision. */}
-      {(pricedCredits != null || quoteLoading) && (
+      {(ownKeys || pricedCredits != null || quoteLoading) && (
         <div className={`flex items-center justify-between gap-2 px-3 py-2 border rounded-md mb-3 text-[12px] ${
           cannotAfford
             ? 'bg-red-50 border-red-100 text-red-700'
@@ -498,17 +498,21 @@ export default function SubmitPage() {
         }`}>
           <span className="flex items-center gap-1.5">
             <Zap size={12} strokeWidth={1.5} className="flex-shrink-0" />
-            {quoteLoading && pricedCredits == null
+            {ownKeys
+              ? mode === 'queue'
+                ? 'Queued jobs use your Own Keys allowance when they render. Your key and quota are checked then.'
+                : 'Uses one Own Keys render. Your provider bills you directly. Hosted extras use purchased credits.'
+              : quoteLoading && pricedCredits == null
               ? 'Checking what this job costs…'
               : mode === 'queue' && !isShort
-                ? `Queued items spend ${isMeasured ? 'at least ' : ''}${pricedCredits} credits when they render on schedule.`
+                ? `Queued items spend ${isMeasured ? 'at least ' : ''}${pricedCredits} credits when they render.`
                 : `${isMeasured ? 'From ' : 'Uses '}${pricedCredits} credits${
                     creditsRemaining != null ? ` of your ${creditsRemaining}` : ''}${
                     isMeasured ? ' — the final total depends on the render' : ''}`}
           </span>
-          {cannotAfford && (
+          {cannotAfford && !ownKeysBlocked && (
             <Link to="/app/billing" className="text-[12px] font-medium underline hover:opacity-80 flex-shrink-0">
-              Upgrade
+              Upgrade or top up
             </Link>
           )}
         </div>
@@ -517,17 +521,19 @@ export default function SubmitPage() {
       {/* A blocker the server already knows about (a revoked channel, a missing credential). Shown before
           the button rather than after it fails, because the alternative is discovering it once the
           expensive work has started. */}
-      {!!quote?.readiness.blockers.length && (
-        <div className="flex items-start gap-2 px-3 py-2 border border-amber-200 bg-amber-50 text-amber-800 rounded-md mb-3 text-[12px]">
-          <span>
-            {quote.readiness.blockers[0]?.error || 'This configuration is not ready to run yet.'}
-          </span>
+      {(atRenderLimit || blockers.length > 0) && (
+        <div role="status" className="px-3 py-2 border border-amber-200 bg-amber-50 text-amber-800 rounded-md mb-3 text-[12px]">
+          {atRenderLimit
+            ? <>Monthly render limit reached. Top-ups do not add renders. Wait for renewal or <Link className="underline" to="/app/billing">switch plans</Link>.</>
+            : needsScriptKey
+              ? <><Link className="underline" to="/app/settings">Connect a script key</Link> in Settings to render on Own Keys.</>
+              : blockers[0]?.error || 'This configuration is not ready to run yet.'}
         </div>
       )}
 
       <button
         onClick={() => submitMutation.mutate()}
-        disabled={submitMutation.isPending || !topic || cannotAfford || (isShort && shortPrivacy === 'public' && !publicApproved)}
+        disabled={submitMutation.isPending || !topic || cannotAfford || ownKeysBlocked || (isShort && shortPrivacy === 'public' && !publicApproved)}
         className="w-full h-10 bg-[#0A0A0A] text-white text-[13px] font-medium rounded hover:bg-[#262626] transition-colors disabled:opacity-40 flex items-center justify-center gap-2"
       >
         {submitMutation.isPending

@@ -1,4 +1,6 @@
 import { DEFAULT_LONG_DURATION, LONG_DURATIONS } from "@components/LongDurationSelect"
+import { useFreePlan } from '@hooks/useFreePlan'
+import { FREE_LIMITS } from '@lib/creditCosts'
 import React, { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -88,23 +90,25 @@ function useQueueChannelDefaults(slug?: string) {
 function CompanionFields({value, onChange, defaults}: {
   value: CompanionOptions; onChange: (value: CompanionOptions) => void; defaults?: Record<string, any>
 }) {
-  const count = value.shortsCount ?? defaults?.default_companion_shorts_count
-  const defaultMinutes = defaults?.default_long_duration_minutes ?? DEFAULT_LONG_DURATION
+  const free = useFreePlan()
+  const max = free ? FREE_LIMITS.longMinutes : 20
+  const count = free ? 0 : value.shortsCount ?? defaults?.default_companion_shorts_count
+  const defaultMinutes = Math.min(max, defaults?.default_long_duration_minutes ?? DEFAULT_LONG_DURATION)
   return <div className="flex flex-wrap gap-3 items-end">
     <label className="text-[11px] text-[#525252]">Long-video length
       <select aria-label="Queue long-video length" className="block border rounded bg-white h-8 px-2 mt-1 text-[12px]" value={value.long_duration_minutes ?? ''}
         onChange={event => onChange({...value, long_duration_minutes: event.target.value === '' ? undefined : Number(event.target.value)})}>
         <option value="">Channel default ({defaultMinutes} min)</option>
-        {LONG_DURATIONS.map(minutes => <option key={minutes} value={minutes}>{minutes} min</option>)}
+        {LONG_DURATIONS.filter(m => m <= max).map(minutes => <option key={minutes} value={minutes}>{minutes} min</option>)}
       </select>
     </label>
-    <label className="text-[11px] text-[#525252]">Companion Shorts
+    {free ? <p className="text-xs">One video at a time on Free. Use Calendar for your one scheduled post trial.</p> : <label className="text-[11px] text-[#525252]">Companion Shorts
       <select aria-label="Companion Shorts count" className="block border rounded bg-white h-8 px-2 mt-1 text-[12px]" value={value.shortsCount ?? ''}
         onChange={event => onChange({...value, shortsCount: event.target.value === '' ? undefined : Number(event.target.value)})}>
         <option value="">Channel default{defaults?.default_companion_shorts_count != null ? ` (${defaults.default_companion_shorts_count})` : ''}</option>
         {[0, 1, 2, 3].map(n => <option key={n} value={n}>{n === 0 ? '0 — Long video only' : `${n} Short${n === 1 ? '' : 's'}`}</option>)}
       </select>
-    </label>
+    </label>}
     {count !== 0 && <label className="text-[11px] text-[#525252]">Shorts mode
       <select aria-label="Companion Shorts mode" className="block border rounded bg-white h-8 px-2 mt-1 text-[12px]" value={value.shortsMode ?? ''}
         onChange={event => onChange({...value, shortsMode: (event.target.value || undefined) as CompanionOptions['shortsMode']})}>

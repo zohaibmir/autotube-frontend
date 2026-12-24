@@ -2,8 +2,9 @@ import Navbar from '@components/Navbar'
 import Footer from '@components/Footer'
 import SEO from '@components/SEO'
 import { SUPPORT_EMAIL } from '@lib/site'
+import { OWN_KEY_CHARGES, OWN_KEYS_RENDER_CAP, PLAN_CREDITS } from '@lib/creditCosts'
 
-const LAST_UPDATED = '16 November 2026'
+const LAST_UPDATED = '24 December 2026'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // NOTE FOR MAINTAINERS
@@ -42,7 +43,8 @@ const SECTIONS: { heading: string; body: string[] }[] = [
   {
     heading: '4. Credits, plans and billing',
     body: [
-      'Rendering is metered in credits. Every plan includes a monthly credit allowance; additional credits can be purchased as one-off top-ups. Unused credits on paid plans roll over for one month, then expire. Free accounts receive a starting balance and a small monthly refill, up to a fixed cap; Free credits do not roll over beyond that cap. The Own Keys plan includes no credit allowance and a monthly render limit.',
+      `The Free allowance resets to ${PLAN_CREDITS.free} credits every 30 days. It replaces, rather than adds to, unused Free credits. Unused monthly credits on paid hosted plans roll over for one additional month, then expire. Purchased credits are separate: they survive renewals and plan changes but do not unlock paid features.`,
+      `Own Keys includes up to ${OWN_KEYS_RENDER_CAP} renders per month using your keys and no hosted credit allowance. You can buy credits for supported hosted services. Agency capacity and usage are agreed with sales.`,
       'The credit cost of a render is shown before you start it, and that is the amount charged. A render that fails is not charged.',
       'Paid plans are billed in advance through Stripe, monthly or yearly. On a yearly plan the credit allowance is still granted monthly. We do not store your card details. You can cancel at any time from your billing settings and you keep access until the end of the period you have paid for.',
       'First charges on any paid plan are covered by a 14-day money-back guarantee. Contact support within 14 days.',
@@ -51,7 +53,7 @@ const SECTIONS: { heading: string; body: string[] }[] = [
   {
     heading: '4a. Price, VAT and cancelling (EU and UK consumers)',
     body: [
-      'Prices are shown in US dollars. Where VAT or sales tax applies to your purchase it is added at checkout and displayed before you confirm payment, so the amount you agree to is the total you are charged. If you are a business in the EU with a valid VAT number you can enter it at checkout.',
+      `Prices are shown in US dollars. Review the total, including any applicable VAT or sales tax, before confirming payment. If you need a VAT number on your invoice, contact ${SUPPORT_EMAIL} before purchase.`,
       `If you are a consumer in the EU or UK you have a statutory right to withdraw from a purchase within 14 days, without giving a reason. To exercise it, email ${SUPPORT_EMAIL} within those 14 days; we will refund you to your original payment method within 14 days of your request.`,
       'One exception matters here. Digital content that you have already begun to use is not refundable: by starting a render you are asking us to begin supplying the service immediately, and you acknowledge that you lose the withdrawal right over credits you have already spent. Credits you have not spent remain refundable within the window.',
       'This sits alongside, and does not replace, the separate 14-day money-back guarantee on a first charge described in section 4, which is a contractual promise and applies regardless.',
@@ -68,7 +70,7 @@ const SECTIONS: { heading: string; body: string[] }[] = [
   {
     heading: '5. Bring your own keys (BYOK)',
     body: [
-      'You may connect your own provider API keys (for example Anthropic, ElevenLabs or Kling). When you do, you pay that provider directly under your own agreement with them. Vidora still charges credits for any part of a render that runs on our own provider accounts (for example a hosted voice or music track), plus, on plans that carry one, a per-run platform fee. Both are shown before you start the render. We store your keys encrypted and use them solely to run renders you request. You are responsible for your provider account, its limits and its costs.',
+      `Personal provider keys in the dashboard require a paid plan. ${OWN_KEY_CHARGES} Review the quote before rendering. We store your keys encrypted and use them solely to run renders you request. You are responsible for your provider account, its limits and its costs.`,
     ],
   },
   {

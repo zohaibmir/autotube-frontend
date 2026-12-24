@@ -1,5 +1,5 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   ImageIcon, ChevronRight, Wand2, Camera, Upload,
   Loader2, CheckCircle, Youtube, RefreshCw, ToggleLeft, ToggleRight,
@@ -15,6 +15,8 @@ import { useToast } from '@components/Toast'
 import { apiErrorMessage } from '@lib/apiError'
 import ChannelLanguageBadge from '@components/ChannelLanguageBadge'
 import { useCreateChannelStrategy } from '@hooks/useJobs'
+import { useFreePlan } from '@hooks/useFreePlan'
+import { upgradeHref } from '@lib/planBlock'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -245,7 +247,9 @@ export default function ThumbnailPage() {
   const previewClass = isShort ? 'aspect-[9/16] max-w-xs mx-auto' : 'aspect-video'
 
   // Background state
-  const [bgMode,        setBgMode]        = useState<BgMode>(savedThumbnail?.mode || 'ai')
+  const free = useFreePlan()
+  const [selectedMode, setBgMode] = useState<BgMode>(savedThumbnail?.mode || 'ai')
+  const bgMode = free && selectedMode === 'ai' ? 'pexels' : selectedMode
   const [dataUrl,       setDataUrl]       = useState<string | null>(savedThumbnail?.dataUrl || null)
   const [backgrounds,   setBackgrounds]   = useState<string[]>(savedThumbnail?.dataUrl ? [savedThumbnail.dataUrl] : [])
   const [pexelsQuery,   setPexelsQuery]   = useState(topic)
@@ -500,13 +504,13 @@ export default function ThumbnailPage() {
         </div>
       )}
       {/* Mode tabs */}
-      <div className="flex items-center gap-2 mb-4">
-        <ModeTab
+      <div className="flex flex-wrap items-center gap-2 mb-4">
+        {!free && <ModeTab
           active={bgMode === 'ai'}
           onClick={() => setBgMode('ai')}
           icon={<Wand2 size={12} strokeWidth={1.5} />}
           label="AI Background"
-        />
+        />}
         <ModeTab
           active={bgMode === 'pexels'}
           onClick={() => setBgMode('pexels')}
@@ -519,6 +523,9 @@ export default function ThumbnailPage() {
           icon={<Upload size={12} strokeWidth={1.5} />}
           label="Upload Image"
         />
+        {free && <Link to={upgradeHref('starter')} className="inline-flex items-center gap-1.5 text-xs text-sky-800 underline">
+          <Wand2 size={12} /> AI backgrounds with Creator
+        </Link>}
       </div>
 
       {/* Mode panels */}

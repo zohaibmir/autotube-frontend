@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
   CheckCircle2,
@@ -11,13 +12,13 @@ import {
   KeyRound,
   Loader2,
   ExternalLink,
-  PartyPopper,
   X,
 } from 'lucide-react'
 import { billingApi } from '@api/services'
 import { SALES_EMAIL } from '@lib/site'
 import { apiErrorMessage } from '@lib/apiError'
-import { ANIMATED_EPISODE, FREE_REFILL, OWN_KEYS_RENDER_CAP, PLAN_CREDITS, PLAN_PRICE_USD, UNIT_CREDITS, channelLimit, channelPhrase, perMonth } from '@lib/creditCosts'
+import { purchaseIntent } from '@lib/purchaseIntent'
+import { ANIMATED_EPISODE, stockOutputs, OWN_KEYS_RENDER_CAP, PLAN_CREDITS, PLAN_PRICE_USD, UNIT_CREDITS, channelLimit, channelPhrase, perMonth } from '@lib/creditCosts'
 
 // ── Plan definitions ──────────────────────────────────────────────────────────
 
@@ -34,9 +35,9 @@ const PLANS = [
     id: 'free',
     name: 'Free',
     price: 0,
-    credits: `${PLAN_CREDITS.free} to start + ${FREE_REFILL.monthly}/mo`,
+    credits: `${PLAN_CREDITS.free} credits every 30 days`,
     channels: channelLimit('free'),
-    features: [`${PLAN_CREDITS.free} credits to start, +${FREE_REFILL.monthly} every month (up to ${FREE_REFILL.cap})`, channelPhrase('free'), 'AI scripts + SEO', 'Standard voiceovers', 'Auto upload to YouTube', 'No animation or own keys'],
+    features: [stockOutputs('free'), channelPhrase('free'), '720p, standard voice, captions and SEO', 'Manual publishing + one scheduled post trial', 'No animation, premium media or own keys'],
     icon: Rocket,
   },
   {
@@ -45,44 +46,44 @@ const PLANS = [
     price: PLAN_PRICE_USD.own_keys,
     credits: `${OWN_KEYS_RENDER_CAP} renders / month`,
     channels: channelLimit('own_keys'),
-    features: ['Your Claude, OpenAI or Gemini key', `${OWN_KEYS_RENDER_CAP} renders / month`, channelPhrase('own_keys'), 'Animation on your Kling / MiniMax key', 'No platform fee; top-ups for hosted jobs'],
+    features: ['Standalone plan, not an add-on', 'Claude, OpenAI or Gemini API key required', 'Provider bills separate; no hosted credits', channelPhrase('own_keys'), 'Animation on your Kling / MiniMax key', 'Top-ups fund hosted services only'],
     icon: KeyRound,
   },
   {
     id: 'starter',
-    name: 'Starter',
+    name: 'Creator',
     price: PLAN_PRICE_USD.starter,
-    credits: `${_fmt(PLAN_CREDITS.starter)} / month`,
+    credits: `${_fmt(PLAN_CREDITS.starter)} credits / month`,
     channels: channelLimit('starter'),
-    features: [`${_fmt(PLAN_CREDITS.starter)} credits / month`, channelPhrase('starter'), 'Premium AI voice (ElevenLabs)', 'Animation (credit-limited)', `Own keys: ${UNIT_CREDITS.byokPlatformFee}-credit fee per run`, 'Credits roll over 1 month'],
+    features: ['Daily Short + weekly long video at base stock settings', stockOutputs('starter'), channelPhrase('starter'), 'Recurring scheduling and bulk queues', 'Premium AI voice and animation at extra credit cost', `Optional API keys: ${UNIT_CREDITS.byokPlatformFee}-credit animation fee plus hosted extras`, 'Credits roll over 1 month'],
+    recommended: true,
     icon: Rocket,
   },
   {
     id: 'pro',
     name: 'Pro',
     price: PLAN_PRICE_USD.pro,
-    credits: `${_fmt(PLAN_CREDITS.pro)} / month`,
+    credits: `${_fmt(PLAN_CREDITS.pro)} credits / month`,
     channels: channelLimit('pro'),
-    features: [`${_fmt(PLAN_CREDITS.pro)} credits / month`, channelPhrase('pro'), `~${perMonth('pro', ANIMATED_EPISODE.defaultCredits)} animated episodes`, 'Own-key runs: no platform fee', 'Scheduler, queue & calendar', 'Analytics + auto-post Reels to IG, FB & TikTok'],
+    features: [stockOutputs('pro'), channelPhrase('pro'), `About ${perMonth('pro', ANIMATED_EPISODE.defaultCredits)} two-minute episodes at 720p, 30% animation`, 'Own-key animation: no platform fee', 'Scheduler, queue & calendar', 'Analytics and YouTube publishing'],
     icon: Zap,
-    recommended: true,
   },
   {
     id: 'studio',
     name: 'Studio',
     price: PLAN_PRICE_USD.studio,
-    credits: `${_fmt(PLAN_CREDITS.studio)} / month`,
+    credits: `${_fmt(PLAN_CREDITS.studio)} credits / month`,
     channels: channelLimit('studio'),
-    features: [`${_fmt(PLAN_CREDITS.studio)} credits / month`, channelPhrase('studio'), `~${perMonth('studio', ANIMATED_EPISODE.defaultCredits)} animated episodes`, 'Custom Studio (own clips)', 'Character profiles'],
+    features: [stockOutputs('studio'), channelPhrase('studio'), `About ${perMonth('studio', ANIMATED_EPISODE.defaultCredits)} two-minute episodes at 720p, 30% animation`, 'Own-key animation: no platform fee', 'Custom Studio (own clips)', 'Character profiles'],
     icon: Zap,
   },
   {
     id: 'agency',
     name: 'Agency',
     price: null,
-    credits: `${_fmt(PLAN_CREDITS.agency)} / month`,
+    credits: `${_fmt(PLAN_CREDITS.agency)} credits / month`,
     channels: channelLimit('agency'),
-    features: [`${_fmt(PLAN_CREDITS.agency)} credits / month`, channelPhrase('agency'), 'Onboarding', 'Priority support'],
+    features: ['Channel capacity and usage agreed with sales', 'Onboarding', 'Priority support'],
     icon: Building2,
   },
 ] as const
@@ -131,32 +132,48 @@ function UsageBar({
 function PlanCard({
   plan,
   isCurrent,
+  manageSubscription,
   isLoading,
   onUpgrade,
   annual,
+  suggested = false,
+  selection,
+  unavailable,
 }: {
   plan: (typeof PLANS)[number]
   isCurrent: boolean
+  manageSubscription: boolean
   isLoading: boolean
   onUpgrade: () => void
   annual?: { price_usd: number; monthly_equivalent_usd: number }
+  suggested?: boolean
+  selection?: boolean
+  unavailable?: string
 }) {
   const Icon = plan.icon
   return (
     <div
-      className={`bg-white rounded-md border p-5 ${'recommended' in plan && plan.recommended
+      id={`plan-${plan.id}`}
+      className={`bg-white rounded-md border p-5 ${suggested
+        ? 'border-[#0369A1] ring-2 ring-[#0369A1]/20'
+        : 'recommended' in plan && plan.recommended
         ? 'border-[#0A0A0A]'
         : isCurrent
         ? 'border-[#A3A3A3]'
         : 'border-[#E5E5E5]'
       }`}
     >
-      {'recommended' in plan && plan.recommended && (
+      {suggested && (
+        <span className="inline-block text-[10px] font-bold tracking-widest uppercase bg-[#0369A1] text-white px-2.5 py-0.5 rounded-full mb-3">
+          {selection ? 'Your selection' : 'Unlocks what you tried'}
+        </span>
+      )}
+      {!suggested && 'recommended' in plan && plan.recommended && (
         <span className="inline-block text-[10px] font-bold tracking-widest uppercase bg-[#0A0A0A] text-white px-2.5 py-0.5 rounded-full mb-3">
           Recommended
         </span>
       )}
-      {isCurrent && !('recommended' in plan && plan.recommended) && (
+      {isCurrent && !suggested && !('recommended' in plan && plan.recommended) && (
         <span className="inline-block text-[10px] font-bold tracking-widest uppercase bg-[#F5F5F5] text-[#525252] px-2.5 py-0.5 rounded-full mb-3 border border-[#E5E5E5]">
           Current plan
         </span>
@@ -168,8 +185,10 @@ function PlanCard({
       </div>
 
       <p className="text-2xl font-semibold text-[#0A0A0A] mt-2 mb-4">
-        {plan.price === null ? (
-          'Custom'
+        {unavailable ? (
+          <span className="text-sm text-[#92400E]" role="status">{unavailable}</span>
+        ) : plan.price === null ? (
+          `From $${PLAN_PRICE_USD.agency}/mo`
         ) : plan.price === 0 ? (
           'Free'
         ) : (
@@ -179,12 +198,13 @@ function PlanCard({
           </>
         )}
       </p>
-      {annual && (
+      {annual && !unavailable && (
         <p className="-mt-3 mb-4 text-[11px] text-[#525252]">
-          ${annual.price_usd.toLocaleString('en-US')} billed yearly · credits granted monthly
+          ${annual.price_usd.toLocaleString('en-US')} billed yearly · allowance renews monthly
         </p>
       )}
 
+      <p className="text-xs font-semibold text-sky-800 mb-2">{plan.credits}</p>
       <ul className="space-y-1.5 mb-5">
         {plan.features.map((f, idx) => (
           <li key={`${plan.id}-feat-${idx}`} className="flex items-center gap-2 text-xs text-[#525252]">
@@ -200,12 +220,12 @@ function PlanCard({
         </div>
       ) : plan.price === null ? (
         <a
-          href={`mailto:${SALES_EMAIL}?subject=Enterprise plan enquiry`}
+          href={`mailto:${SALES_EMAIL}?subject=Agency plan enquiry`}
           className="flex items-center justify-center gap-1.5 w-full py-2 rounded-md border border-[#0A0A0A] text-xs font-medium text-[#0A0A0A] hover:bg-[#F5F5F5] transition-colors"
         >
           Contact Sales <ArrowRight size={12} strokeWidth={1.5} />
         </a>
-      ) : (
+      ) : unavailable && !manageSubscription ? null : (
         <button
           onClick={onUpgrade}
           disabled={isLoading}
@@ -217,7 +237,7 @@ function PlanCard({
           {isLoading
             ? <Loader2 size={12} strokeWidth={1.5} className="animate-spin" />
             : <>
-                Upgrade to {plan.name} <ArrowRight size={12} strokeWidth={1.5} />
+                {manageSubscription ? 'Manage subscription' : `Upgrade to ${plan.name}`} <ArrowRight size={12} strokeWidth={1.5} />
               </>
           }
         </button>
@@ -239,16 +259,18 @@ export default function Billing() {
   const [portalLoading, setPortalLoading] = useState(false)
   const [loadingTopup, setLoadingTopup] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
-  const [billingInterval, setBillingInterval] = useState<'month' | 'year'>('month')
+  const [activeInterval, setActiveInterval] = useState<'month' | 'year'>('month')
 
   // Parse Stripe redirect query params
-  const params = new URLSearchParams(window.location.search)
+  // Reactive, so an in-app link to ?upgrade=<plan> updates the page that is already open.
+  const [params, setParams] = useSearchParams()
+  const purchase = purchaseIntent(params)
+  const billingInterval = purchase?.interval ?? activeInterval
   const stripeSuccess = params.get('success') === '1'
   const stripeCanceled = params.get('canceled') === '1'
-  const upgradedPlan = params.get('plan')
-  // One-off top-up return: /app/billing?topup=1&credits=300
   const topupSuccess = params.get('topup') === '1'
-  const topupCredits = params.get('credits')
+  // /app/billing?upgrade=<plan>: the plan an upgrade prompt recommended (lib/planBlock.ts)
+  const suggestedPlan = params.has('interval') ? purchase?.upgrade : params.get('upgrade')
 
   const { data: me, isLoading, isError: meError, refetch: refetchMe } = useQuery({
     queryKey: ['billing-me'],
@@ -256,18 +278,19 @@ export default function Billing() {
     staleTime: 30_000,
   })
 
-  const planId: string = me?.plan ?? 'free'
   // `videos_used_this_month` / `videos_limit` are gone: credits are the
   // currency, and nothing increments or reads the video counter any more.
   const channels: any[] = me?.channels ?? []
-  const isPaidPlan = planId !== 'free'
 
   // W8/W9: credits are the real currency, so the page leads with them.
-  const { data: creditsUsage } = useQuery({
+  const { data: creditsUsage, isError: usageError, isFetching: updatingUsage, refetch: retryUsage } = useQuery({
     queryKey: ['billing-usage'],
     queryFn: () => billingApi.usage(),
     staleTime: 30_000,
   })
+  const planId: string = creditsUsage?.plan ?? me?.plan ?? 'free'
+  const showOffers = !!creditsUsage && !usageError && !meError && !isLoading && planId !== 'unlimited'
+  const isPaidPlan = showOffers && planId !== 'free'
   const creditsRemaining = creditsUsage?.credits_remaining ?? null
   const planCredits = creditsUsage?.plan_credits ?? null
   const creditsTopup = creditsUsage?.credits_topup ?? 0
@@ -285,15 +308,39 @@ export default function Billing() {
   const topupPackages = topupData?.packages ?? []
 
   // Which plans Stripe sells yearly. Empty until annual price IDs are configured, so the toggle stays hidden.
-  const { data: planData } = useQuery({
+  const { data: planData, isError: pricingError, refetch: retryPricing } = useQuery({
     queryKey: ['billing-plan'],
     queryFn: () => billingApi.plan(),
     staleTime: 60_000,
   })
   const annualPlans = planData?.annual_plans ?? {}
   const hasAnnual = Object.keys(annualPlans).length > 0
+  const currentYearly = planData?.billing_interval === 'year'
 
-  const currentPlan = PLANS.find((p) => p.id === planId) ?? PLANS[0]
+  function unavailable(plan: string) {
+    if (plan === 'free' || plan === 'agency') return
+    if (!planData || pricingError) return pricingError ? 'Prices unavailable. Retry above.' : 'Checking prices...'
+    if (plan === planId) return currentYearly && !annualPlans[plan] ? 'Billed yearly' : undefined
+    if (planData.stripe_configured === false && !isPaidPlan) return 'Checkout is temporarily unavailable.'
+    if (billingInterval === 'year' && !annualPlans[plan]) return 'Yearly billing is unavailable. Select Monthly to see monthly prices.'
+    if (billingInterval === 'month' && planData.monthly_plans && !planData.monthly_plans.includes(plan)) {
+      return 'Monthly billing is unavailable for this plan.'
+    }
+  }
+
+  const currentPlan = PLANS.find((p) => p.id === planId) ?? {
+    name: planId === 'unlimited' ? 'Unlimited' : planId, credits: `${_fmt(null)} credits`, price: null,
+    channels: Infinity, features: [] as string[],
+  }
+
+  const plansReady = !isLoading && !!planData && !!creditsUsage
+  useEffect(() => {
+    if (!suggestedPlan || !plansReady) return
+    document.getElementById(`plan-${suggestedPlan}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [suggestedPlan, plansReady])
+
+  const paymentProblem = Boolean(creditsUsage?.payment_failed_at) || creditsUsage?.subscription_status === 'past_due'
+  const cancelAt = creditsUsage?.subscription_cancel_at ? new Date(creditsUsage.subscription_cancel_at) : null
 
   async function handleUpgrade(targetPlanId: string) {
     if (targetPlanId === 'agency') {
@@ -303,12 +350,16 @@ export default function Billing() {
     setLoadingPlan(targetPlanId)
     setErrorMsg(null)
     try {
-      const yearly = billingInterval === 'year' && targetPlanId in annualPlans
-      const { checkout_url } = await billingApi.checkout(targetPlanId, yearly ? 'year' : 'month')
+      const { checkout_url } = await billingApi.checkout(targetPlanId, billingInterval)
       window.location.href = checkout_url
     } catch (err: any) {
-      setErrorMsg(apiErrorMessage(err, 'Could not start checkout. Try again.'))
       setLoadingPlan(null)
+      // Already subscribed (e.g. the plan changed in another tab): change it in the portal, never a 2nd checkout.
+      if (err?.response?.status === 409 && err?.response?.data?.detail?.code === 'already_subscribed') {
+        await handlePortal()
+        return
+      }
+      setErrorMsg(apiErrorMessage(err, 'Could not start checkout. Try again.'))
     }
   }
 
@@ -359,27 +410,49 @@ export default function Billing() {
           )}
         </div>
 
-        {/* Stripe redirect banners */}
-        {stripeSuccess && (
-          <div className="mt-4 flex items-center gap-2.5 px-4 py-3 bg-[#F0FDF4] border border-[#BBF7D0] rounded-md">
-            <PartyPopper size={15} strokeWidth={1.5} className="text-[#16A34A] flex-shrink-0" />
-            <p className="text-[13px] text-[#15803D] font-medium">
-              You're now on the {upgradedPlan ? upgradedPlan.charAt(0).toUpperCase() + upgradedPlan.slice(1) : 'new'} plan - thank you!
+        {paymentProblem && (
+          <div role="alert" className="mt-4 flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-[#FFFBEB] border border-[#FDE68A] rounded-md">
+            <div className="flex items-center gap-2.5">
+              <AlertCircle size={15} strokeWidth={1.5} className="text-[#B45309] flex-shrink-0" />
+              <p className="text-[13px] text-[#B45309]">
+                <strong>Your last payment didn't go through.</strong> Your plan stays active while we retry the card,
+                but your next monthly credits arrive only once it is paid.
+              </p>
+            </div>
+            <button onClick={handlePortal} disabled={portalLoading} className="app-button app-button-secondary">
+              Update payment method
+            </button>
+          </div>
+        )}
+        {cancelAt && !paymentProblem && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-[#F5F5F5] border border-[#E5E5E5] rounded-md">
+            <p className="text-[13px] text-[#525252]">
+              Your {currentPlan.name} plan ends on <strong>{cancelAt.toLocaleDateString()}</strong>. After that the account
+              moves to Free; purchased credits stay.
             </p>
+            <button onClick={handlePortal} disabled={portalLoading} className="app-button app-button-secondary">
+              Keep my plan
+            </button>
+          </div>
+        )}
+        {/* Stripe redirect banners */}
+        {(stripeSuccess || topupSuccess) && (
+          <div role="status" className="mt-4 flex flex-wrap items-center gap-2.5 px-4 py-3 bg-[#F4F9FA] border rounded-md">
+            <p className="text-[13px]">
+              {topupSuccess ? 'Purchased credits appear after payment confirmation and never expire.'
+                : 'Your subscription and balance update after payment confirmation.'}
+              {' '}If your payment is still processing, refresh here instead of paying again.
+            </p>
+            <button className="underline text-sm" disabled={updatingUsage}
+              onClick={() => { void retryUsage(); void retryPricing(); void refetchMe() }}>
+              {updatingUsage ? 'Checking balance...' : 'Refresh balance'}
+            </button>
           </div>
         )}
         {stripeCanceled && (
           <div className="mt-4 flex items-center gap-2.5 px-4 py-3 bg-[#FFF7ED] border border-[#FED7AA] rounded-md">
             <AlertCircle size={15} strokeWidth={1.5} className="text-[#C2410C] flex-shrink-0" />
             <p className="text-[13px] text-[#C2410C]">Checkout was canceled - your plan has not changed.</p>
-          </div>
-        )}
-        {topupSuccess && (
-          <div className="mt-4 flex items-center gap-2.5 px-4 py-3 bg-[#F0FDF4] border border-[#BBF7D0] rounded-md">
-            <CheckCircle2 size={15} strokeWidth={1.5} className="text-[#16A34A] flex-shrink-0" />
-            <p className="text-[13px] text-[#15803D] font-medium">
-              Top-up complete{topupCredits ? ` - ${topupCredits} credits added` : ''}. They're in your balance now and never expire.
-            </p>
           </div>
         )}
         {errorMsg && (
@@ -393,10 +466,10 @@ export default function Billing() {
             </button>
           </div>
         )}
-        {meError && (
+        {(meError || usageError) && (
           <div role="alert" className="mt-4 app-surface px-4 py-3 flex items-center justify-between gap-3">
             <p className="text-[13px] text-[#B45309]">Could not load your plan and payment details.</p>
-            <button onClick={() => refetchMe()} className="app-button app-button-secondary">Retry</button>
+            <button onClick={() => { if (usageError) void retryUsage(); if (meError) void refetchMe() }} className="app-button app-button-secondary">Retry</button>
           </div>
         )}
       </div>
@@ -409,7 +482,7 @@ export default function Billing() {
 
             {/* Current plan card */}
             <div className="bg-white border border-[#E5E5E5] rounded-md p-6">
-              {isLoading ? (
+              {isLoading || !creditsUsage ? (
                 <div className="space-y-3">
                   <Skeleton className="h-3 w-24" />
                   <Skeleton className="h-7 w-32" />
@@ -419,14 +492,17 @@ export default function Billing() {
                 </div>
               ) : (
                 <>
-                  <div className="flex items-start justify-between">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <p className="text-[11px] font-medium tracking-widest text-[#A3A3A3] uppercase mb-1">
                         Current Plan
                       </p>
                       <h2 className="text-2xl font-semibold text-[#0A0A0A]">{currentPlan.name}</h2>
                       <p className="text-[12px] font-medium text-[#0369A1] mt-1">
-                        {currentPlan.credits} credits
+                        {currentPlan.credits}
+                        {creditsUsage?.credits_reset_at && planCredits != null && (
+                          <> · Allowance resets {new Date(creditsUsage.credits_reset_at).toLocaleDateString()}</>
+                        )}
                       </p>
                     </div>
                     <span className="text-2xl font-semibold text-[#0A0A0A]">
@@ -434,6 +510,10 @@ export default function Billing() {
                         ? 'Free'
                         : currentPlan.price === null
                         ? 'Custom'
+                        : !planData || pricingError
+                        ? null
+                        : currentYearly
+                        ? (annualPlans[planId] ? `$${annualPlans[planId].price_usd}/yr` : 'Billed yearly')
                         : `$${currentPlan.price}/mo`}
                     </span>
                   </div>
@@ -457,7 +537,7 @@ export default function Billing() {
               <p className="text-[11px] font-medium tracking-widest text-[#A3A3A3] uppercase mb-5">
                 This Month's Usage
               </p>
-              {isLoading ? (
+              {isLoading || !creditsUsage ? (
                 <div className="space-y-5">
                   {[1, 2].map((i) => (
                     <div key={i} className="space-y-2">
@@ -517,7 +597,7 @@ export default function Billing() {
             </div>
 
             {/* Credit top-ups */}
-            <div className="bg-white border border-[#E5E5E5] rounded-md p-6">
+            {showOffers && <div className="bg-white border border-[#E5E5E5] rounded-md p-6">
               <div className="flex items-center justify-between mb-1">
                 <p className="text-[11px] font-medium tracking-widest text-[#A3A3A3] uppercase">
                   Buy credits
@@ -528,9 +608,10 @@ export default function Billing() {
                   </span>
                 )}
               </div>
-              <p className="text-xs text-[#A3A3A3] mb-4">
-                One-off credit packs. They never expire, and they are only spent once your
-                monthly allowance runs out - so a renewal can never wipe credits you paid for.
+              <p className="text-xs text-[#525252] mb-4">
+                {planId === 'own_keys'
+                  ? 'Top-ups do not add renders or replace your script API key. Purchased credits never expire and pay for supported hosted services.'
+                  : 'One-off credit packs never expire. They are spent after your included allowance and do not unlock paid features.'}
               </p>
               {topupPackages.length === 0 ? (
                 <p className="text-[13px] text-[#A3A3A3]">
@@ -561,7 +642,7 @@ export default function Billing() {
                   ))}
                 </div>
               )}
-            </div>
+            </div>}
 
             {/* BYOK key status summary */}
             {!isLoading && me?.api_keys_set && (
@@ -617,33 +698,51 @@ export default function Billing() {
           </div>
 
           {/* ── RIGHT: Plan cards ── */}
-          <div className="space-y-4">
+          {showOffers && <div className="space-y-4">
             <div className="flex items-center justify-between">
               <p className="text-[11px] font-medium tracking-widest text-[#A3A3A3] uppercase">Plans</p>
-              {hasAnnual && (
+              {(hasAnnual || billingInterval === 'year') && (
                 <div className="flex rounded-md border border-[#E5E5E5] p-0.5 text-[11px]" role="group" aria-label="Billing interval">
                   {(['month', 'year'] as const).map((iv) => (
                     <button
                       key={iv}
-                      onClick={() => setBillingInterval(iv)}
+                      onClick={() => {
+                        if (purchase) setParams({ ...purchase, interval: iv }, { replace: true })
+                        else setActiveInterval(iv)
+                      }}
                       aria-pressed={billingInterval === iv}
                       className={`px-2.5 py-1 rounded ${billingInterval === iv ? 'bg-[#0A0A0A] text-white' : 'text-[#525252] hover:text-[#0A0A0A]'}`}
                     >
-                      {iv === 'month' ? 'Monthly' : 'Yearly · 2 months free'}
+                      {iv === 'month' ? 'Monthly' : 'Yearly'}
                     </button>
                   ))}
                 </div>
               )}
             </div>
-            {PLANS.map((plan) => (
-              <PlanCard
-                key={plan.id}
-                plan={plan}
-                isCurrent={plan.id === planId}
-                isLoading={loadingPlan === plan.id}
-                onUpgrade={() => handleUpgrade(plan.id)}
-                annual={billingInterval === 'year' ? annualPlans[plan.id] : undefined}
-              />
+            {pricingError && (
+              <p role="alert" className="text-sm text-[#92400E]">Could not load prices. <button className="underline" onClick={() => retryPricing()}>Retry</button></p>
+            )}
+            {['Hosted plans', 'Own keys and agency plans'].map((group, index) => (
+              <section key={group} className="space-y-3">
+                <h3 className="font-semibold">{group}</h3>
+                {index === 0 && <p className="text-xs text-[#525252]">
+                  Examples use the same balance. Mix formats or spend it all on one. Stock estimates use standard narration.
+                </p>}
+                {PLANS.filter(p => ['agency', 'own_keys'].includes(p.id) === (index === 1)).map((plan) => (
+                  <PlanCard
+                    key={plan.id}
+                    plan={plan}
+                    isCurrent={plan.id === planId}
+                    manageSubscription={isPaidPlan}
+                    isLoading={portalLoading || loadingPlan !== null}
+                    onUpgrade={() => isPaidPlan ? handlePortal() : handleUpgrade(plan.id)}
+                    annual={(plan.id === planId ? currentYearly : billingInterval === 'year') ? annualPlans[plan.id] : undefined}
+                    suggested={plan.id === suggestedPlan && plan.id !== planId}
+                    selection={!!purchase}
+                    unavailable={unavailable(plan.id)}
+                  />
+                ))}
+              </section>
             ))}
 
             {/* Payment / manage billing */}
@@ -674,7 +773,7 @@ export default function Billing() {
                 </p>
               )}
             </div>
-          </div>
+          </div>}
         </div>
       </div>
     </div>

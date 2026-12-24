@@ -9,7 +9,7 @@ import {
   BarChart2, ArrowRight, ChevronDown, ChevronUp, Users, AlertTriangle, Video, Music,
 } from 'lucide-react'
 import { analyticsApi, schedulerApi, byokApi, adminApi, musicApi } from '@api/services'
-import type { InsightCard } from '@api/services'
+import type { BusinessReport, InsightCard } from '@api/services'
 import { useChannels } from '@hooks/useJobs'
 import { useAuthStore } from '@store/auth'
 
@@ -626,6 +626,147 @@ function MarginSection({
 
 // ─── Admin Page ───────────────────────────────────────────────────────────────
 
+// ─── Business health ──────────────────────────────────────────────────────────
+
+const PLAN_LABELS: Record<string, string> = {
+  own_keys: 'Own Keys', starter: 'Creator', pro: 'Pro', studio: 'Studio', agency: 'Agency',
+}
+const fmtPct = (n: number | null | undefined) => (n === null || n === undefined ? '—' : `${n}%`)
+const fmtCount = (n: number | null | undefined) => (n === null || n === undefined ? '—' : String(n))
+
+function BusinessSection({
+  data,
+  isLoading,
+  isError,
+  onRetry,
+}: {
+  data?: BusinessReport
+  isLoading: boolean
+  isError: boolean
+  onRetry: () => void
+}) {
+  if (isError) {
+    return (
+      <div role="alert" className="app-surface mb-6 flex items-center justify-between gap-3 border-[#FECACA] bg-[#FEF2F2] px-4 py-3">
+        <span className="text-[12px] text-[#B91C1C]">Could not load business health.</span>
+        <button type="button" onClick={onRetry} className="app-button">Retry business health</button>
+      </div>
+    )
+  }
+  const pending = isLoading || !data
+  const r = data?.revenue
+  const g = data?.growth
+  const c = data?.churn_30d
+  const f = data?.free_tier
+  const freeState: 'ok' | 'warn' | 'error' | 'neutral' = !f || f.today_usd === null ? 'neutral'
+    : f.breaker_tripped ? 'error' : f.daily_budget_usd > 0 && f.today_usd >= f.daily_budget_usd * 0.8 ? 'warn' : 'ok'
+
+  return (
+    <section aria-labelledby="business-health" className="mb-6">
+      <div className="mb-2">
+        <h2 id="business-health" className="text-sm font-semibold text-[#0A0A0A]">Business health</h2>
+        <p className="text-[11px] text-[#A3A3A3] mt-0.5">
+          Live Stripe subscriptions at list price, excluding admin, comped and custom-priced accounts.
+        </p>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <HealthCard
+          label="MRR"
+          value={pending ? '—' : fmtUSD(r?.mrr_usd)}
+          sub={pending ? 'Loading…' : `ARR ${fmtUSD(r?.arr_usd)} · ${r?.paying_accounts ?? 0} paying`}
+          icon={<DollarSign size={14} strokeWidth={1.5} />}
+          state={pending ? 'neutral' : (r?.paying_accounts ?? 0) > 0 ? 'ok' : 'neutral'}
+        />
+        <HealthCard
+          label="Revenue at risk"
+          value={pending ? '—' : fmtUSD((r?.at_risk_mrr_usd ?? 0) + (r?.cancelling_mrr_usd ?? 0))}
+          sub={pending ? undefined
+            : `${r?.past_due_accounts ?? 0} past due · ${r?.cancelling_accounts ?? 0} cancelling at period end`}
+          icon={<AlertTriangle size={14} strokeWidth={1.5} />}
+          state={pending ? 'neutral' : (r?.past_due_accounts ?? 0) > 0 ? 'error'
+            : (r?.cancelling_accounts ?? 0) > 0 ? 'warn' : 'ok'}
+        />
+        <HealthCard
+          label="Free → paid (30 days)"
+          value={pending ? '—' : fmtPct(g?.conversion_rate_pct)}
+          sub={pending ? undefined
+            : `${fmtCount(g?.converted_30d)} of ${fmtCount(g?.signups_30d)} signups · ${fmtCount(g?.signups_7d)} in 7 days`}
+          icon={<Users size={14} strokeWidth={1.5} />}
+          state={pending || g?.conversion_rate_pct === null ? 'neutral'
+            : (g?.conversion_rate_pct ?? 0) >= 3 ? 'ok' : 'warn'}
+        />
+        <HealthCard
+          label="Churn (30 days)"
+          value={pending ? '—' : fmtPct(c?.churn_rate_pct)}
+          sub={pending ? undefined : c
+            ? `${c.churned} lost (${fmtUSD(c.lost_mrr_usd)}/mo) · ${c.new_paid} new paid`
+            : 'Billing events unavailable'}
+          icon={<Activity size={14} strokeWidth={1.5} />}
+          state={pending || !c || c.churn_rate_pct === null ? 'neutral'
+            : c.churn_rate_pct <= 5 ? 'ok' : c.churn_rate_pct <= 10 ? 'warn' : 'error'}
+        />
+        <HealthCard
+          label="Free tier cost today"
+          value={pending ? '—' : fmtUSD(f?.today_usd)}
+          sub={pending ? undefined : f?.breaker_tripped
+            ? `Paused: ${fmtUSD(f.daily_budget_usd)} daily budget reached`
+            : `of ${fmtUSD(f?.daily_budget_usd)} daily budget`}
+          icon={<Zap size={14} strokeWidth={1.5} />}
+          state={pending ? 'neutral' : freeState}
+        />
+        <HealthCard
+          label="Free tier cost (30 days)"
+          value={pending ? '—' : fmtUSD(f?.cost_30d_usd)}
+          sub={pending ? undefined
+            : `${fmtCount(f?.accounts)} Free accounts · ${fmtUSD(f?.cost_per_spending_account_usd)} per active account`}
+          icon={<BarChart2 size={14} strokeWidth={1.5} />}
+          state="neutral"
+        />
+        <HealthCard
+          label="AI assistant cost (30 days)"
+          value={pending ? '—' : fmtUSD(data?.assistant_cost_30d_usd)}
+          sub={pending ? undefined : `${fmtUSD(f?.assistant_cost_30d_usd)} of it from Free accounts`}
+          icon={<Brain size={14} strokeWidth={1.5} />}
+          state="neutral"
+        />
+        <HealthCard
+          label="Unpaid access"
+          value={pending ? '—' : String((r?.comped_accounts ?? 0) + (r?.custom_priced_accounts ?? 0))}
+          sub={pending ? undefined
+            : `${r?.comped_accounts ?? 0} paid plan with no Stripe customer · ${r?.custom_priced_accounts ?? 0} custom-priced`}
+          icon={<Key size={14} strokeWidth={1.5} />}
+          state={pending ? 'neutral' : (r?.comped_accounts ?? 0) > 0 ? 'warn' : 'ok'}
+        />
+      </div>
+      {!pending && (r?.by_plan.length ?? 0) > 0 && (
+        <div className="app-surface mt-3 overflow-x-auto">
+          <table className="w-full text-[12px]">
+            <caption className="sr-only">Paying accounts and MRR by plan</caption>
+            <thead>
+              <tr className="text-left text-[10px] uppercase tracking-widest text-[#A3A3A3]">
+                <th scope="col" className="px-4 py-2 font-medium">Plan</th>
+                <th scope="col" className="px-4 py-2 font-medium">Paying</th>
+                <th scope="col" className="px-4 py-2 font-medium">Annual</th>
+                <th scope="col" className="px-4 py-2 font-medium">MRR</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#F5F5F5]">
+              {r?.by_plan.map((row) => (
+                <tr key={row.plan}>
+                  <td className="px-4 py-2 text-[#0A0A0A]">{PLAN_LABELS[row.plan] ?? row.plan}</td>
+                  <td className="px-4 py-2">{row.accounts}</td>
+                  <td className="px-4 py-2">{row.annual_accounts}</td>
+                  <td className="px-4 py-2">{fmtUSD(row.mrr_usd)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  )
+}
+
 function AdminDashboard() {
   // The job filter spans every account, so it asks for the deployment-wide channel list explicitly --
   // this is the one place that legitimately wants it.
@@ -658,6 +799,12 @@ function AdminDashboard() {
     queryFn:  () => adminApi.margin(30),
     staleTime: 5 * 60_000,
     retry: false,
+  })
+  const businessQuery = useQuery({
+    queryKey: ['admin-business'],
+    queryFn: adminApi.business,
+    staleTime: 60_000,
+    retry: 1,
   })
   const overviewQuery = useQuery({
     queryKey: ['admin-overview'],
@@ -700,9 +847,10 @@ function AdminDashboard() {
     costsQuery.refetch()
     marginQuery.refetch()
     overviewQuery.refetch()
+    businessQuery.refetch()
   }
   const isRefreshing = byokQuery.isFetching || schedulerQuery.isFetching
-    || costsQuery.isFetching || marginQuery.isFetching || overviewQuery.isFetching
+    || costsQuery.isFetching || marginQuery.isFetching || overviewQuery.isFetching || businessQuery.isFetching
   const systemHealthFailed = byokQuery.isError || schedulerQuery.isError || costsQuery.isError
 
   return (
@@ -746,6 +894,13 @@ function AdminDashboard() {
           <button type="button" onClick={refetchAll} className="app-button">Retry system health</button>
         </div>
       )}
+
+      <BusinessSection
+        data={businessQuery.data}
+        isLoading={businessQuery.isLoading}
+        isError={businessQuery.isError}
+        onRetry={() => { void businessQuery.refetch() }}
+      />
 
       {/* ── System Health ─────────────────────────────────────────────── */}
       <div className="mb-2 flex items-center justify-between">

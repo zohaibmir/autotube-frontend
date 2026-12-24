@@ -5,6 +5,7 @@ import Footer from '@components/Footer'
 import SEO from '@components/SEO'
 import { ArrowRight } from 'lucide-react'
 import { BLOG_POSTS, CATEGORIES, type BlogCategory } from '@content/blogPosts'
+import { stockOutputs } from '@lib/creditCosts'
 
 function formatDate(iso: string): string {
   const d = new Date(iso)
@@ -172,7 +173,7 @@ export default function BlogListPage() {
             Ready to put this into practice?
           </h2>
           <p className="text-sky-200" style={{ fontSize: 16.5, lineHeight: 1.6, marginTop: 12 }}>
-            Start producing videos with Vidora — free, no credit card required.
+            Make {stockOutputs('free')} every 30 days. No credit card required.
           </p>
           <div className="flex flex-col sm:flex-row justify-center" style={{ marginTop: 24 }}>
             <Link to="/signup" className="btn-primary btn-lg btn-inverse">

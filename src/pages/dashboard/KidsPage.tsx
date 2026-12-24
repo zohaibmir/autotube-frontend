@@ -17,6 +17,8 @@ import {
   type AnimationProviderReadiness, type AnimationQualityReport, type SceneCorrection, type SeriesCard, type SeriesCardContent, type SavedPortrait, type CropPosition, type PortraitSettings, type PortraitPublishForm, type PortraitPublication, type SavedChorus, type CaptionTimingVersion,
 } from '@api/services'
 import { apiErrorMessage } from '@lib/apiError'
+import { renderLimitReached, spendableCredits } from '@lib/creditCosts'
+import { upgradeHref } from '@lib/planBlock'
 import { useAuthStore } from '@store/auth'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -1997,6 +1999,7 @@ function ReviewCard({
   onApprove,
   onBack,
   approving,
+  atRenderLimit,
   creditsRemaining,
   creditsCost,
   coverage,
@@ -2013,6 +2016,7 @@ function ReviewCard({
   onApprove: (coverageRatio?: number) => void
   onBack: () => void
   approving: boolean
+  atRenderLimit: boolean
   creditsRemaining?: number | null
   creditsCost?: number | null
   coverage: number
@@ -2672,7 +2676,9 @@ function ReviewCard({
       }`}>
         <AlertCircle size={12} strokeWidth={1.5} className={`mt-0.5 flex-shrink-0 ${cannotAfford ? 'text-red-600' : 'text-amber-600'}`} />
         <p className={`text-[11px] ${cannotAfford ? 'text-red-700' : 'text-amber-700'}`}>
-          {cannotAfford ? (
+          {atRenderLimit ? (
+            <>Monthly render limit reached. Top-ups do not add renders. Wait for renewal or <Link to="/app/billing" className="underline">switch plans</Link>.</>
+          ) : cannotAfford ? (
             <>This animation needs <strong>{creditsCost} credits</strong> and you have <strong>{creditsRemaining}</strong>. <Link to="/app/billing" className="underline font-medium hover:opacity-80">Upgrade or top up</Link> to render it.</>
           ) : creditsRemaining != null && creditsCost != null ? (
             <>Rendering uses <strong>{creditsCost} credits</strong> from your <strong>{creditsRemaining}</strong>. It creates a private preview and does not publish anything.</>
@@ -2797,7 +2803,7 @@ function ReviewCard({
         </button>
         <button
           onClick={() => onApprove(coverage)}
-          disabled={approving || busyScene !== null || !quote || cannotAfford || quality?.ready === false}
+          disabled={approving || busyScene !== null || !quote || atRenderLimit || cannotAfford || quality?.ready === false}
           className="flex items-center gap-2 h-9 px-5 bg-[#0A0A0A] text-white text-[13px] font-medium rounded-md hover:bg-[#262626] disabled:opacity-40 transition-colors"
         >
           {approving
@@ -5305,7 +5311,7 @@ export default function KidsPage() {
     staleTime: 30_000,
     retry: false,
   })
-  const creditsRemaining = usageData?.credits_remaining ?? null
+  const creditsRemaining = spendableCredits(usageData)
   const { data: recentGenerations } = useQuery({
     queryKey: ['kids-generations', user?.id],
     enabled: Boolean(user?.id) && phase === 'setup',
@@ -5803,9 +5809,9 @@ export default function KidsPage() {
         <div className="flex-shrink-0 flex items-center justify-between gap-3 px-5 py-2.5 bg-[#FFFBEB] border-b border-[#FDE68A] text-[12px] text-[#B45309]">
           <span className="flex items-center gap-2">
             <Lock size={12} strokeWidth={1.5} />
-            Animated episodes are not included in the Free plan. Upgrade to Own Keys (with your own Kling or MiniMax key) or any credit plan.
+            Free includes stock videos. Creator adds animation with a quote before you render. Costs vary by scenes and resolution.
           </span>
-          <Link to="/app/billing" className="font-medium underline hover:opacity-80 whitespace-nowrap">See plans</Link>
+          <Link to={upgradeHref('starter')} className="font-medium underline hover:opacity-80 whitespace-nowrap">Compare Creator</Link>
         </div>
       )}
 
@@ -5933,6 +5939,7 @@ export default function KidsPage() {
                   onApprove={handleApprove}
                   onBack={handleReset}
                   approving={approving}
+                  atRenderLimit={renderLimitReached(usageData)}
                   creditsRemaining={creditsRemaining}
                   creditsCost={episodeCost}
                   coverage={coverage}

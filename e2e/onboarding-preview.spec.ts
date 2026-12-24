@@ -64,6 +64,13 @@ test.describe('First-value onboarding', () => {
   })
 
   test('dashboard tracks progress to the first preview without asking for YouTube', async ({ page }) => {
+    // Free: YouTube comes only after the preview is finished (free-onboarding.spec.ts covers those steps).
+    await page.route('**/api/billing/usage', (route) =>
+      route.fulfill({ json: {
+        plan: 'free', used: 3, limit: 21, pct: 14, credits_remaining: 18, plan_credits: 21, credits_total: 18,
+        recipe_costs: { short_stock: 3, longform_stock: 20 }, schedule_trial: 'available',
+      } }),
+    )
     await page.route('**/api/channels**', (route) =>
       route.fulfill({ json: { ok: true, channels: [identityChannel] } }),
     )
@@ -79,9 +86,10 @@ test.describe('First-value onboarding', () => {
 
     await gotoAuthed(page, '/app')
     const checklist = page.locator('.app-surface', { has: page.getByRole('heading', { name: 'Get started' }) })
-    await expect(checklist.getByText('3/4')).toBeVisible()
+    await expect(checklist.getByText('2/5')).toBeVisible()
     await expect(checklist.getByText('Finish your first video')).toBeVisible()
-    await expect(checklist.getByRole('link', { name: 'Go' })).toHaveAttribute('href', '/app/jobs/preview-job-1')
+    await expect(checklist.locator('[data-step="preview"]').getByRole('link', { name: 'Go' }))
+      .toHaveAttribute('href', '/app/jobs/preview-job-1')
     await expect(page.getByText('Reconnect a YouTube channel')).toHaveCount(0)
   })
 })

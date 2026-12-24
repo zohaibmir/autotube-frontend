@@ -159,10 +159,9 @@ export default function AboutPage() {
               rather say that plainly than pad this page with numbers and names we cannot back up.
             </p>
             <p className="text-gray-500" style={{ fontSize: 17, lineHeight: 1.75 }}>
-              What we offer instead is transparency you can verify by using the product: every render
-              shows its exact cost before it runs, every pipeline step is visible in your dashboard,
-              and you can bring your own API keys so you are never paying our markup on top of a
-              provider you already fund.
+              Review the credit quote before rendering and follow production in your dashboard.
+              Paid plans also support your own provider keys. Provider bills are separate from
+              Vidora charges. <Link to="/pricing#credit-costs" className="text-sky-700 underline">See stock prices and animation fees</Link>.
             </p>
           </div>
         </div>

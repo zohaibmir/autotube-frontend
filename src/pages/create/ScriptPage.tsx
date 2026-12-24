@@ -5,6 +5,7 @@ import { ChevronRight, ChevronDown, RefreshCw, Copy, Loader2, CheckCheck } from 
 import { useCreateStore } from '@store/create'
 import { aiApi, voiceApi } from '@api/services'
 import { useToast } from '@components/Toast'
+import { apiErrorMessage } from '@lib/apiError'
 import ShortsDurationSelect, { useShortsDuration } from '@components/ShortsDurationSelect'
 import ChannelLanguageBadge from '@components/ChannelLanguageBadge'
 import { useCreateChannelStrategy } from '@hooks/useJobs'
@@ -339,7 +340,7 @@ Do NOT include timestamps or stage directions. Write as if spoken aloud naturall
       setRetentionScore(0)
       toast.success(result.transliterated ? 'Script prepared in the channel writing system. Review the wording before continuing.' : 'Script prepared. Your narration is preserved.')
     } catch (err: any) {
-      toast.error(err?.response?.data?.detail || 'Could not prepare your script. Your original text is saved.')
+      toast.error(apiErrorMessage(err, 'Could not prepare your script. Your original text is saved.'))
     } finally { setPreparing(false) }
   }
 

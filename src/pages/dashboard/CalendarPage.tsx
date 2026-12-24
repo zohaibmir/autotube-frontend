@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useFreePlan } from '@hooks/useFreePlan'
 import {
   CalendarDays,
   ChevronLeft,
@@ -19,6 +20,7 @@ import { analyticsApi, calendarApi, channelsApi, queueApi, schedulerApi } from '
 import { useToast } from '@components/Toast'
 import { useAuthStore } from '@store/auth'
 import { apiErrorMessage } from '@lib/apiError'
+import { upgradeHref } from '@lib/planBlock'
 
 interface CalendarEvent {
   id: string
@@ -247,6 +249,7 @@ function ScheduleFields({
   ownerId?: string
 }) {
   const [suggest, setSuggest] = useState(false)
+  const free = useFreePlan()
   const schedule = useQuery({
     queryKey: ['schedule', ownerId, channel],
     queryFn: () => schedulerApi.getSchedule(channel),
@@ -296,7 +299,10 @@ function ScheduleFields({
         </button>
       </div>
       <p className="text-xs leading-relaxed text-[#737373]">
-        {exact
+        {free ? (exact
+          ? 'One scheduled post per Free account. Normal render credits apply. Cancel before generation starts to keep your trial.'
+          : 'Free does not run recurring schedules. Run this item manually or select Exact YouTube publish to try one scheduled post.')
+          : exact
           ? 'Generation starts ahead of the selected publication time. If it misses the deadline, the video stays available for review.'
           : 'The topic becomes eligible at this time and runs when the channel schedule allows.'}
       </p>
@@ -788,6 +794,7 @@ export default function CalendarPage() {
       ? `${days[0].toLocaleDateString([], { month: 'short', day: 'numeric' })} – ${days[6].toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}`
       : date.toLocaleDateString([], { month: 'long', year: 'numeric' })
   const agenda = view === 'agenda'
+  const trial = eventsQuery.data?.scheduling_trial
   return (
     <div className="mx-auto w-full max-w-[1600px] space-y-4 px-4 pb-8 md:px-6">
       <header className="flex flex-wrap items-start justify-between gap-3 pt-2">
@@ -812,6 +819,16 @@ export default function CalendarPage() {
           </button>
         </div>
       </header>
+      {trial && (
+        <p role="status" className="rounded-lg border border-[#E5E5E5] bg-white p-3 text-sm text-[#525252]">
+          {trial === 'available'
+            ? 'Your Free scheduling trial is available. Choose an exact YouTube publication time for one video. Normal render credits apply.'
+            : trial === 'booked'
+              ? 'Your Free scheduling trial is booked. You can move or cancel the post before generation starts.'
+              : 'You have used your Free scheduling trial. You can still publish manually.'}
+          {' '}<Link className="font-medium underline" to={upgradeHref('starter')}>Compare Creator for recurring schedules</Link>
+        </p>
+      )}
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {(Object.keys(KINDS) as Kind[]).map((kind) => (
           <button

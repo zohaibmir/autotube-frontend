@@ -6,7 +6,7 @@ import SEO from '@components/SEO'
 import { ExternalLink } from 'lucide-react'
 import { API_KEY_GUIDES, formatProviderCost, type ProviderCost } from '@content/apiKeyGuides'
 import { publicApi } from '@api/services'
-import { PLAN_PRICE_USD } from '@lib/creditCosts'
+import { OWN_KEY_CHARGES, OWN_KEYS_RENDER_CAP, PLAN_PRICE_USD } from '@lib/creditCosts'
 
 const STAGE_ORDER = ['script', 'voice', 'animation', 'visuals', 'music'] as const
 const STAGE_HEADINGS: Record<(typeof STAGE_ORDER)[number], string> = {
@@ -63,9 +63,12 @@ export default function ApiKeyGuidesPage() {
               How to get your API keys.
             </h1>
             <p className="text-gray-500" style={{ fontSize: 17, lineHeight: 1.7, marginTop: 18, maxWidth: 660 }}>
-              Bring your own keys and each provider bills you directly; we only charge credits for the parts
-              of a render that still run on ours. The Own Keys plan (${PLAN_PRICE_USD.own_keys}/month) is built
-              for this. You need one script key (Claude, OpenAI or Gemini); everything else is optional.
+              {OWN_KEY_CHARGES}
+            </p>
+            <p className="text-gray-600 mt-4 max-w-2xl">
+              The <Link to="/pricing#plan-own_keys" className="underline text-sky-700">Own Keys plan</Link> (${PLAN_PRICE_USD.own_keys}/month)
+              includes up to {OWN_KEYS_RENDER_CAP} renders a month and no hosted credits.
+              You need a script key (Claude, OpenAI or Gemini) and your own animation key for animated episodes.
               Paste keys in Settings → API Keys once you have an account. Costs below are typical provider
               charges, not Vidora prices.
             </p>

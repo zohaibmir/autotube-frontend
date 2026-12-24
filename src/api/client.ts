@@ -1,6 +1,8 @@
 import axios, { AxiosInstance, InternalAxiosRequestConfig } from 'axios'
 import { tokenStore } from '@lib/tokenStore'
 import { entraAuthEnabled, refreshEntraToken } from '@lib/entraAuth'
+import { PLAN_BLOCK_EVENT, planBlockFromError } from '@lib/planBlock'
+import { purchaseIntent, purchaseUrl } from '@lib/purchaseIntent'
 
 // FastAPI routers include /api/ in their own prefix, so baseURL is the bare host.
 // VITE_API_URL should be set to e.g. http://localhost:8080 (no trailing /api)
@@ -30,20 +32,25 @@ function _drainQueue(token: string | null) {
   _waitQueue = []
 }
 
+function redirectToLogin() {
+  tokenStore.clear()
+  const { pathname, search } = window.location
+  const choice = ['/signup', '/login', '/app/billing'].includes(pathname)
+    ? purchaseIntent(new URLSearchParams(search)) : undefined
+  window.location.href = purchaseUrl('/login', choice)
+}
+
 apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
-    // ── W8: structured 402 = insufficient credits ───────────────────────────
-    // The backend gates renders with a structured body:
-    //   { detail: { code: 'insufficient_credits', cost_credits, credits_remaining, … } }
-    // Dispatch a global event that DashboardLayout turns into an upgrade banner.
-    // The error is still rejected so the caller's inline handling also runs.
-    if (error.response?.status === 402) {
-      const detail = error.response?.data?.detail
-      if (detail && typeof detail === 'object' && (detail as any).code === 'insufficient_credits') {
-        window.dispatchEvent(new CustomEvent('credits:insufficient', { detail }))
-      }
-    }
+    // ── Plan blocks: structured 402/403/429/503 bodies ─────────────────────
+    // Gates answer with { detail: { code, message, upgrade_to, … } }, e.g. code 'insufficient_credits'
+    // or 'assist_budget_reached'. Dispatch a global event that DashboardLayout turns into one upgrade
+    // banner naming the plan that removes the block. The error is still rejected so the caller's
+    // inline handling also runs.
+    const detail = error.response?.data?.detail
+    const block = planBlockFromError(error.response?.status, detail)
+    if (block) window.dispatchEvent(new CustomEvent(PLAN_BLOCK_EVENT, { detail: block }))
 
     const original = error.config as InternalAxiosRequestConfig & { _retry?: boolean }
     // Credential endpoints return 401 for bad input — not an expired session.
@@ -55,8 +62,7 @@ apiClient.interceptors.response.use(
 
     const refreshToken = tokenStore.getRefresh()
     if (!refreshToken) {
-      tokenStore.clear()
-      window.location.href = '/login'
+      redirectToLogin()
       return Promise.reject(error)
     }
 
@@ -87,9 +93,8 @@ apiClient.interceptors.response.use(
       original.headers.Authorization = `Bearer ${data.access_token}`
       return apiClient(original)
     } catch {
-      tokenStore.clear()
       _drainQueue(null)
-      window.location.href = '/login'
+      redirectToLogin()
       return Promise.reject(error)
     } finally {
       _refreshing = false

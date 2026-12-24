@@ -1,6 +1,8 @@
 // Blog content for the Vidora marketing site.
 // Static data module (no CMS/backend) - rendered by BlogListPage / BlogPostPage.
 // See MARKETING_SITE_STRATEGY.md §5–7 for the content plan behind this list.
+import { OWN_KEY_CHARGES, OWN_KEYS_RENDER_CAP, PLAN_PRICE_USD, UNIT_CREDITS, channelPhrase, perMonth, stockOutputs } from '../lib/creditCosts'
+import { PUBLISHING_GUIDES } from './publishingGuides'
 
 export type BlogCategory =
   | 'Product'
@@ -57,6 +59,7 @@ const FEATURE_VIDEO_POSTS: BlogPost[] = [
   },
   {
     slug: 'create-your-first-video-with-vidora',
+    dateModified: '2026-12-24',
     title: 'Create Your First Video with Vidora: A Six-Step Walkthrough',
     category: 'AI Content Creation',
     excerpt: 'Move from an idea to a private-ready production package through Ideas, Script, Visuals, SEO, Thumbnail and Submit.',
@@ -64,7 +67,7 @@ const FEATURE_VIDEO_POSTS: BlogPost[] = [
     readMins: 3,
     video: { src: '/videos/vidora-first-video-workflow.mp4', poster: '/videos/vidora-first-video-workflow.webp', title: 'Vidora first-video workflow', durationSeconds: 20 },
     body: [
-      'The first production should be understandable, not mysterious. Vidora separates setup into six decisions so you can review the story and packaging before spending the final render.',
+      `Start with stock footage and standard narration. Free covers ${stockOutputs('free')} every 30 days from the same balance. Try a single Short if you want several attempts, or save the allowance for one longer explanation. Leave companion Shorts off on Free.`,
       '## Follow the production decisions',
       'Start with an idea and the intended channel. Build or revise the script, choose the visual approach, inspect the generated SEO package, and prepare a cover. The Submit step shows the choices that will control voice, duration, upload behavior and optional companion content.',
       'The workflow is guided, but it is not a locked template. If the script does not match the promise, fix the script before moving ahead. If the packaging no longer describes the revised story, update it too. This keeps the production coherent instead of improving each field in isolation.',
@@ -75,6 +78,7 @@ const FEATURE_VIDEO_POSTS: BlogPost[] = [
   },
   {
     slug: 'queue-a-month-of-content-with-vidora',
+    dateModified: '2026-12-24',
     title: 'Queue a Month of Content Without Losing the Next Action',
     category: 'Automation & Productivity',
     excerpt: 'Bulk-add topics, choose timing and content type once, then monitor, retry and publish from a single queue.',
@@ -82,7 +86,7 @@ const FEATURE_VIDEO_POSTS: BlogPost[] = [
     readMins: 3,
     video: { src: '/videos/vidora-queue-automation.mp4', poster: '/videos/vidora-queue-automation.webp', title: 'Vidora queue automation', durationSeconds: 20 },
     body: [
-      'A queue is useful only when it is a reliable operating record. It needs the topic, destination, content type, intended timing and current result in one place. Vidora turns scattered ideas into structured work without forcing creators to create and submit every job separately.',
+      'Bulk generation and recurring schedules require a paid plan. On Free, publish manually or try one exact-time YouTube post per account in Calendar at the normal render cost. For a recurring queue, start by recording the topic, channel, format and intended time for each job.',
       '## Add topics in bulk without losing context',
       'Choose the channel, production type and timing, then add a group of topics together. The request is handled as one transaction, and normalized duplicate checks prevent the same queue item from being added repeatedly. Long-form videos and dedicated Shorts remain distinct work items rather than hiding inside one ambiguous status.',
       'Run an item now or let the scheduler pick it up. The queue keeps failed work recoverable and places new jobs at the top of the operational view. A failure should point to the stage that needs attention instead of silently turning the item into a second manual process.',
@@ -221,9 +225,11 @@ const FEATURE_VIDEO_POSTS: BlogPost[] = [
 
 export const BLOG_POSTS: BlogPost[] = [
   ...FEATURE_VIDEO_POSTS,
+  ...PUBLISHING_GUIDES,
   // ── Practical production guides ─────────────────────────────────────────
   {
     slug: 'animated-series-character-profiles',
+    dateModified: '2026-12-24',
     title: 'Build a Reusable Cast for an Animated Kids Series',
     category: 'AI Content Creation',
     excerpt: 'Give recurring characters clear visual and voice profiles, then check continuity from scene to scene.',
@@ -232,6 +238,7 @@ export const BLOG_POSTS: BlogPost[] = [
     body: [
       'A memorable animated series needs more than a good first image. Children should be able to recognize a character across scenes and episodes, while each story has enough room for a new setting, action and emotional beat. A reusable character profile gives a creator a starting point for that continuity.',
       '## Define the cast before the episode',
+      'Animation is a paid feature. Review the episode quote before approving scenes. Character references can help with consistency, but re-rendering a scene may cost additional credits.',
       'In Kids Studio, open Characters and prepare profiles for the channel. Give each character a distinct name, appearance, personality and visual style. If you plan to use character dialogue, add the appropriate voice IDs as well. Activate the cast you want to use, then check the cast shown on the episode review screen.',
       'Describe traits that are easy to see: a yellow raincoat, round glasses or a particular hairstyle. Keep the description coherent rather than filling it with conflicting details. A reference image can help communicate the intended look, but a generated result may still vary between shots.',
       '## Plan actions that fit each character',
@@ -606,6 +613,7 @@ export const BLOG_POSTS: BlogPost[] = [
   },
   {
     slug: 'byok-vs-platform-credits-ai-video-budget',
+    dateModified: '2026-12-24',
     title: 'BYOK vs Platform Credits: Budgeting for AI Video Production',
     category: 'Creator Economy',
     excerpt: 'Separate provider invoices, Vidora credits and review time when comparing bring-your-own-key workflows with platform-funded AI video production.',
@@ -617,8 +625,8 @@ export const BLOG_POSTS: BlogPost[] = [
       'With platform-funded usage, supported operations use the platform connection and the applicable credit model. With BYOK, supported operations use your saved provider key, so that provider can bill your own account. Vidora distinguishes BYOK from platform spend and can apply a platform credit fee. Check the current plan and operation rather than assuming a zero-credit workflow.',
       'BYOK availability is provider-specific. Connecting one service does not provide keys for every model, voice engine or image provider in a multi-stage run. Before comparing totals, list which stages use your own account and which still use platform-funded services. A mixed run needs a mixed budget.',
       '## Know how a mixed run is charged',
-      'Vidora charges per provider, not per run. A stage that runs on your own key is billed by that provider to you and carries no Vidora credit charge for that stage. A stage that still runs on a platform connection is charged in credits as usual. Some lower plans add a small platform fee to a run that uses your own keys; higher plans do not. The approval screen for an animated episode shows which of your keys it will use and what is still charged.',
-      'If you want to bring every key yourself, the Own Keys plan is built for that: a low monthly price for the full platform, with no included credits and a monthly render limit. It requires your own script-model key, and stages you have not connected a key for draw on top-up credits. The Free plan does not include animation or your own keys. Check the pricing page for current prices, limits and which plan charges a platform fee.',
+      OWN_KEY_CHARGES,
+      `Own Keys includes up to ${OWN_KEYS_RENDER_CAP} renders a month and no hosted credits. It requires your own script-model key. Supported hosted work draws on top-ups. Free does not include animation or personal provider keys in the dashboard.`,
       '## Compare the same production brief',
       'Use the same narration length, language, visual approach and review standard for both options. A stock-based Short with a built-in voice is not an equivalent cost sample for a longer video using generated visuals and a paid voice provider. The output duration alone does not capture the difference in work being requested.',
       'Keep a small worksheet with a row for each stage: scripting, voice, visuals, rendering and any paid revisions. Record whether the cost is a provider invoice, a Vidora credit charge or your own review time. Do not add a platform-funded provider estimate a second time if it is already represented by the platform charge you are comparing.',
@@ -1476,6 +1484,14 @@ export function getRelatedPosts(current: BlogPost, count = 3): BlogPost[] {
 
 export const CONTENT_CLUSTERS = [
   {
+    pillar: 'what-you-can-make-on-free',
+    slugs: ['what-you-can-make-on-free', 'seven-day-shorts-challenge', 'create-your-first-video-with-vidora', 'automate-a-month-of-youtube-content'],
+  },
+  {
+    pillar: 'creator-pro-studio-comparison',
+    slugs: ['creator-pro-studio-comparison', 'creator-monthly-production-calendar', 'run-a-youtube-channel-on-creator', 'stock-video-vs-animation-costs', 'own-keys-or-hosted-plan', 'byok-vs-platform-credits-ai-video-budget', 'queue-a-month-of-content-with-vidora'],
+  },
+  {
     pillar: 'kids-creator-studio-repeatable-character-episodes',
     slugs: ['kids-creator-studio-repeatable-character-episodes', 'animated-series-character-profiles', 'animated-storyboard-scene-review', 'animated-video-audio-music-narration-dialogue', 'animated-video-budget-private-preview'],
   },
@@ -1510,14 +1526,44 @@ export const CONTENT_CLUSTERS = [
 ]
 
 export function getArticleResource(post: BlogPost) {
-  if (['what-a-browser-extension-can-actually-see-on-youtube', 'youtube-seo-checks-you-can-do-in-60-seconds'].includes(post.slug)) {
-    return { path: '/extension', label: 'Explore the browser extension', description: 'For a workflow inside YouTube Studio, see the permissions and optional data flows before installing.' }
+  const { slug } = post
+  if (slug.startsWith('animated-') || slug.startsWith('kids-creator-') || slug === 'stock-video-vs-animation-costs') {
+    return { path: '/pricing#credit-costs', label: 'See animation costs', description: 'Animation requires a paid plan. The quote depends on scenes, coverage, resolution and audio. Review it before rendering.' }
+  }
+  if (slug.startsWith('byok-') || slug === 'own-keys-or-hosted-plan') {
+    return { path: '/pricing#plan-own_keys', label: 'Explore Own Keys', description: `Own Keys costs $${PLAN_PRICE_USD.own_keys}/month for up to ${OWN_KEYS_RENDER_CAP} renders. Providers bill separately and hosted credits are not included.` }
+  }
+  if (slug.includes('extension') || slug === 'youtube-seo-checks-you-can-do-in-60-seconds') {
+    return { path: '/extension', label: 'Explore the extension', description: 'See what the browser extension checks in YouTube Studio and which permissions it needs.' }
+  }
+  if (slug === 'creator-pro-studio-comparison' || slug.startsWith('multi-channel-')) {
+    return { path: '/pricing#plans', label: 'Compare plans', description: `Pro covers up to ${channelPhrase('pro')}, Studio up to ${channelPhrase('studio')}. Each plan shares one balance across channels.` }
+  }
+  if (slug.startsWith('queue-') || slug.startsWith('scheduling-') || [
+    'run-a-youtube-channel-on-creator', 'creator-monthly-production-calendar', 'automate-a-month-of-youtube-content',
+    'batch-production-weekly-beats-daily-grinding', 'the-case-for-automating-the-boring-80-percent',
+    'what-to-automate-first-as-a-one-person-media-company', 'background-music-library-queue-video-upload-options',
+  ].includes(slug)) {
+    return { path: '/pricing#plan-starter', label: 'See Creator', description: `Bulk generation and recurring schedules need a paid plan. Creator includes both for $${PLAN_PRICE_USD.starter}/month. Free includes one scheduled YouTube post per account.` }
+  }
+  if ([
+    'stock-footage-vs-ai-images-scene-planning', 'ai-voiceovers-vs-human-narration', 'choose-background-music-for-ai-videos',
+    'channel-music-defaults-for-consistent-videos', 'from-long-form-to-shorts-automatic-clipping',
+    'brand-kit-and-studio-consistent-channel-identity', 'studio-metadata-follows-selected-channel-language',
+  ].includes(slug)) {
+    return { path: '/pricing#plan-entitlements', label: 'Check plan features', description: 'Free uses stock footage and standard narration. Generated media, premium voices, custom Studio and companion Shorts require a paid plan.' }
+  }
+  if (slug === 'vidora-admin-operational-control-room') {
+    return { path: '/how-it-works', label: 'See the workflow', description: 'These controls are for administrators. See what a creator can do in their own workspace.' }
+  }
+  if (['shorts-reels-tiktok-purpose-built-vertical-video', 'ai-short-script-duration-without-padding', 'youtube-shorts-cover-design-checklist', 'seven-day-shorts-challenge'].includes(slug)) {
+    return { path: '/signup', label: 'Make a stock Short', description: `Free covers ${perMonth('free', UNIT_CREDITS.shortStock)} stock Shorts every 30 days if you use your full allowance for Shorts. No credit card required.` }
   }
   if (post.category === 'YouTube Growth & SEO') {
-    return { path: '/tools/seo-analyzer', label: 'Check a video with the free SEO analyzer', description: 'Use metadata checks alongside retention and click-through analysis, not as a substitute for them.' }
+    return { path: '/tools/seo-analyzer', label: 'Try the SEO analyzer', description: 'Check a video for free. Use metadata checks alongside retention and click-through analysis, not as a substitute for them.' }
   }
   if (post.category === 'Creator Economy') {
-    return { path: '/pricing', label: 'Review current plans and credit costs', description: 'Before budgeting for automated production, compare allowances and per-render costs.' }
+    return { path: '/pricing#calculator', label: 'Calculate my plan', description: 'Estimate the credits your monthly schedule needs before choosing a subscription.' }
   }
-  return { path: '/how-it-works', label: 'See how the production workflow works', description: 'Connect this guide to the product workflow, from a topic through production and review.' }
+  return { path: '/signup', label: 'Start free', description: `Create ${stockOutputs('free')} every 30 days with standard narration. No credit card required.` }
 }

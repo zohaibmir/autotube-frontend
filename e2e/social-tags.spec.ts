@@ -60,6 +60,8 @@ test('every public page has unique metadata, one H1, and valid local links in ra
   const page = await context.newPage()
   const titles = new Set<string>()
   const links = new Set<string>()
+  const guideTargets = new Set<string>()
+  const pricingSections = new Set<string>()
   const images = new Set<string>()
   try {
     for (const route of publicRoutes) {
@@ -69,6 +71,15 @@ test('every public page has unique metadata, one H1, and valid local links in ra
       titles.add(title)
       await expect(page.locator('h1')).toHaveCount(1)
       await expect(page.getByRole('main')).toHaveCount(1)
+      if (route.path === '/pricing') {
+        for (const id of await page.locator('main [id]').evaluateAll(nodes => nodes.map(node => node.id))) pricingSections.add(id)
+      }
+      if (route.path?.startsWith('/blog/')) {
+        const next = page.getByRole('complementary', { name: 'Related tool' }).getByRole('link')
+        await expect(next).toHaveCount(1)
+        const target = await next.getAttribute('href')
+        if (target?.startsWith('/pricing#')) guideTargets.add(target.slice('/pricing#'.length))
+      }
       const levels = await page.locator('h1,h2,h3,h4,h5,h6').evaluateAll((headings) => headings.map((heading) => Number(heading.tagName.slice(1))))
       expect(levels[0]).toBe(1)
       for (let i = 1; i < levels.length; i++) expect(levels[i], `Skipped heading level on ${route.path}`).toBeLessThanOrEqual(levels[i - 1] + 1)
@@ -112,7 +123,8 @@ test('every public page has unique metadata, one H1, and valid local links in ra
         expect((await request.get(new URL(organization.logo.url).pathname)).status()).toBe(200)
         const application = schema.find((item) => item['@type'] === 'SoftwareApplication')
         expect(application.offers.url).toBe(`${origin}/pricing`)
-        expect(application.offers.description).toMatch(/one-time starter credits; paid plans available/)
+        expect(application.offers.name).toBe('Free plan')
+        expect(application.offers.description).toContain('7 stock Shorts or 1 standard video free every 30 days')
       }
       if (origin && route.path?.startsWith('/blog/')) {
         const post = schema.find((item) => item['@type'] === 'BlogPosting')
@@ -133,6 +145,7 @@ test('every public page has unique metadata, one H1, and valid local links in ra
         }
       }
     }
+    for (const target of guideTargets) expect(pricingSections.has(target), `Missing pricing section: ${target}`).toBe(true)
     const knownPaths = new Set([...publicRoutes.map((route) => route.path), '/login', '/signup', '/forgot-password', '/reset-password'])
     for (const href of links) {
       const isStaticAsset = href.startsWith('/videos/') || href.startsWith('/art-styles/')
@@ -149,6 +162,45 @@ test('every public page has unique metadata, one H1, and valid local links in ra
     expect([favicon.width, favicon.height]).toEqual([48, 48])
   } finally {
     await context.close()
+  }
+})
+
+test('Creator publishing example and Own Keys terms appear in the static HTML', async ({ request }) => {
+  for (const path of ['/', '/pricing', '/blog/run-a-youtube-channel-on-creator', '/blog/creator-monthly-production-calendar']) {
+    const html = await (await request.get(path)).text()
+    expect(html, path).toContain('Publish a Short every day and a long video every week for $19/month.')
+    expect(html, path).toContain('stock footage and standard narration')
+  }
+  for (const path of ['/pricing', '/blog/own-keys-or-hosted-plan', '/guides/api-keys']) {
+    const html = await (await request.get(path)).text()
+    expect(html, path).toContain('Own Keys is a separate subscription, not an add-on.')
+    expect(html, path).toContain('Top-ups do not add renders')
+  }
+})
+
+test('pricing promises match the destination of each feature guide', async ({ page }) => {
+  await page.goto('/terms')
+  await expect(page.locator('main')).toContainText('Free allowance resets to 21 credits every 30 days')
+  await expect(page.locator('main')).toContainText('40 renders per month')
+  for (const path of ['/terms', '/guides/api-keys', '/blog/byok-vs-platform-credits-ai-video-budget']) {
+    await page.goto(path)
+    await expect(page.locator('main')).toContainText('Stock renders on credit plans keep their quoted price.')
+    await expect(page.locator('main')).toContainText('Creator adds a 2-credit platform fee per episode')
+  }
+  for (const [slug, disclosure, destination] of [
+    ['animated-series-character-profiles', 'Animation requires a paid plan', '/pricing#credit-costs'],
+    ['queue-a-month-of-content-with-vidora', 'recurring schedules need a paid plan', '/pricing#plan-starter'],
+    ['create-your-first-video-with-vidora', '7 stock Shorts or 1 standard video every 30 days', '/signup'],
+    ['youtube-seo-checks-you-can-do-in-60-seconds', 'permissions', '/extension'],
+  ]) {
+    await page.goto(`/blog/${slug}`)
+    const resource = page.getByRole('complementary', { name: 'Related tool' })
+    await expect(resource).toContainText(disclosure)
+    await expect(resource.getByRole('link')).toHaveAttribute('href', destination)
+    if (destination.includes('#')) {
+      await resource.getByRole('link').click()
+      await expect(page.locator(`#${destination.split('#')[1]}`)).toBeInViewport()
+    }
   }
 })
 
@@ -313,7 +365,7 @@ test('slow first navigation keeps site navigation visible while the next page lo
   } finally {
     release()
   }
-  await expect(page.getByRole('heading', { name: 'Make the next video. Not another project.' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Your AI video studio for YouTube.' })).toBeVisible()
 })
 
 test('hydration and client navigation replace metadata without stale tags', async ({ page }) => {

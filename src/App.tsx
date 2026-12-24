@@ -15,6 +15,7 @@ const SignupPage = lazy(() => import('./pages/auth/SignupPage'))
 const ForgotPasswordPage = lazy(() => import('./pages/auth/ForgotPasswordPage'))
 const ResetPasswordPage = lazy(() => import('./pages/auth/ResetPasswordPage'))
 const EntraCallbackPage = lazy(() => import('./pages/auth/EntraCallbackPage'))
+const UnsubscribePage = lazy(() => import('./pages/auth/UnsubscribePage'))
 
 // App Dashboard
 const DashboardPage = lazy(() => import('./pages/DashboardPage'))
@@ -24,7 +25,7 @@ const loadingWorkspace = <main className="min-h-screen flex items-center justify
 
 function PrivateSEO() {
   const { pathname } = useLocation()
-  if (!/^\/app(?:\/|$)/.test(pathname) && !['/login', '/auth/callback', '/signup', '/forgot-password', '/reset-password'].includes(pathname)) {
+  if (!/^\/app(?:\/|$)/.test(pathname) && !['/login', '/auth/callback', '/signup', '/forgot-password', '/reset-password', '/unsubscribe'].includes(pathname)) {
     return null
   }
   return <SEO title="Your workspace" noIndex />
@@ -57,6 +58,8 @@ function App() {
             recovery email redirects to /reset-password. */}
         <Route path="/forgot-password" element={<Suspense fallback={loadingWorkspace}><ForgotPasswordPage /></Suspense>} />
         <Route path="/reset-password" element={<Suspense fallback={loadingWorkspace}><ResetPasswordPage /></Suspense>} />
+        {/* The signed opt-out link in lifecycle emails. Works without signing in. */}
+        <Route path="/unsubscribe" element={<Suspense fallback={loadingWorkspace}><UnsubscribePage /></Suspense>} />
         <Route path="/app/*" element={
           <ProtectedRoute>
             <Suspense fallback={loadingWorkspace}><DashboardPage /></Suspense>

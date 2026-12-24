@@ -4,11 +4,10 @@ import Navbar from '@components/Navbar'
 import Footer from '@components/Footer'
 import SEO, { SITE_NAME, SITE_URL } from '@components/SEO'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
-import { getPostBySlug, getRelatedPosts } from '@content/blogPosts'
+import { getArticleResource, getPostBySlug, getRelatedPosts } from '@content/blogPosts'
 import NotFoundPage from './NotFoundPage'
 import { publisherSchema } from '@lib/structuredData'
 import { socialImagePath } from '@lib/socialImages'
-import { getArticleResource } from '@content/blogPosts'
 
 function formatDate(iso: string): string {
   const d = new Date(iso)
@@ -167,28 +166,23 @@ export default function BlogPostPage() {
             </section>
           )}
 
-          <aside aria-label="Related tool" className="text-gray-600" style={{ marginTop: 28, fontSize: 16, lineHeight: 1.7 }}>
-            {resource.description}{' '}
-            <Link to={resource.path} className="text-navy-600 underline underline-offset-2">{resource.label}</Link>.
-          </aside>
-
-          {/* Inline CTA */}
-          <div
+          <aside
+            aria-label="Related tool"
             className="flex flex-col sm:flex-row items-start sm:items-center justify-between rounded-[14px] border border-gray-200 bg-[#FAFBFC]"
             style={{ marginTop: 44, padding: 24, gap: 18 }}
           >
             <div>
               <p className="font-semibold text-navy-600" style={{ fontSize: 16, marginBottom: 4 }}>
-                Try Vidora free
+                Next step
               </p>
               <p className="text-gray-500" style={{ fontSize: 14 }}>
-                Turn a topic into a published video — no credit card required.
+                {resource.description}
               </p>
             </div>
-            <Link to="/signup" className="btn-primary whitespace-nowrap">
-              Start free <ArrowRight size={16} />
+            <Link to={resource.path} className="btn-primary max-w-full shrink-0">
+              {resource.label} <ArrowRight size={16} />
             </Link>
-          </div>
+          </aside>
         </div>
       </article>
 

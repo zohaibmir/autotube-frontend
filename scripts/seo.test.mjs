@@ -45,7 +45,7 @@ test('Vercel separates known pages, private SPA paths, redirects and real 404s',
   const terminal = (path) => sourceRoutes.find((route) => !route.continue && new RegExp(route.src).test(path))
   assert.equal(terminal('/pricing').dest, '/pricing.html')
   assert.equal(terminal('/blog/a-real-post').dest, '/blog/a-real-post.html')
-  for (const path of ['/app', '/app/settings', '/login', '/signup', '/forgot-password', '/reset-password']) {
+  for (const path of ['/app', '/app/settings', '/login', '/signup', '/forgot-password', '/reset-password', '/unsubscribe']) {
     assert.equal(terminal(path).dest, '/app-shell.html')
     assert.equal(terminal(path).headers['X-Robots-Tag'], 'noindex, nofollow')
   }

@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useFreePlan } from '@hooks/useFreePlan'
 import { Link } from 'react-router-dom'
 import { analyticsApi, schedulerApi, type ScheduleConfig } from '@api/services'
 import { useToast } from '@components/Toast'
 import { apiErrorMessage } from '@lib/apiError'
+import { upgradeHref } from '@lib/planBlock'
 import { useAuthStore } from '@store/auth'
 
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
@@ -78,6 +80,11 @@ export function ScheduleEditor({ channelSlug, title }: { channelSlug?: string; t
     onSuccess: setSuggestions,
     onError: (e) => toast.error(apiErrorMessage(e, 'Could not load publishing analytics')),
   })
+  const free = useFreePlan()
+  if (free) return <p className="text-sm p-4">
+    Free includes one scheduled post. Choose Exact YouTube publish in <Link className="underline" to="/app/calendar">Calendar</Link>.
+    Normal render credits apply. <Link className="underline" to={upgradeHref('starter')}>Compare Creator for recurring schedules</Link>.
+  </p>
   if (query.isError)
     return (
       <p role="alert" className="text-sm text-red-600">

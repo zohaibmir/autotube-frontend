@@ -367,7 +367,7 @@ test('a recording appears as a separate audio take for the current cut', async (
     new URL(request.url()).searchParams.get('audio_version') === 'take')
   await page.getByRole('button', {name: 'Save recording as a take'}).click()
   await takePreviewRequest
-  await expect(page.getByRole('status')).toContainText('Recording saved.')
+  await expect(page.getByRole('status').filter({hasText: 'Recording saved.'})).toBeVisible()
   await expect(page.getByLabel('Take to audition').locator('option[value="take"]')).toContainText('Parade vocal.wav')
   await expect(page.getByLabel('Take to audition')).toHaveValue('take')
   await page.getByRole('button', {name: 'Use this take'}).click()
@@ -442,6 +442,9 @@ test('add a character to the active cast and return to the same song brief', asy
 })
 
 test('reopen a draft, add a scene and get the updated quote before rendering', async ({ page }) => {
+  await page.route('**/api/billing/usage', route => route.fulfill({ json: {
+    plan: 'studio', credits_remaining: 0, credits_topup: 20, credits_total: 20,
+  } }))
   const segments = [{ segment_number: 1, duration_seconds: 5, narration: 'Hi!', visual_keyword: 'Ayra walks into school.' }]
   const board = () => ({ status: 'prompts_ready', title: 'The empty seat', purpose: 'movie', audio_mode: 'native',
     aspect_ratio: '16:9', suno_prompt: segments.map(scene => scene.narration).join('\n'), kling_prompt: { segments } })
@@ -470,6 +473,7 @@ test('reopen a draft, add a scene and get the updated quote before rendering', a
   const repriced = page.waitForResponse(response => response.url().endsWith('/animated/quote') && segments.length === 2)
   await page.getByRole('button', { name: 'Add five-second scene and update quote' }).click()
   expect((await (await repriced).json()).credits).toBe(20)
+  await expect(page.getByText(/Rendering uses 20 credits from your 20/)).toBeVisible()
   await expect(page.getByText('2 animation segments')).toBeVisible()
   let approvedCut: {id: string; label: string; durations: number[]; audio_seconds: number; stale: boolean} | null = null
   await page.route('**/school/rough-cut', route => {
@@ -518,6 +522,27 @@ test('reopen a draft, add a scene and get the updated quote before rendering', a
   await page.getByRole('button', {name: 'Return to full storyboard'}).click()
   await expect(page.getByRole('button', {name: 'Return to full storyboard'})).toHaveCount(0)
 
+})
+
+test('an Own Keys draft stays editable at the cap, even with enough purchased credits', async ({page}) => {
+  await page.route('**/api/billing/usage', route => route.fulfill({json: {
+    plan: 'own_keys', credits_remaining: 0, credits_topup: 100, credits_total: 100, renders_limit: 40, renders_used: 40,
+  }}))
+  await page.route('**/api/promo/animated/generation/capped', route => route.fulfill({json: {
+    status: 'prompts_ready', title: 'Clouds', purpose: 'movie', audio_mode: 'native',
+    kling_prompt: { segments: [{segment_number: 1, duration_seconds: 5, narration: 'Clouds form.', visual_keyword: 'Clouds'}] },
+  }}))
+  await page.route('**/api/promo/animated/quote', route => route.fulfill({json: {
+    credits: 20, clips: 1, byok_providers: [], resolutions_allowed: ['720p'], resolution: '720p',
+  }}))
+  await page.route('**/api/promo/animated/quality', route => route.fulfill({json: {
+    ready: true, scenes: [], blockers: [], warnings: [], score: 100, duration_seconds: 5,
+  }}))
+  await page.goto('/app/kids?project=capped')
+  await expect(page.getByText(/Monthly render limit reached.*Top-ups do not add renders/)).toBeVisible()
+  await expect(page.getByRole('button', {name: /Render (preview|full episode)/})).toBeDisabled()
+  await page.getByText('Add scene to this draft').click()
+  await expect(page.getByLabel('Line', {exact: true})).toBeEditable()
 })
 
 test('review cinematic storyboard direction and apply only selected shots', async ({page}) => {
@@ -679,6 +704,8 @@ test(`compare and apply a scene correction to a ${purpose}`, async ({page}, test
     generations: [{gen_id: 'episode', title: gen.title, status: gen.status, purpose: gen.purpose}],
   }}))
   await page.route('**/api/promo/animated/generation/episode', route => route.fulfill({json: gen}))
+  await page.route('**/api/promo/animated/generation/alternate/status', route =>
+    route.fulfill({json: {status: 'media_ready', step: 'media_ready'}}))
   await page.route('**/api/promo/animated/generation/alternate', route => route.fulfill({json: {
     ...gen, correction_of: 'episode', result: {video: {path: 'alternate.mp4'}},
   }}))
@@ -724,6 +751,8 @@ test('repair an older song with an uploaded MP4 and reopen the same moment', asy
     {gen_id: 'old', title: 'An older song', status: 'media_ready', purpose: 'rhyme'},
   ]}}))
   await page.route('**/api/promo/animated/generation/old', r => r.fulfill({json: generation('old.mp4')}))
+  await page.route('**/api/promo/animated/generation/repaired/status', route =>
+    route.fulfill({json: {status: 'media_ready', step: 'media_ready'}}))
   await page.route('**/api/promo/animated/generation/repaired', r => r.fulfill({json: {
     ...generation('repaired.mp4'), correction_of: 'old',
   }}))

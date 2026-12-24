@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { FrameCover } from '@components/studio/FrameCover'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Clapperboard, Sparkles, Play, Loader2, Plus, Trash2,
   Youtube, Globe, Share2, RefreshCw, CheckCircle2, XCircle,
@@ -23,6 +23,8 @@ import {
 import { useToast } from '@components/Toast'
 import { useDialog } from '@hooks/useDialog'
 import ShortsDurationSelect, { useShortsDuration } from '@components/ShortsDurationSelect'
+import { renderLimitReached, spendableCredits, UNIT_CREDITS } from '@lib/creditCosts'
+import { upgradeHref } from '@lib/planBlock'
 import { apiErrorMessage } from '@lib/apiError'
 import { composeThumbnail, DEFAULT_OVERLAY_STYLE } from '@lib/thumbnailOverlay'
 import { useAuthStore } from '@store/auth'
@@ -562,8 +564,12 @@ function AnimatedJobStrip({
 
 // ─── Script Short mode ────────────────────────────────────────────────────────
 
-function ScriptMode({ channels }: { channels: Array<{ slug: string; name?: string }> }) {
+function ScriptMode({ channels, usage }: {
+  channels: Array<{ slug: string; name?: string }>
+  usage?: Awaited<ReturnType<typeof billingApi.usage>>
+}) {
   const toast = useToast()
+  const queryClient = useQueryClient()
 
   const [channel,  setChannel]  = useState('')
   const [duration, setDuration] = useState<number | null>(null)
@@ -589,12 +595,11 @@ function ScriptMode({ channels }: { channels: Array<{ slug: string; name?: strin
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const { data: usage } = useQuery({
-    queryKey: ['short-stock-quote'],
-    queryFn: () => billingApi.usage(),
-    staleTime: 30_000,
-    retry: false,
-  })
+
+  const stockCost = usage?.plan === 'own_keys' || usage?.plan === 'unlimited' || usage?.plan === 'enterprise'
+    ? null : usage?.recipe_costs?.short_stock
+  const available = spendableCredits(usage)
+  const shortfall = stockCost != null && available != null ? stockCost - available : 0
 
   useEffect(() => { setApproved(false) }, [channel, topic, script, cover, coverText, seoTitle, seoDsc, seoTags, voice, language, captionsEnabled, duration])
 
@@ -635,11 +640,12 @@ function ScriptMode({ channels }: { channels: Array<{ slug: string; name?: strin
           pollRef.current = setTimeout(poll, 2500)
         } else {
           setBusy(false)
+          if (data.status === 'done') queryClient.invalidateQueries({ queryKey: ['billing-usage'] })
         }
       } catch { pollRef.current = setTimeout(poll, 4000) }
     }
     poll()
-  }, [])
+  }, [queryClient])
 
   useEffect(() => {
     startPolling()
@@ -770,8 +776,8 @@ function ScriptMode({ channels }: { channels: Array<{ slug: string; name?: strin
       {shortDuration.error && <p role="alert" className="text-xs text-red-600">Could not load the channel default. Retry or select an explicit length.</p>}
       <div className="rounded-md border border-[#E5E5E5] bg-[#FAFAFA] px-3 py-2 text-[11px] text-[#525252]">
         Stock mode · 9:16 · target {shortDuration.seconds}s
-        {usage?.recipe_costs?.short_stock != null && (
-          <> · estimated cost {Number(usage.recipe_costs.short_stock)} credits</>
+        {usage?.plan === 'own_keys' ? ' · 1 Own Keys render' : stockCost != null && (
+          <> · estimated cost {stockCost} credits</>
         )}
       </div>
 
@@ -882,9 +888,13 @@ function ScriptMode({ channels }: { channels: Array<{ slug: string; name?: strin
       </div>
 
       {/* Build button */}
+      {shortfall > 0 && <p role="status" className="text-xs text-amber-800">
+        You need {shortfall} more {shortfall === 1 ? 'credit' : 'credits'} for this Short. Wait for your next allowance or{' '}
+        <Link className="underline" to="/app/billing" target="_blank" rel="noopener">review plans and top-ups in a new tab</Link>.
+      </p>}
       <button
         onClick={handleBuild}
-        disabled={busy || shortDuration.loading || !!shortDuration.error || !topic.trim() || !script.trim() || (privacy === 'public' && !approved) || (!!coverBackground && !cover)}
+        disabled={renderLimitReached(usage) || shortfall > 0 || busy || shortDuration.loading || !!shortDuration.error || !topic.trim() || !script.trim() || (privacy === 'public' && !approved) || (!!coverBackground && !cover)}
         className="h-9 px-5 text-[13px] font-medium bg-[#0A0A0A] text-white rounded hover:bg-[#262626] transition-colors disabled:opacity-40 flex items-center gap-2"
       >
         {busy
@@ -959,7 +969,7 @@ function ScriptMode({ channels }: { channels: Array<{ slug: string; name?: strin
 
 // ─── Animated Short mode ──────────────────────────────────────────────────────
 
-function AnimatedMode({ channels }: { channels: any[] }) {
+function AnimatedMode({ channels, atRenderLimit }: { channels: any[]; atRenderLimit: boolean }) {
   const toast = useToast()
   const queryClient = useQueryClient()
   const user = useAuthStore(state => state.user)
@@ -1002,13 +1012,15 @@ function AnimatedMode({ channels }: { channels: any[] }) {
     || channels.find(item => item.is_default)?.slug
     || channels[0]?.slug
     || ''
-  const { data: animationQuote } = useQuery({
-    queryKey: ['animated-short-quote', scenes.length, resolution, selectedChannel],
+  const { data: animationQuote, isError: quoteError, isFetching: pricing, refetch: retryQuote } = useQuery({
+    queryKey: ['byok', 'animated-short-quote', user?.id, scenes.length, resolution, selectedChannel],
     queryFn: () => shortsApi.animationQuote(scenes.length, resolution, selectedChannel || undefined),
     enabled: scenes.length > 0,
     staleTime: 15_000,
     retry: false,
   })
+  const hasQuote = !quoteError && animationQuote?.ok && Number.isFinite(animationQuote.credits)
+  const ownVideoKey = animationQuote?.byok_providers?.includes(animationQuote.video_provider)
   const { data: activeProfiles = [] } = useQuery({
     queryKey: ['shorts-character-profiles', selectedChannel],
     queryFn: () => characterApi.list(selectedChannel),
@@ -1123,6 +1135,8 @@ function AnimatedMode({ channels }: { channels: any[] }) {
 
   const handleJobDone = useCallback(() => {
     queryClient.invalidateQueries({ queryKey: ['shorts-library'], exact: false })
+    queryClient.invalidateQueries({ queryKey: ['billing-usage'] })
+    queryClient.invalidateQueries({ queryKey: ['byok', 'animated-short-quote'] })
   }, [queryClient])
 
   return (
@@ -1180,41 +1194,6 @@ function AnimatedMode({ channels }: { channels: any[] }) {
                   {issue.action}
                 </p>
               ))}
-            </div>
-          )}
-
-          {animationQuote && (
-            <div className="rounded-md border border-[#E5E5E5] bg-[#FAFAFA] px-3 py-2.5 flex items-start justify-between gap-3">
-              <div>
-                <p className="text-[12px] font-semibold text-[#0A0A0A]">
-                  {animationQuote.clips} clips · {Math.round(animationQuote.duration_seconds)} seconds
-                </p>
-                <p className="text-[11px] text-[#525252] mt-1">
-                  {animationQuote.video_provider === 'kling'
-                    ? (animationQuote.video_model === 'kling-4.0'
-                        ? 'Kling 4.0 character reference'
-                        : 'Kling 4.0 Flash')
-                    : 'MiniMax H3'} ·{' '}
-                  {animationQuote.resolution} · Vidora charge: {animationQuote.credits} credits
-                </p>
-                {animationQuote.byok_providers?.includes(animationQuote.video_provider) && (
-                  <p className="text-[10px] text-[#737373] mt-1">
-                    Your {animationQuote.video_provider === 'kling' ? 'Kling' : 'MiniMax'} package pays
-                    about ${animationQuote.cost_usd.toFixed(2)}; Vidora does not debit the video charge.
-                  </p>
-                )}
-              </div>
-              <div className="text-right">
-                <p className={`text-[11px] font-medium ${animationQuote.affordable ? 'text-emerald-700' : 'text-red-700'}`}>
-                  {animationQuote.byok_providers?.includes(animationQuote.video_provider)
-                    ? 'Provider package selected'
-                    : (animationQuote.affordable ? 'Credits available' : 'Not enough credits')}
-                </p>
-                {animationQuote.credits_remaining != null
-                  && !animationQuote.byok_providers?.includes(animationQuote.video_provider) && (
-                  <p className="text-[10px] text-[#737373]">{animationQuote.credits_remaining} available</p>
-                )}
-              </div>
             </div>
           )}
         </div>
@@ -1396,10 +1375,42 @@ function AnimatedMode({ channels }: { channels: any[] }) {
         </p>
       </div>
 
-      {/* Generate Clips button */}
+      {scenes.length > 0 && (
+        <div className="rounded-md border border-[#E5E5E5] bg-[#FAFAFA] px-3 py-2.5 text-xs text-[#525252]" role="status">
+          {pricing ? 'Checking clip price…' : !hasQuote ? (
+            <>Could not load the clip price. <button className="underline" onClick={() => retryQuote()}>Retry quote</button></>
+          ) : (
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="font-semibold text-[#0A0A0A]">
+                  {animationQuote.clips} {animationQuote.clips === 1 ? 'clip' : 'clips'} · {Math.round(animationQuote.duration_seconds)} seconds
+                </p>
+                <p className="mt-1">
+                  {animationQuote.video_provider === 'kling'
+                    ? (animationQuote.video_model === 'kling-4.0' ? 'Kling 4.0 character reference' : 'Kling 4.0 Flash')
+                    : 'MiniMax H3'} · {animationQuote.resolution} · Vidora charge: {animationQuote.credits} credits
+                </p>
+                {ownVideoKey && <p className="mt-1">
+                  Your provider bills you separately (about ${animationQuote.cost_usd.toFixed(2)}).
+                  {animationQuote.credits > 0 && ` The Vidora charge is a ${animationQuote.credits}-credit platform fee.`}
+                </p>}
+              </div>
+              <div>
+                {atRenderLimit ? <p>Monthly render limit reached.</p>
+                  : !animationQuote.affordable ? <p className="font-medium text-red-700">Not enough credits</p>
+                  : animationQuote.credits === 0 ? <p>No Vidora credits needed</p> : null}
+                {animationQuote.credits_remaining != null && animationQuote.credits > 0 && (
+                  <p>{animationQuote.credits_remaining} {animationQuote.credits_remaining === 1 ? 'credit' : 'credits'} available</p>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       <button
         onClick={handleGenerateClips}
-        disabled={generatingClips || checkingQuality || !selectedChannel || !topic.trim() || !scenes.length || provider?.ready === false || quality?.ready === false || animationQuote?.affordable === false}
+        disabled={atRenderLimit || generatingClips || checkingQuality || !selectedChannel || !topic.trim() || !scenes.length || provider?.ready === false || quality?.ready === false || pricing || !hasQuote || !animationQuote.affordable}
         className="h-9 px-5 text-[13px] font-medium bg-[#0A0A0A] text-white rounded hover:bg-[#262626] transition-colors disabled:opacity-40 flex items-center gap-2"
       >
         {generatingClips
@@ -1429,7 +1440,15 @@ export default function ShortsPage() {
   const { data: channels = [] } = useChannels()
   const navigate = useNavigate()
   const creator = useRef<HTMLElement>(null)
-  const [mode, setMode] = useState<Mode>('animated')
+  const { data: usage } = useQuery({
+    queryKey: ['billing-usage'],
+    queryFn: billingApi.usage,
+    staleTime: 30_000,
+  })
+  const free = usage?.plan === 'free'
+  const atRenderLimit = renderLimitReached(usage)
+  const [selectedMode, setMode] = useState<Mode>('animated')
+  const mode = free ? 'script' : selectedMode
   const [distributeItem, setDistributeItem] = useState<ShortsLibraryItem | null>(null)
   const [audioItem, setAudioItem] = useState<ShortsLibraryItem | null>(null)
 
@@ -1454,6 +1473,16 @@ export default function ShortsPage() {
       </div>
 
       {/* ── Mode toggle ───────────────────────────────────────────────────── */}
+      {free && <p className="text-sm mb-4">
+        Stock Shorts cost {UNIT_CREDITS.shortStock} credits.{' '}
+        <Link to={upgradeHref('starter')} target="_blank" rel="noopener" className="text-sky-800 underline">
+          Compare Creator for animation <ExternalLink className="inline" size={12} aria-label="opens in a new tab" />
+        </Link>. Animation costs depend on the clips and provider.
+      </p>}
+      {usage?.plan === 'own_keys' && <p className="text-sm mb-4">
+        {atRenderLimit ? <>Monthly render limit reached. Top-ups do not add renders. Wait for renewal or <Link className="underline" to="/app/billing">switch plans</Link>.</>
+          : 'Each completed Short uses one render. Your provider bills you separately for work on your keys.'}
+      </p>}
       <div className="flex gap-1 border border-[#E5E5E5] rounded-lg p-1 mb-6 bg-[#FAFAFA] w-fit">
         {([
           { id: 'animated', label: '🎬  Animated Short', desc: 'Review scenes · generate preview clips' },
@@ -1461,6 +1490,7 @@ export default function ShortsPage() {
         ] as { id: Mode; label: string; desc: string }[]).map(m => (
           <button
             key={m.id}
+            disabled={free && m.id === 'animated'}
             onClick={() => setMode(m.id)}
             className={`px-4 py-2 rounded text-left transition-colors ${
               mode === m.id
@@ -1469,7 +1499,7 @@ export default function ShortsPage() {
             }`}
           >
             <div className="text-[12px] font-medium">{m.label}</div>
-            <div className="text-[10px] text-[#A3A3A3] mt-0.5">{m.desc}</div>
+            <div className="text-[11px] text-[#525252] mt-0.5">{free && m.id === 'animated' ? 'Available on paid plans' : m.desc}</div>
           </button>
         ))}
       </div>
@@ -1497,8 +1527,8 @@ export default function ShortsPage() {
         </div>
         <div className="p-5">
           {mode === 'script'
-            ? <ScriptMode channels={channels} />
-            : <AnimatedMode channels={channels} />
+            ? <ScriptMode channels={channels} usage={usage} />
+            : <AnimatedMode channels={channels} atRenderLimit={atRenderLimit} />
           }
         </div>
       </section>
@@ -1524,7 +1554,9 @@ export default function ShortsPage() {
           <div className="border border-dashed border-[#E5E5E5] rounded-lg py-16 text-center">
             <Clapperboard size={24} strokeWidth={1} className="text-[#D4D4D4] mx-auto mb-3" />
             <p className="text-[13px] font-medium text-[#525252]">No clips generated yet</p>
-            <p className="text-[12px] text-[#A3A3A3] mt-1">Generate your first animated short above.</p>
+            <p className="text-[12px] text-[#525252] mt-1">
+              {free ? 'Make a stock preview above. You can review it before publishing.' : 'Generate your first animated short above.'}
+            </p>
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">

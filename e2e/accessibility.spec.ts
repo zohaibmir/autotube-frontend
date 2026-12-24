@@ -114,6 +114,59 @@ test('public templates and mobile navigation fit small screens and tablets', asy
   }
 })
 
+test('homepage preview and hero actions remain usable across screen sizes', async ({ page }) => {
+  for (const width of [320, 375, 768, 1280]) {
+    await page.setViewportSize({ width, height: 812 })
+    await page.goto('/')
+    const consent = page.getByRole('dialog', { name: 'Cookies and stored data' })
+    if (await consent.isVisible()) await consent.getByRole('button', { name: 'Essential only' }).click()
+
+    const preview = page.getByRole('figure', { name: 'Illustrative Vidora production workflow' })
+    await expect(page.locator('h1')).toHaveText('Your AI video studio for YouTube.')
+    await expect(preview.getByText('Example', { exact: true })).toBeVisible()
+    const reassurance = page.getByText('7 stock Shorts or 1 standard video every 30 days · No credit card', { exact: true })
+    expect((await reassurance.boundingBox())!.y).toBeLessThan((await preview.boundingBox())!.y)
+    const stages = preview.locator('.public-preview-stage')
+    await expect(stages).toHaveCount(6)
+    for (const stage of await stages.all()) {
+      await expect(stage).toBeVisible()
+      const bounds = await stage.boundingBox()
+      expect(bounds!.x).toBeGreaterThanOrEqual(0)
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width)
+      expect(await stage.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+    }
+    if (width < 768) {
+      await expect(preview.getByText('Script beat')).toBeHidden()
+      await expect(preview.getByText('Format', { exact: true })).toBeHidden()
+    } else {
+      await expect(preview.getByText('Script beat')).toBeVisible()
+      await expect(preview.getByText('Format', { exact: true })).toBeVisible()
+    }
+
+    const start = page.getByRole('link', { name: 'Start creating', exact: true })
+    const workflow = page.getByRole('link', { name: /See the workflow/ })
+    await expect(start).toHaveAttribute('href', '/signup')
+    for (const action of [start, workflow]) {
+      const bounds = await action.boundingBox()
+      expect(bounds!.height).toBeGreaterThanOrEqual(44)
+      expect(bounds!.x).toBeGreaterThanOrEqual(0)
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width)
+    }
+    await workflow.click()
+    await expect(page).toHaveURL(/#product-tour$/)
+    const heading = page.getByRole('heading', { name: 'From idea to review, in one workflow.' })
+    await expect(heading).toBeInViewport()
+    expect((await heading.boundingBox())!.y).toBeGreaterThanOrEqual((await page.locator('header').boundingBox())!.height)
+  }
+})
+
+test('redesigned homepage remains accessible on a small screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 812 })
+  await page.goto('/', { waitUntil: 'networkidle' })
+  const audit = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()
+  expect(audit.violations.map(({ id, nodes }) => ({ id, targets: nodes.map(({ target }) => target) }))).toEqual([])
+})
+
 test('workflow map links to visible stages and blog feature fits narrow screens', async ({ page }) => {
   for (const width of [320, 375, 768, 1280]) {
     await page.setViewportSize({ width, height: 812 })
@@ -223,6 +276,128 @@ test('pricing comparison tables can be scrolled with a keyboard on mobile', asyn
       await expect.poll(() => region.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0)
     }
   }
+})
+
+test('pricing plans remain readable and billing choices preserve prices on mobile and desktop', async ({ page }) => {
+  const plans = [
+    { name: 'Free', monthly: '$0', yearly: '$0', billed: null, action: 'Start free', href: '/signup' },
+    { name: 'Own Keys', monthly: '$10/mo', yearly: '$8/mo', billed: '$96 billed yearly', action: 'Start Own Keys', href: '/signup?upgrade=own_keys&interval=month' },
+    { name: 'Creator', monthly: '$19/mo', yearly: '$15.83/mo', billed: '$190 billed yearly', action: 'Start Creator', href: '/signup?upgrade=starter&interval=month' },
+    { name: 'Pro', monthly: '$49/mo', yearly: '$40.83/mo', billed: '$490 billed yearly', action: 'Start Pro', href: '/signup?upgrade=pro&interval=month' },
+    { name: 'Studio', monthly: '$99/mo', yearly: '$82.50/mo', billed: '$990 billed yearly', action: 'Start Studio', href: '/signup?upgrade=studio&interval=month' },
+    { name: 'Agency', monthly: 'From $299/mo', yearly: 'From $249.17/mo', billed: 'From $2,990 billed yearly', action: 'Contact sales', href: '/contact' },
+  ]
+  for (const width of [320, 375, 768, 1280]) {
+    await page.setViewportSize({ width, height: 812 })
+    await page.goto('/pricing')
+    await expect(page.locator('main a[href="/signup"]').first()).toBeInViewport({ ratio: 1 })
+    const hosted = page.getByRole('region', { name: 'Hosted plans' })
+    await expect(hosted.getByRole('article')).toHaveCount(4)
+    await expect(hosted.getByRole('article', { name: 'Free' })).toContainText('7 stock Shorts or 1 standard video')
+    await expect(hosted.getByRole('article', { name: 'Creator' })).toContainText('Recommended')
+    await expect(page.getByRole('row', { name: /Long-form video, premium AI voice/ }).getByRole('cell').nth(1)).toContainText('Not available')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    const monthly = page.getByRole('button', { name: 'Monthly', exact: true })
+    const yearly = page.getByRole('button', { name: 'Yearly · 2 months free', exact: true })
+    await expect(monthly).toHaveAttribute('aria-pressed', 'true')
+    for (const plan of plans) {
+      const card = page.getByRole('article', { name: plan.name, exact: true })
+      await expect(card.locator('.public-pricing-card-price')).toHaveText(plan.monthly)
+      await expect(card.getByRole('link', { name: plan.action })).toHaveAttribute('href', plan.href)
+      const bounds = await card.boundingBox()
+      expect(bounds).not.toBeNull()
+      expect(bounds!.x).toBeGreaterThanOrEqual(0)
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width)
+    }
+    await yearly.focus()
+    await page.keyboard.press('Enter')
+    await expect(yearly).toHaveAttribute('aria-pressed', 'true')
+    await expect(monthly).toHaveAttribute('aria-pressed', 'false')
+    for (const plan of plans) {
+      const card = page.getByRole('article', { name: plan.name, exact: true })
+      await expect(card.locator('.public-pricing-card-price')).toHaveText(plan.yearly)
+      await expect(card.getByRole('link', { name: plan.action })).toHaveAttribute('href', plan.href.replace('interval=month', 'interval=year'))
+      if (plan.billed) await expect(card.getByText(plan.billed, { exact: true })).toBeVisible()
+    }
+    await page.getByRole('link', { name: 'Compare all plan features' }).click()
+    await expect(page).toHaveURL(/#plan-entitlements$/)
+    const heading = await page.getByRole('heading', { name: 'Plan entitlements' }).boundingBox()
+    const header = await page.locator('header').boundingBox()
+    expect(heading!.y).toBeGreaterThanOrEqual(header!.y + header!.height)
+  }
+})
+
+test('pricing calculator recommends a hosted plan by credits, features and channels', async ({ page }) => {
+  await page.goto('/pricing')
+  const calculator = page.locator('#calculator')
+  const result = calculator.getByRole('status')
+  await expect(result).toContainText('170 credits')
+  await expect(result).toContainText('130 credits left from 300')
+  await expect(result.getByRole('link')).toHaveAttribute('href', '/signup?upgrade=starter&interval=month')
+  await page.getByRole('button', { name: /Yearly/ }).click()
+  await expect(result).toContainText('$190 billed yearly')
+  await expect(result.getByRole('link')).toHaveAttribute('href', '/signup?upgrade=starter&interval=year')
+  await calculator.getByLabel('Stock Shorts').fill('31')
+  await calculator.getByRole('spinbutton', { name: 'Long-form videos' }).fill('5')
+  await expect(result).toContainText('193 credits')
+  await expect(result).toContainText('107 credits left from 300')
+  await calculator.getByLabel('Stock Shorts').fill('7')
+  const videos = calculator.getByRole('spinbutton', { name: 'Long-form videos' })
+  await videos.fill('0')
+  await expect(result.getByRole('link')).toHaveAttribute('href', '/signup')
+  await calculator.getByLabel(/Recurring schedules/).check()
+  await expect(result).toContainText('Creator')
+  await calculator.getByLabel(/Recurring schedules/).uncheck()
+  await calculator.getByLabel('Stock Shorts').fill('0')
+  await videos.fill('1')
+  await calculator.getByLabel(/Premium narration/).check()
+  await expect(result).toContainText('35 credits')
+  await calculator.getByLabel('Animated episodes').fill('1')
+  await expect(result).toContainText('261 credits')
+  await calculator.getByLabel(/Animate every scene/).check()
+  await expect(result).toContainText('677 credits')
+  await expect(result).toContainText('Pro')
+  await calculator.getByLabel('YouTube channels').fill('6')
+  await expect(result).toContainText('Studio')
+  await calculator.getByLabel('YouTube channels').fill('11')
+  await expect(result.getByRole('link')).toHaveAttribute('href', '/contact')
+  await calculator.getByLabel('YouTube channels').fill('1.5')
+  await expect(result).toContainText('Enter whole numbers')
+  await expect(result.getByRole('link')).toHaveCount(0)
+})
+
+test('pricing compares actual hosted output and separates optional keys from a subscription', async ({ page }) => {
+  await page.goto('/pricing')
+  const table = page.locator('#plan-entitlements')
+  for (const [label, values] of [
+    ['Bring your own API keys', ['Not included', 'Required', 'Optional', 'Optional', 'Optional', 'Optional']],
+    ['Platform fee on own-key animation', ['Not included', 'None', '2 credits', 'None', 'None', 'None']],
+    ['Recurring schedules and bulk queues', ['Not included', 'Included', 'Included', 'Included', 'Included', 'Included']],
+    ['Character profiles and Custom Studio', ['Not included', 'Included', 'Included', 'Included', 'Included', 'Included']],
+    ['AI-generated images', ['Not included', 'By provider', 'By provider', 'By provider', 'By provider', 'By provider']],
+    ['Unused credits roll over', ['Not included', 'Not included', '1 month', '1 month', '1 month', '1 month']],
+  ] as const) {
+    const row = table.getByRole('row').filter({ has: page.getByRole('rowheader', { name: label, exact: true }) })
+    await expect(row.getByRole('cell')).toHaveText([...values])
+  }
+  for (const [label, outputs] of [
+    ['Vertical Short (stock footage)', ['3', '~7', '100', '300', '733']],
+    ['Long-form video, standard voice', ['20', '~1', '15', '45', '110']],
+  ] as const) {
+    const row = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: label, exact: true }) })
+    await expect(row.getByRole('cell')).toHaveText([...outputs])
+  }
+})
+
+test('pricing is accessible on a small screen with yearly billing selected', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 812 })
+  await page.goto('/pricing', { waitUntil: 'networkidle' })
+  await page.getByRole('button', { name: 'Yearly · 2 months free' }).click()
+  const audit = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()
+  expect(audit.violations.map(({ id, nodes }) => ({ id, targets: nodes.map(({ target }) => target) }))).toEqual([])
+  const row = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Animated episodes', exact: true }) })
+  await expect(row.getByRole('cell').nth(0)).toContainText('Not included')
+  await expect(row.getByRole('cell').nth(2)).toContainText('Included')
 })
 
 test('mobile footer keeps legal links alongside the product links', async ({ page }) => {

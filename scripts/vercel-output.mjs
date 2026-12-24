@@ -17,7 +17,7 @@ export function buildVercelConfig(paths, site) {
     })
   }
   routes.push(
-    { src: '^/(?:app(?:/.*)?|login|signup|forgot-password|reset-password|app-shell\\.html)$', headers: NOINDEX, continue: true },
+    { src: '^/(?:app(?:/.*)?|login|signup|forgot-password|reset-password|unsubscribe|app-shell\\.html)$', headers: NOINDEX, continue: true },
     { src: '^/tools/seo-analyzer$', has: [{ type: 'query', key: 'url' }], headers: NOINDEX, continue: true },
     { src: '^/tools/seo-analyzer$', has: [{ type: 'query', key: 'v' }], headers: NOINDEX, continue: true },
     { src: '^/assets/(.*)$', headers: { 'Cache-Control': 'public, max-age=31536000, immutable' }, continue: true },
@@ -29,8 +29,8 @@ export function buildVercelConfig(paths, site) {
     routes.push({ src: `^${escapeRegex(path)}$`, dest: file })
   }
   routes.push(
-    { src: '^/(login|signup|forgot-password|reset-password)/$', headers: { Location: '/$1' }, status: 308 },
-    { src: '^/(?:app(?:/.*)?|login|signup|forgot-password|reset-password)$', dest: '/app-shell.html', headers: NOINDEX },
+    { src: '^/(login|signup|forgot-password|reset-password|unsubscribe)/$', headers: { Location: '/$1' }, status: 308 },
+    { src: '^/(?:app(?:/.*)?|login|signup|forgot-password|reset-password|unsubscribe)$', dest: '/app-shell.html', headers: NOINDEX },
     { handle: 'filesystem' },
     { src: '^/(.*)$', dest: '/404.html', status: 404, headers: NOINDEX },
   )

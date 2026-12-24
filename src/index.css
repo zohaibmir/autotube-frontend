@@ -623,6 +623,10 @@ html[data-consent-decided] [data-consent-banner] { display: none; }
   .public-primary-action:hover { background: #006AA7; transform: translateY(-1px); }
 
   .public-text-action {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    gap: 4px;
     color: #242321;
     font-size: 14px;
     font-weight: 650;
@@ -662,11 +666,11 @@ html[data-consent-decided] [data-consent-banner] { display: none; }
   }
 
   .public-hero-note {
-    margin-top: 14px;
-    color: #6B675F;
-    font-size: 12px;
+    color: #59544D;
+    font-size: 13px;
   }
 
+  .public-home-section { padding-top: 88px; padding-bottom: 88px; }
   .public-story-section { background: #FBFAF7; }
 
   .public-step-list {
@@ -692,34 +696,107 @@ html[data-consent-decided] [data-consent-banner] { display: none; }
     font-weight: 500 !important;
   }
 
-  .public-pricing-signals {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 150px)) minmax(240px, 1fr);
-    align-items: center;
-    gap: 18px;
-    margin-top: 28px;
-    padding-top: 20px;
-    border-top: 1px solid #CDC8BE;
-  }
-
-  .public-pricing-signals > div {
+  .public-pricing-card-heading h3 { scroll-margin-top: 120px; }
+  .public-pricing-section { scroll-margin-top: 80px; }
+  .public-pricing-plans-heading {
     display: flex;
-    align-items: baseline;
-    gap: 7px;
+    justify-content: space-between;
+    align-items: end;
+    gap: 24px;
+    margin-bottom: 28px;
   }
-
-  .public-pricing-signals strong {
+  .public-pricing-eyebrow { color: #006AA7; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; }
+  .public-pricing-plans-heading h2 { margin-top: 9px; font-size: clamp(24px, 2.5vw, 32px); font-weight: 700; line-height: 1.2; }
+  .public-pricing-compare {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 12px;
     color: #006AA7;
-    font-size: 25px;
+    font-size: 14px;
     font-weight: 650;
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
-
-  .public-pricing-signals span,
-  .public-pricing-signals p {
-    color: #676159;
-    font-size: 12px;
-    line-height: 1.45;
+  .public-pricing-billing {
+    display: inline-flex;
+    flex-shrink: 0;
+    padding: 4px;
+    border: 1px solid #D8D5CE;
+    border-radius: 8px;
+    background: #FFFFFF;
   }
+  .public-pricing-billing-option {
+    min-height: 44px;
+    padding: 8px 16px;
+    border-radius: 5px;
+    color: #4B4741;
+    font-size: 14px;
+    font-weight: 650;
+    transition: color 150ms ease, background-color 150ms ease;
+  }
+  .public-pricing-billing-option[aria-pressed='true'] { background: #006AA7; color: #FFFFFF; }
+  .public-pricing-billing-option:not([aria-pressed='true']):hover { background: #E7F0F3; }
+  .public-pricing-card {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    padding: 24px;
+    border: 1px solid #D8D5CE;
+    border-radius: 8px;
+    background: #FFFFFF;
+  }
+  .public-pricing-card-featured { border: 2px solid #006AA7; background: #F4F9FA; padding: 23px; }
+  .public-pricing-card-heading { display: flex; align-items: start; justify-content: space-between; gap: 10px; }
+  .public-pricing-card-heading h3 { font-size: 16px; font-weight: 700; line-height: 1.4; }
+  .public-pricing-card-badge {
+    padding: 4px 8px;
+    border-radius: 4px;
+    background: #DCEEF3;
+    color: #00537C;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.3;
+    text-align: center;
+  }
+  .public-pricing-card-price { margin-top: 14px; color: #191919; font-size: 34px; font-weight: 700; line-height: 1.1; }
+  .public-pricing-card-price span { color: #59544D; font-size: 15px; font-weight: 400; }
+  .public-pricing-card-annual { margin-top: 5px; color: #59544D; font-size: 12px; }
+  .public-pricing-card-credits { margin-top: 10px; color: #006AA7; font-size: 13px; font-weight: 700; }
+  .public-pricing-card-description { margin-top: 8px; color: #59544D; font-size: 14px; line-height: 1.5; }
+  .public-pricing-card-action {
+    display: flex;
+    white-space: nowrap;
+    min-height: 46px;
+    align-items: center;
+    justify-content: center;
+    margin-top: 20px;
+    padding: 10px 16px;
+    border: 1px solid #A9B2B4;
+    border-radius: 6px;
+    color: #172A32;
+    font-size: 14px;
+    font-weight: 700;
+    text-align: center;
+    transition: background-color 150ms ease, border-color 150ms ease;
+  }
+  .public-pricing-card-action:hover { border-color: #006AA7; background: #E7F0F3; }
+  .public-pricing-card-featured .public-pricing-card-action { border-color: #006AA7; background: #006AA7; color: #FFFFFF; }
+  .public-pricing-card-featured .public-pricing-card-action:hover { border-color: #004F7C; background: #004F7C; }
+  .public-pricing-card-details {
+    margin-top: 20px;
+    padding-top: 18px;
+    border-top: 1px solid #D8D5CE;
+    color: #59544D;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .public-pricing-card-features { display: grid; align-content: start; gap: 10px; margin-top: 14px; }
+  .public-pricing-card-features li { display: flex; align-items: start; gap: 9px; color: #454B52; font-size: 13.5px; line-height: 1.5; }
+  .public-pricing-card-features svg { margin-top: 3px; }
+  @media (min-width: 640px) { .public-pricing-card-summary { min-height: 212px; } }
 
   .public-workflow-hero {
     display: grid;
@@ -889,29 +966,44 @@ html[data-consent-decided] [data-consent-banner] { display: none; }
     .public-blog-art-shape { top: 28px; width: 105px; height: 105px; }
     .public-blog-art-shape span:nth-child(2) { inset: 16px; }
     .public-blog-art-shape span:nth-child(3) { inset: 32px; }
-    .public-hero-inner { padding-top: 42px; }
-    .public-display-title { font-size: clamp(2.75rem, 14vw, 4.5rem); }
-    .public-hero-intro { grid-template-columns: 1fr; gap: 24px; }
-    .public-hero-actions { align-items: stretch; flex-direction: column; }
+    .public-hero-inner { padding-top: 32px; }
+    .public-display-title { font-size: clamp(2.4rem, 11vw, 4.5rem); }
+    .public-hero-intro { grid-template-columns: 1fr; gap: 20px; }
+    .public-hero-intro > p { font-size: 16.5px; }
+    .public-hero-actions { align-items: stretch; flex-direction: column; gap: 2px; }
     .public-hero-actions > * { justify-content: center; }
-    .public-hero-workbench { margin-top: 32px; }
-    .public-hero-workbench-bar { font-size: 9px; }
+    .public-hero-workbench { margin-top: 24px; }
+    .public-home-section { padding-top: 56px; padding-bottom: 56px; }
     .public-step-list,
     .public-feature-list,
     .public-plan-list,
-    .public-commitment-list,
-    .public-pricing-signals { grid-template-columns: 1fr; }
-    .public-pricing-signals > div { border-bottom: 1px solid #D8D5CE; padding-bottom: 10px; }
+    .public-commitment-list { grid-template-columns: 1fr; }
+    .public-pricing-plans-heading { align-items: stretch; flex-direction: column; }
+    .public-pricing-billing { align-self: start; max-width: 100%; }
     .public-step + .public-step,
     .public-feature-item:nth-child(even),
     .public-commitment + .public-commitment {
       padding-left: 0;
       border-left: 0;
     }
-    .public-step,
+    .public-step {
+      display: grid;
+      grid-template-columns: 48px minmax(0, 1fr);
+      column-gap: 16px;
+      min-height: 0;
+      padding: 22px 0;
+      border-bottom: 1px solid #D8D5CE;
+    }
+    .public-step > p[aria-hidden='true'] { grid-row: span 2; margin: 0; font-size: 32px !important; }
     .public-feature-item,
     .public-commitment { padding-right: 0; border-bottom: 1px solid #D8D5CE; }
     .public-plan { padding-left: 0; border-right: 0; border-bottom: 1px solid #D8D5CE; }
+    .public-plan-featured { padding-right: 16px; padding-left: 16px; }
+  }
+
+  @media (min-width: 360px) and (max-width: 767px) {
+    .public-hero-actions { flex-direction: row; align-items: center; gap: 16px; }
+    .public-primary-action { flex: 1; }
   }
 
   .site-nav-link {

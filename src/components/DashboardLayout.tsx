@@ -11,6 +11,8 @@ import { useQuery } from '@tanstack/react-query'
 import { useDashboardJobs, useQueue } from '@hooks/useJobs'
 import { billingApi } from '@api/services'
 import NotificationBell from '@components/NotificationBell'
+import { PLAN_BLOCK_EVENT, PLAN_NAMES, PlanBlock, planBlockMessage, planBlockTitle, upgradeHref } from '@lib/planBlock'
+import { apiErrorMessage } from '@lib/apiError'
 
 interface DashboardLayoutProps {
   children: React.ReactNode
@@ -21,7 +23,7 @@ interface DashboardLayoutProps {
 const PLAN_LABELS: Record<string, string> = {
   free: 'Free',
   own_keys: 'Own Keys',
-  starter: 'Starter',
+  starter: 'Creator',
   pro: 'Pro',
   studio: 'Studio',
   agency: 'Agency',
@@ -77,13 +79,12 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
   }, [sidebarOpen, collapsedSections])
   const mobileMenuButtonRef = useRef<HTMLButtonElement>(null)
   const [bannerDismissed, setBannerDismissed] = useState(false)
-  // W8: structured 402s (insufficient credits) dispatched by api/client.ts land
-  // here as an upgrade banner, regardless of which page fired the render.
-  const [creditBlock, setCreditBlock] = useState<{
-    cost_credits: number
-    credits_remaining: number
-    message?: string
-  } | null>(null)
+  // Plan blocks (credits, plan features, AI assistant limit, …) dispatched by api/client.ts land here
+  // as one upgrade banner naming the plan that removes the block, regardless of which page hit it.
+  const [planBlock, setPlanBlock] = useState<PlanBlock | null>(null)
+  const [paymentBannerDismissed, setPaymentBannerDismissed] = useState(false)
+  const [portalOpening, setPortalOpening] = useState(false)
+  const [portalError, setPortalError] = useState<string | null>(null)
   const location = useLocation()
   const navigate = useNavigate()
   const { user, logout } = useAuthStore()
@@ -112,14 +113,12 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
   useEffect(() => { setBannerDismissed(false) }, [])
 
   useEffect(() => {
-    const onInsufficient = (e: Event) => {
-      const d = (e as CustomEvent).detail ?? {}
-      if (typeof d.cost_credits === 'number' && typeof d.credits_remaining === 'number') {
-        setCreditBlock({ cost_credits: d.cost_credits, credits_remaining: d.credits_remaining, message: d.message })
-      }
+    const onBlocked = (e: Event) => {
+      const block = (e as CustomEvent<PlanBlock>).detail
+      if (block?.code) setPlanBlock(block)
     }
-    window.addEventListener('credits:insufficient', onInsufficient)
-    return () => window.removeEventListener('credits:insufficient', onInsufficient)
+    window.addEventListener(PLAN_BLOCK_EVENT, onBlocked)
+    return () => window.removeEventListener(PLAN_BLOCK_EVENT, onBlocked)
   }, [])
 
   const { data: usageData } = useQuery({
@@ -136,6 +135,20 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
   const queueCount = Array.isArray(queueItems) ? queueItems.length : 0
   const { data: jobSummary } = useDashboardJobs(30_000)
   const activeJobs = Math.max(0, jobSummary?.running ?? 0)
+
+  // Stripe is retrying a failed renewal: the plan stays, but the card needs updating (PRICING_STRATEGY.md §12).
+  const paymentProblem = Boolean(usageData?.payment_failed_at) || usageData?.subscription_status === 'past_due'
+  const openPortal = async () => {
+    setPortalOpening(true)
+    setPortalError(null)
+    try {
+      const { portal_url } = await billingApi.portal()
+      window.location.href = portal_url
+    } catch (err) {
+      setPortalError(apiErrorMessage(err, 'Could not open the billing portal. Try again from Billing.'))
+      setPortalOpening(false)
+    }
+  }
 
   const handleSignOut = async () => {
     await logout()
@@ -295,10 +308,10 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
                 <div className="flex items-center justify-between mt-1.5 pt-1.5 border-t border-[#F5F5F5]">
                   <span className="flex items-center gap-1 text-[10px] font-medium text-[#A3A3A3]">
                     <Zap size={9} strokeWidth={1.5} />
-                    {usageData.credits_remaining} credits
+                    {usageData.credits_total ?? usageData.credits_remaining} credits
                   </span>
                   {(() => {
-                    const rem = usageData.credits_remaining ?? 0
+                    const rem = usageData.credits_total ?? usageData.credits_remaining ?? 0
                     const allowance = usageData.plan_credits
                     const low = allowance != null && rem <= allowance * 0.25
                     return low ? (
@@ -351,22 +364,48 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
             <NotificationBell />
           </div>
         </div>
-        {/* W8: insufficient-credits banner — fired by the global 402 interceptor
-            whenever a render is blocked by the credit gate on ANY page */}
-        {creditBlock && location.pathname !== '/app/billing' && (
-          <div className="flex items-center justify-between gap-3 px-4 md:px-6 py-2 border-b text-[13px] bg-[#FEF2F2] border-[#FECACA] text-[#DC2626]">
+        {/* Failed renewal: Stripe retries for a while, then the plan ends, so this stays until it is fixed */}
+        {paymentProblem && !paymentBannerDismissed && location.pathname !== '/app/billing' && (
+          <div role="alert" className="flex items-center justify-between gap-3 px-4 md:px-6 py-2 border-b text-[13px] bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]">
             <div className="flex items-center gap-2">
-              <Zap size={14} strokeWidth={1.5} className="flex-shrink-0" />
+              <CreditCard size={14} strokeWidth={1.5} className="flex-shrink-0" />
               <span>
-                <strong>Not enough credits.</strong>{' '}
-                {creditBlock.message ??
-                  `This render costs ${creditBlock.cost_credits} credits and you have ${creditBlock.credits_remaining}.`}{' '}
-                <Link to="/app/billing" className="underline font-medium hover:opacity-80">Upgrade or top up</Link>{' '}
-                to keep rendering.
+                <strong>Your last payment didn't go through.</strong>{' '}
+                Your {PLAN_LABELS[usageData?.plan ?? ''] ?? ''} plan stays active while we retry. Update your card so it isn't cancelled.{' '}
+                <button type="button" onClick={openPortal} disabled={portalOpening}
+                  className="underline font-medium hover:opacity-80 disabled:opacity-50">
+                  {portalOpening ? 'Opening…' : 'Update payment method'}
+                </button>
+                {portalError && <> — {portalError}</>}
               </span>
             </div>
             <button
-              onClick={() => setCreditBlock(null)}
+              onClick={() => setPaymentBannerDismissed(true)}
+              className="flex-shrink-0 hover:opacity-60 transition-opacity"
+              aria-label="Dismiss"
+            >
+              <X size={14} strokeWidth={1.5} />
+            </button>
+          </div>
+        )}
+        {/* Plan block — fired by the API client whenever a gate refuses something on ANY page, naming the
+            cheapest plan that removes it */}
+        {planBlock && location.pathname !== '/app/billing' && (
+          <div role="status" className="flex items-center justify-between gap-3 px-4 md:px-6 py-2 border-b text-[13px] bg-[#FEF2F2] border-[#FECACA] text-[#DC2626]">
+            <div className="flex items-center gap-2">
+              <Zap size={14} strokeWidth={1.5} className="flex-shrink-0" />
+              <span>
+                <strong>{planBlockTitle(planBlock)}</strong>{' '}
+                {planBlockMessage(planBlock)}{' '}
+                <Link to={planBlock.code === 'own_keys_missing_key' ? '/app/settings' : upgradeHref(planBlock.upgrade_to)} onClick={() => setPlanBlock(null)}
+                  className="underline font-medium hover:opacity-80">
+                  {planBlock.code === 'own_keys_missing_key' ? 'Connect a key' : planBlock.upgrade_to ? `Upgrade to ${PLAN_NAMES[planBlock.upgrade_to]}` : 'See plans'}
+                  {planBlock.code === 'insufficient_credits' ? ' or top up' : ''}
+                </Link>
+              </span>
+            </div>
+            <button
+              onClick={() => setPlanBlock(null)}
               className="flex-shrink-0 hover:opacity-60 transition-opacity"
               aria-label="Dismiss"
             >
@@ -383,8 +422,10 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
           }`}>
             <div className="flex items-center gap-2">
               <AlertCircle size={14} strokeWidth={1.5} className="flex-shrink-0" />
-              {usageData.pct >= 100
-                ? <span>You've used all <strong>{usageData.renders_limit ?? usageData.limit}</strong> {usageData.renders_limit != null ? 'renders' : 'credits'} for this month. <Link to="/app/billing" className="underline font-medium hover:opacity-80">Upgrade or top up</Link> to continue generating.</span>
+              {usageData.pct >= 100 && usageData.renders_limit != null
+                ? <span>You've used all <strong>{usageData.renders_limit}</strong> renders. Top-ups do not add renders. Wait for renewal or <Link to="/app/billing" className="underline font-medium">switch plans</Link>.</span>
+                : usageData.pct >= 100
+                ? <span>You've used your included credits. {(usageData.credits_topup ?? 0) > 0 ? `${usageData.credits_topup} purchased credits remain.` : <Link to="/app/billing" className="underline font-medium hover:opacity-80">Upgrade or top up</Link>}</span>
                 : <span>You're at <strong>{usageData.pct}%</strong> of your monthly limit ({usageData.renders_limit != null ? `${usageData.renders_used ?? 0}/${usageData.renders_limit} renders` : `${usageData.used}/${usageData.limit} credits`}). <Link to="/app/billing" className="underline font-medium hover:opacity-80">Upgrade for more headroom →</Link></span>
               }
             </div>

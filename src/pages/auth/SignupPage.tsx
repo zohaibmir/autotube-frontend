@@ -1,11 +1,19 @@
 import React, { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { Eye, EyeOff, Loader, CheckCircle2 } from 'lucide-react'
 import Logo from '@components/Logo'
 import { useAuthStore } from '@store/auth'
+import { purchaseIntent, purchaseSummary, purchaseUrl } from '@lib/purchaseIntent'
+import { tokenStore } from '@lib/tokenStore'
+import { stockOutputs } from '@lib/creditCosts'
 
 export default function SignupPage() {
   const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const purchase = purchaseIntent(params)
+  const signIn = purchaseUrl('/login', purchase)
+  const destination = purchase ? purchaseUrl('/app/billing', purchase) : '/app'
+  const [alreadySignedIn] = useState(() => tokenStore.hasToken())
   const signup = useAuthStore((s) => s.signup)
   const isLoading = useAuthStore((s) => s.isLoading)
 
@@ -16,6 +24,8 @@ export default function SignupPage() {
   const [error, setError] = useState('')
   const [confirmEmail, setConfirmEmail] = useState(false)
 
+  if (alreadySignedIn) return <Navigate to={destination} replace />
+
   const strength = password.length === 0 ? 0 : password.length < 8 ? 1 : password.length < 12 ? 2 : 3
   const strengthLabel = ['', 'Weak', 'Good', 'Strong'][strength]
   const strengthColor = ['', 'bg-[#DC2626]', 'bg-[#D97706]', 'bg-[#16A34A]'][strength]
@@ -25,11 +35,11 @@ export default function SignupPage() {
     setError('')
     if (password.length < 8) { setError('Password must be at least 8 characters.'); return }
     try {
-      const result = await signup(email.trim(), password, name.trim() || undefined)
+      const result = await signup(email.trim(), password, name.trim() || undefined, purchase)
       if (result.confirmEmail) {
         setConfirmEmail(true)
       } else {
-        navigate('/app/dashboard', { replace: true })
+        navigate(destination, { replace: true })
       }
     } catch (err: any) {
       const detail = err?.response?.data?.detail
@@ -39,18 +49,25 @@ export default function SignupPage() {
 
   return (
     <div className="min-h-screen bg-[#FAFAFA] flex flex-col">
-      <header className="px-8 py-5 flex items-center justify-between border-b border-[#E5E5E5] bg-white">
+      <header className="px-[20px] py-[18px] flex items-center justify-between gap-[12px] border-b border-[#E5E5E5] bg-white">
         <Link to="/" aria-label="Vidora home" className="flex items-center">
           <Logo size={24} wordmarkSize={15} />
         </Link>
-        <p className="text-sm text-[#A3A3A3]">
-          Have an account?{' '}
-          <Link to="/login" className="text-[#0A0A0A] font-medium hover:underline">Sign in</Link>
+        <p className="text-sm text-right text-[#525252]">
+          <span className="hidden sm:inline">Have an account? </span>
+          <Link to={signIn} className="text-[#0A0A0A] font-medium hover:underline">Sign in</Link>
         </p>
       </header>
 
-      <main className="flex-1 flex items-center justify-center px-4 py-16">
+      <main className="flex-1 flex items-center justify-center px-[20px] py-[24px]">
         <div className="w-full max-w-sm">
+          {purchase && (
+            <div className="mb-[20px] rounded-lg bg-sky-50 p-[16px] text-sm text-sky-900">
+              <strong>{purchaseSummary(purchase)}</strong>
+              <p className="mt-[6px]">Review your plan in Billing after sign-in. No charge until you confirm checkout.</p>
+              <Link to="/pricing" className="mt-[8px] inline-block underline">Change plan</Link>
+            </div>
+          )}
           {confirmEmail ? (
             <div className="text-center">
               <div className="w-12 h-12 bg-[#F0FDF4] rounded-full flex items-center justify-center mx-auto mb-5">
@@ -58,12 +75,12 @@ export default function SignupPage() {
               </div>
               <h2 className="text-xl font-semibold text-[#0A0A0A] mb-2">Check your email</h2>
               <p className="text-sm text-[#525252] mb-2">We sent a confirmation link to</p>
-              <p className="text-sm font-medium text-[#0A0A0A] mb-6">{email}</p>
-              <p className="text-xs text-[#A3A3A3] mb-8">
+              <p className="text-sm font-medium text-[#0A0A0A] break-words mb-6">{email}</p>
+              <p className="text-xs text-[#525252] mb-8">
                 Click the link to activate your account, then sign in.
               </p>
               <Link
-                to="/login"
+                to={signIn}
                 className="bg-[#0A0A0A] hover:bg-[#262626] text-white px-6 py-2.5 rounded-md text-sm font-medium transition-colors"
               >
                 Go to sign in
@@ -71,12 +88,12 @@ export default function SignupPage() {
             </div>
           ) : (
             <>
-              <div className="mb-8">
+              <div className="mb-[16px]">
                 <h1 className="text-2xl font-semibold text-[#0A0A0A] tracking-tight">Create account</h1>
-                <p className="text-sm text-[#A3A3A3] mt-1">Start for free. No credit card required.</p>
+                {!purchase && <p className="text-sm text-[#525252] mt-1">{stockOutputs('free')} every 30 days. No credit card required.</p>}
               </div>
 
-              <form onSubmit={handleSubmit} className="space-y-4">
+              <form onSubmit={handleSubmit} className="space-y-[16px]">
                 {error && (
                   <div role="alert" className="bg-[#FFF1F2] border border-[#FECDD3] rounded-md px-4 py-3 text-sm text-[#BE123C]">
                     {error}
@@ -84,51 +101,53 @@ export default function SignupPage() {
                 )}
 
                 <div className="space-y-1.5">
-                  <label className="text-[11px] font-medium tracking-widest text-[#A3A3A3] uppercase">
+                  <label htmlFor="signup-name" className="text-[11px] font-medium tracking-widest text-[#525252] uppercase">
                     Name <span className="normal-case tracking-normal font-normal">(optional)</span>
                   </label>
                   <input
+                    id="signup-name"
                     type="text"
                     autoFocus
                     autoComplete="name"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Your name"
-                    className="w-full bg-white border border-[#E5E5E5] rounded-md px-3 py-2.5 text-sm text-[#0A0A0A] placeholder-[#D4D4D4] focus:outline-none focus:border-[#0A0A0A] transition-colors"
+                    className="w-full bg-white border border-[#888] rounded-md px-[12px] py-[10px] text-base text-[#0A0A0A] placeholder-[#6B6B6B] focus:border-[#0A0A0A] transition-colors"
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-[11px] font-medium tracking-widest text-[#A3A3A3] uppercase">Email</label>
+                  <label htmlFor="signup-email" className="text-[11px] font-medium tracking-widest text-[#525252] uppercase">Email</label>
                   <input
+                    id="signup-email"
                     type="email"
                     required
                     autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@example.com"
-                    className="w-full bg-white border border-[#E5E5E5] rounded-md px-3 py-2.5 text-sm text-[#0A0A0A] placeholder-[#D4D4D4] focus:outline-none focus:border-[#0A0A0A] transition-colors"
+                    className="w-full bg-white border border-[#888] rounded-md px-[12px] py-[10px] text-base text-[#0A0A0A] placeholder-[#6B6B6B] focus:border-[#0A0A0A] transition-colors"
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-[11px] font-medium tracking-widest text-[#A3A3A3] uppercase">Password</label>
+                  <label htmlFor="signup-password" className="text-[11px] font-medium tracking-widest text-[#525252] uppercase">Password</label>
                   <div className="relative">
                     <input
+                      id="signup-password"
                       type={showPass ? 'text' : 'password'}
                       required
                       autoComplete="new-password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Min 8 characters"
-                      className="w-full bg-white border border-[#E5E5E5] rounded-md px-3 py-2.5 text-sm text-[#0A0A0A] placeholder-[#D4D4D4] focus:outline-none focus:border-[#0A0A0A] transition-colors pr-10"
+                      className="w-full bg-white border border-[#888] rounded-md pl-[12px] pr-[44px] py-[10px] text-base text-[#0A0A0A] placeholder-[#6B6B6B] focus:border-[#0A0A0A] transition-colors"
                     />
                     <button
                       type="button"
-                      tabIndex={-1}
                       aria-label={showPass ? 'Hide password' : 'Show password'}
                       onClick={() => setShowPass((v) => !v)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#A3A3A3] hover:text-[#525252]"
+                      className="absolute right-0 top-1/2 -translate-y-1/2 text-[#525252] p-[14px]"
                     >
                       {showPass ? <EyeOff size={15} strokeWidth={1.5} /> : <Eye size={15} strokeWidth={1.5} />}
                     </button>
@@ -145,7 +164,7 @@ export default function SignupPage() {
                           />
                         ))}
                       </div>
-                      <span className="text-xs text-[#A3A3A3] w-10">{strengthLabel}</span>
+                      <span className="text-xs text-[#525252] w-10">{strengthLabel}</span>
                     </div>
                   )}
                 </div>
@@ -153,14 +172,14 @@ export default function SignupPage() {
                 <button
                   type="submit"
                   disabled={isLoading || !email || !password}
-                  className="w-full bg-[#0A0A0A] hover:bg-[#262626] disabled:bg-[#D4D4D4] text-white font-medium text-sm py-2.5 rounded-md flex items-center justify-center gap-2 transition-colors mt-2"
+                  className="w-full bg-[#0A0A0A] hover:bg-[#262626] disabled:bg-[#E5E5E5] disabled:text-[#525252] text-white font-medium text-sm py-[12px] rounded-md flex items-center justify-center gap-2 transition-colors mt-2"
                 >
                   {isLoading ? (
                     <><Loader size={14} strokeWidth={1.5} className="animate-spin" /> Creating account...</>
-                  ) : 'Create free account'}
+                  ) : purchase ? 'Create account and review plan' : 'Create free account'}
                 </button>
 
-                <p className="text-xs text-[#A3A3A3] text-center">
+                <p className="text-xs text-[#525252] text-center">
                   By signing up you agree to our{' '}
                   <Link to="/terms" className="underline hover:text-[#525252]">Terms</Link>{' '}and{' '}
                   <Link to="/privacy" className="underline hover:text-[#525252]">Privacy Policy</Link>.

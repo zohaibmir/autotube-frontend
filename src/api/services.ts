@@ -669,6 +669,11 @@ export const adminApi = {
     const r = await apiClient.get('/api/admin/overview')
     return r.data
   },
+  // GET /api/admin/business -- MRR, dunning, conversion, churn and Free-tier cost (PRICING_STRATEGY.md §16)
+  business: async (): Promise<BusinessReport> => {
+    const r = await apiClient.get('/api/admin/business')
+    return r.data
+  },
   // GET /api/admin/margin?days=30
   margin: async (days = 30): Promise<{
     ok: boolean
@@ -698,6 +703,48 @@ export const adminApi = {
     const r = await apiClient.get('/api/admin/margin', { params: { days } })
     return r.data
   },
+}
+
+export interface BusinessReport {
+  ok: boolean
+  generated_at: string
+  revenue: {
+    mrr_usd: number
+    arr_usd: number
+    paying_accounts: number
+    by_plan: Array<{ plan: string; accounts: number; annual_accounts: number; mrr_usd: number }>
+    past_due_accounts: number
+    at_risk_mrr_usd: number
+    cancelling_accounts: number
+    cancelling_mrr_usd: number
+    comped_accounts: number
+    custom_priced_accounts: number
+  }
+  growth: {
+    signups_7d: number | null
+    signups_30d: number | null
+    converted_30d: number | null
+    conversion_rate_pct: number | null
+  }
+  churn_30d: {
+    new_paid: number
+    churned: number
+    churn_rate_pct: number | null
+    lost_mrr_usd: number
+    payment_failed_accounts: number
+  } | null
+  free_tier: {
+    accounts: number
+    cost_30d_usd: number | null
+    spending_accounts_30d: number | null
+    cost_per_spending_account_usd: number | null
+    assistant_cost_30d_usd: number | null
+    today_usd: number | null
+    daily_budget_usd: number
+    breaker_tripped: boolean
+  }
+  assistant_cost_30d_usd: number | null
+  emails_30d: Record<string, number> | null
 }
 
 export interface MarginUser {
@@ -1089,6 +1136,8 @@ export const billingApi = {
   plan: async (): Promise<{
     plan: string
     billing_interval?: 'month' | 'year'
+    stripe_configured?: boolean
+    monthly_plans?: string[]
     annual_plans?: Record<string, { price_usd: number; monthly_equivalent_usd: number }>
   }> => {
     const response = await apiClient.get('/api/billing/plan')
@@ -1111,11 +1160,17 @@ export const billingApi = {
     plan_credits?: number | null
     credits_topup?: number | null
     credits_total?: number | null
+    credits_reset_at?: string | null
     recipe_costs?: Record<string, number>
     channels_used?: number | null
     channels_limit?: number | null
     renders_used?: number | null
     renders_limit?: number | null
+    subscription_status?: string | null
+    payment_failed_at?: string | null
+    subscription_cancel_at?: string | null
+    schedule_trial?: 'available' | 'booked' | 'used' | null
+    stock_shorts_last_week?: number | null
   }> => {
     const response = await apiClient.get('/api/billing/usage')
     return response.data
@@ -1744,6 +1799,8 @@ export type NotificationPrefs = {
   in_app_on_complete: boolean
   in_app_on_error: boolean
   email_override: string | null
+  /** Welcome, tips and credit reminders. Billing notices are sent regardless. */
+  lifecycle_emails?: boolean
 }
 
 export type InboxNotification = {
@@ -1805,6 +1862,11 @@ export const notificationsApi = {
     const response = await apiClient.post('/api/user/notifications/test')
     return response.data
   },
+  // POST /api/user/notifications/unsubscribe — signed link from a lifecycle email; no login needed
+  unsubscribe: async (u: string, t: string): Promise<{ ok: boolean }> => {
+    const response = await apiClient.post('/api/user/notifications/unsubscribe', null, { params: { u, t } })
+    return response.data
+  },
 }
 
 // ── Account / Profile API ─────────────────────────────────────────────────────
@@ -1812,7 +1874,7 @@ export const notificationsApi = {
 export type UserProfile = {
   user_id: string
   email: string
-  plan: 'free' | 'starter' | 'pro' | 'studio' | 'agency' | 'unlimited' | 'enterprise'
+  plan: 'free' | 'own_keys' | 'starter' | 'pro' | 'studio' | 'agency' | 'unlimited' | 'enterprise'
   display_name: string
   /** @deprecated Credits are the currency; the video counter is no longer
    *  incremented or displayed. Kept optional for API back-compat. */

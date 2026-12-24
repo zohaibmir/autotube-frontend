@@ -4,7 +4,7 @@ import Footer from '@components/Footer'
 import SEO, { SITE_NAME, SITE_URL } from '@components/SEO'
 import PipelinePreview from '@components/marketing/PipelinePreview'
 import { ArrowRight, CalendarClock, Check, Film, LineChart, Mic, Share2, Sparkles } from 'lucide-react'
-import { FREE_REFILL, OWN_KEYS_RENDER_CAP, PLAN_CREDITS, PLAN_PRICE_USD, channelPhrase } from '@lib/creditCosts'
+import { CREATOR_OUTCOME, CREATOR_SETTINGS, stockOutputs, PLAN_CREDITS, PLAN_PRICE_USD, channelPhrase } from '@lib/creditCosts'
 import { LAUNCH_DESTINATIONS, DESTINATION_COUNT } from '@lib/destinations'
 import { publisherSchema, websiteSchema } from '@lib/structuredData'
 
@@ -31,11 +31,10 @@ const _fmt = (n: number | null) => (n == null ? 'Unlimited' : n.toLocaleString('
 // scanned PricingPage.tsx and dashboard/Billing.tsx -- so "no credit figure is
 // hardcoded in the marketing UI" was not yet true. HomePage is now in that list.
 const plans = [
-  { name: 'Free', price: '$0', period: '', vids: `${_fmt(PLAN_CREDITS.free)} credits, +${FREE_REFILL.monthly} / mo`, channels: channelPhrase('free') },
-  { name: 'Own Keys', price: `$${PLAN_PRICE_USD.own_keys}`, period: '/mo', vids: `${OWN_KEYS_RENDER_CAP} renders / mo on your AI keys`, channels: channelPhrase('own_keys') },
-  { name: 'Pro', price: `$${PLAN_PRICE_USD.pro}`, period: '/mo', vids: `${_fmt(PLAN_CREDITS.pro)} credits / mo`, channels: channelPhrase('pro'), highlight: true },
-  // Agency is a $299 self-serve plan; it showed "Custom", which contradicted /pricing.
-  { name: 'Agency', price: `$${PLAN_PRICE_USD.agency}`, period: '/mo', vids: `${_fmt(PLAN_CREDITS.agency)} credits / mo`, channels: channelPhrase('agency') },
+  { name: 'Free', price: '$0', period: '', vids: `${stockOutputs('free')} every 30 days`, channels: channelPhrase('free') },
+  { name: 'Creator', price: `$${PLAN_PRICE_USD.starter}`, period: '/mo', vids: stockOutputs('starter'), channels: channelPhrase('starter'), highlight: true },
+  { name: 'Pro', price: `$${PLAN_PRICE_USD.pro}`, period: '/mo', vids: stockOutputs('pro'), channels: channelPhrase('pro') },
+  { name: 'Studio', price: `$${PLAN_PRICE_USD.studio}`, period: '/mo', vids: stockOutputs('studio'), channels: channelPhrase('studio') },
 ]
 
 // This section previously showed three invented testimonials -- complete with
@@ -74,11 +73,11 @@ export default function HomePage() {
           operatingSystem: 'Web',
           offers: {
             '@type': 'Offer',
-            name: 'Free starter plan',
+            name: 'Free plan',
             price: '0',
             priceCurrency: 'USD',
             url: `${SITE_URL}/pricing`,
-            description: `${PLAN_CREDITS.free} free credits plus ${FREE_REFILL.monthly} every month; paid plans from $${PLAN_PRICE_USD.own_keys}/mo.`,
+            description: `${stockOutputs('free')} free every 30 days; Creator from $${PLAN_PRICE_USD.starter}/mo billed monthly.`,
           },
           description: 'YouTube production workspace for channel-aware scripts, voiceovers, visuals, thumbnails, review, publishing, queueing, and analytics.',
         }, { '@context': 'https://schema.org', ...publisherSchema() }, websiteSchema()]}
@@ -92,18 +91,18 @@ export default function HomePage() {
           <div className="public-hero-copy">
             <p className="public-kicker">
               <span className="public-kicker-dot" />
-              Creator operations, finally in one workspace
+              From first idea to scheduled upload
             </p>
 
             <h1 className="public-display-title">
-              Make the next video.
-              <span>Not another project.</span>
+              Your AI video studio{' '}
+              <span>for YouTube.</span>
             </h1>
 
             <div className="public-hero-intro">
               <p>
-                Vidora turns one idea into a review-ready video, with script, voice,
-                visuals, music, metadata, and publishing decisions kept in view.
+                Turn a topic into a script, voiceover and finished video.
+                Review the result, then publish or schedule it from one workspace.
               </p>
               <div className="public-hero-actions">
                 <Link to="/signup" className="public-primary-action">
@@ -114,19 +113,18 @@ export default function HomePage() {
                 </a>
               </div>
             </div>
+            <p className="public-hero-note">
+              {stockOutputs('free')} every 30 days · No credit card
+            </p>
           </div>
 
-          <div className="public-hero-workbench" aria-label="Example Vidora production workflow">
+          <figure className="public-hero-workbench" aria-label="Illustrative Vidora production workflow">
             <div className="public-hero-workbench-bar">
-              <span>VIDORA / WORKSPACE PREVIEW</span>
-              <span className="public-live-indicator"><i /> Example render</span>
+              <span>WORKSPACE PREVIEW</span>
+              <span className="public-live-indicator"><i /> Example</span>
             </div>
             <PipelinePreview />
-          </div>
-
-          <p className="public-hero-note">
-            {_fmt(PLAN_CREDITS.free)} free credits · No credit card · Cancel anytime
-          </p>
+          </figure>
         </div>
       </section>
 
@@ -160,7 +158,7 @@ export default function HomePage() {
 
       {/* ── How It Works ─────────────────────────────────────────────────── */}
       <section id="product-tour" className="scroll-mt-24 border-b border-gray-100 public-story-section">
-        <div className="site-container" style={{ paddingTop: 88, paddingBottom: 88 }}>
+        <div className="site-container public-home-section">
           <div style={{ marginBottom: 48 }}>
             <p className="font-semibold uppercase text-sky-700" style={{ fontSize: 11, letterSpacing: '0.1em', marginBottom: 12 }}>
               How it works
@@ -198,7 +196,7 @@ export default function HomePage() {
 
       {/* ── Features ─────────────────────────────────────────────────────── */}
       <section className="border-b border-gray-100 bg-[#FAFBFC]">
-        <div className="site-container" style={{ paddingTop: 88, paddingBottom: 88 }}>
+        <div className="site-container public-home-section">
           <div style={{ marginBottom: 44 }}>
             <p className="font-semibold uppercase text-sky-700" style={{ fontSize: 11, letterSpacing: '0.1em', marginBottom: 12 }}>
               What is included
@@ -245,7 +243,7 @@ export default function HomePage() {
             { value: 'Channel-aware', label: 'Language, audience, and production defaults' },
             { value: 'Review first', label: 'Script, visuals, metadata, and quote' },
             { value: String(DESTINATION_COUNT), label: 'Supported launch destinations' },
-            { value: `${_fmt(PLAN_CREDITS.free)}`, label: 'Free credits to start, no card' },
+            { value: `${_fmt(PLAN_CREDITS.free)}`, label: 'Free credits every 30 days, no card' },
           ].map((stat) => (
             <div key={stat.label}>
               <p
@@ -264,16 +262,16 @@ export default function HomePage() {
 
       {/* ── Pricing Teaser ───────────────────────────────────────────────── */}
       <section className="border-b border-gray-100">
-        <div className="site-container" style={{ paddingTop: 88, paddingBottom: 88 }}>
+        <div className="site-container public-home-section">
           <div style={{ marginBottom: 40 }}>
             <p className="font-semibold uppercase text-sky-700" style={{ fontSize: 11, letterSpacing: '0.1em', marginBottom: 12 }}>
               Pricing
             </p>
             <h2 className="font-bold text-navy-600" style={{ fontSize: 'clamp(1.75rem, 3vw, 2.25rem)', lineHeight: 1.2, letterSpacing: '-0.02em' }}>
-              Simple, predictable pricing.
+              {CREATOR_OUTCOME}
             </h2>
             <p className="text-gray-500" style={{ fontSize: 17, marginTop: 12 }}>
-              Start free. No hidden fees, no per-video charges.
+              {CREATOR_SETTINGS} Start free, then choose Creator for recurring schedules and bulk production.
             </p>
           </div>
 
@@ -285,7 +283,7 @@ export default function HomePage() {
               >
                 {plan.highlight && (
                   <p className="font-bold text-navy-600 uppercase" style={{ fontSize: 10.5, letterSpacing: '0.1em', marginBottom: 14 }}>
-                    Most popular
+                    Recommended
                   </p>
                 )}
                 <p className="font-semibold text-gray-500" style={{ fontSize: 13.5, marginBottom: 6 }}>{plan.name}</p>
@@ -309,14 +307,14 @@ export default function HomePage() {
             className="inline-flex items-center font-semibold text-navy-600 hover:underline"
             style={{ gap: 6, fontSize: 14 }}
           >
-            See full feature comparison <ArrowRight size={15} />
+            Compare plans and estimate your month <ArrowRight size={15} />
           </Link>
         </div>
       </section>
 
       {/* ── Commitments (was: fabricated testimonials) ────────────────────── */}
       <section className="border-b border-gray-100 bg-[#FAFBFC]">
-        <div className="site-container" style={{ paddingTop: 88, paddingBottom: 88 }}>
+        <div className="site-container public-home-section">
           <div style={{ marginBottom: 36 }}>
             <p className="font-semibold uppercase text-sky-700" style={{ fontSize: 11, letterSpacing: '0.1em', marginBottom: 12 }}>
               Our commitments

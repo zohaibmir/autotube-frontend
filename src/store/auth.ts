@@ -3,13 +3,14 @@ import { tokenStore, StoredUser } from '@lib/tokenStore'
 import { User } from '@/types/api'
 import apiClient from '@api/client'
 import { useCreateStore } from '@store/create'
+import type { PurchaseIntent } from '@lib/purchaseIntent'
 
 interface AuthStore {
   user: User | null
   isLoading: boolean
   login: (email: string, password: string) => Promise<void>
   completeEntraLogin: (accessToken: string, refreshToken: string) => Promise<void>
-  signup: (email: string, password: string, name?: string) => Promise<{ confirmEmail: boolean }>
+  signup: (email: string, password: string, name?: string, purchase?: PurchaseIntent) => Promise<{ confirmEmail: boolean }>
   forgotPassword: (email: string) => Promise<void>
   resetPassword: (accessToken: string, newPassword: string) => Promise<void>
   logout: () => Promise<void>
@@ -80,10 +81,10 @@ export const useAuthStore = create<AuthStore>((set) => ({
     }
   },
 
-  signup: async (email, password, name) => {
+  signup: async (email, password, name, purchase) => {
     set({ isLoading: true })
     try {
-      const { data } = await apiClient.post('/api/auth/signup', { email, password, name })
+      const { data } = await apiClient.post('/api/auth/signup', { email, password, name, purchase })
       if (data.access_token) {
         const user = _toUser(data.user, { plan: 'free' })
         useCreateStore.getState().reset()
