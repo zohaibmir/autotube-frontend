@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useLayoutEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Loader, CheckCircle2, AlertTriangle } from 'lucide-react'
 import Logo from '@components/Logo'
@@ -37,13 +37,13 @@ export default function ResetPasswordPage() {
   const [done, setDone] = useState(false)
   const [loading, setLoading] = useState(false)
 
-  // Strip the token from the address bar so it does not linger in browser
-  // history or end up in a screenshot.
-  useEffect(() => {
-    if (token && window.location.hash) {
+  // Remove recovery credentials before the page paints, regardless of which
+  // URL component the provider used.
+  useLayoutEffect(() => {
+    if (window.location.hash || window.location.search) {
       window.history.replaceState(null, '', window.location.pathname)
     }
-  }, [token])
+  }, [])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()

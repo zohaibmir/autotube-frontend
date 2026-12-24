@@ -75,6 +75,18 @@ test.describe('Authentication', () => {
     expect(token!.startsWith('eyJ')).toBe(true) // JWT prefix
   })
 
+  test('password recovery token is removed from the URL', async ({ page }) => {
+    await page.goto(
+      BASE_URL + '/reset-password?access_token=recovery-secret&type=recovery',
+    )
+    await expect(page.getByRole('heading', { name: 'Set a new password' })).toBeVisible()
+    await expect.poll(() => page.url()).not.toContain('access_token')
+    await expect(page.locator('meta[name="referrer"]')).toHaveAttribute(
+      'content',
+      'no-referrer',
+    )
+  })
+
   test('session persists on reload', async ({ page }) => {
     await gotoAuthed(page, '/app')
     await page.reload({ waitUntil: 'domcontentloaded' })
