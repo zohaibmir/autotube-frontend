@@ -1855,7 +1855,10 @@ function AccountTab() {
     onError: () => toast.error('Failed to save'),
   })
 
-  // ── Password change (Supabase Auth) ───────────────────────────────────────
+  // ── Password change ───────────────────────────────────────────────────────
+  // Needs the current password, signs every other session out, keeps this one.
+  const changePassword = useAuthStore((s) => s.changePassword)
+  const [currentPass, setCurrentPass] = useState('')
   const [newPass, setNewPass]     = useState('')
   const [confirmPass, setConfirmPass] = useState('')
   const [showNew, setShowNew]         = useState(false)
@@ -1866,12 +1869,11 @@ function AccountTab() {
     if (newPass !== confirmPass)         { toast.error('Passwords do not match'); return }
     setChangingPass(true)
     try {
-      const { data } = await apiClient.post('/api/auth/change-password', { new_password: newPass })
-      if (!data.ok) throw new Error('Password update failed')
-      toast.success('Password changed successfully')
-      setNewPass(''); setConfirmPass('')
+      await changePassword(currentPass, newPass)
+      toast.success('Password changed. Other devices have been signed out.')
+      setCurrentPass(''); setNewPass(''); setConfirmPass('')
     } catch (e: any) {
-      toast.error(e.message || 'Failed to change password')
+      toast.error(apiErrorMessage(e, 'Failed to change password'))
     } finally {
       setChangingPass(false)
     }
@@ -1977,13 +1979,18 @@ function AccountTab() {
       {/* Change password */}
       <div className="bg-white border border-[#E5E5E5] rounded-md p-5 space-y-3">
         <h3 className="text-[12px] font-semibold text-[#0A0A0A] uppercase tracking-wider">Change password</h3>
-        {(['New password', 'Confirm password'] as const).map((label, i) => {
-          const val   = i === 0 ? newPass    : confirmPass
-          const setFn = i === 0 ? setNewPass : setConfirmPass
+        {([
+          ['Current password', currentPass, setCurrentPass, 'current-password'],
+          ['New password', newPass, setNewPass, 'new-password'],
+          ['Confirm password', confirmPass, setConfirmPass, 'new-password'],
+        ] as const).map(([label, val, setFn, autoComplete], i) => {
+          const id = `account-${label.toLowerCase().replace(' ', '-')}`
           return (
             <div key={label} className="relative">
-              <label className="block text-[11px] text-[#A3A3A3] mb-1">{label}</label>
+              <label htmlFor={id} className="block text-[11px] text-[#A3A3A3] mb-1">{label}</label>
               <input
+                id={id}
+                autoComplete={autoComplete}
                 type={showNew ? 'text' : 'password'}
                 value={val}
                 onChange={e => setFn(e.target.value)}
@@ -2004,7 +2011,7 @@ function AccountTab() {
           )
         })}
         <button
-          disabled={!newPass || !confirmPass || changingPass}
+          disabled={!currentPass || !newPass || !confirmPass || changingPass}
           onClick={handleChangePassword}
           className="flex items-center gap-2 px-4 py-2 bg-[#0A0A0A] text-white text-[13px] font-medium rounded hover:bg-[#262626] transition-colors disabled:opacity-40"
         >

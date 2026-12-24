@@ -15,6 +15,7 @@ export default function SignupPage() {
   const destination = purchase ? purchaseUrl('/app/billing', purchase) : '/app'
   const [alreadySignedIn] = useState(() => tokenStore.hasToken())
   const signup = useAuthStore((s) => s.signup)
+  const resendVerification = useAuthStore((s) => s.resendVerification)
   const isLoading = useAuthStore((s) => s.isLoading)
 
   const [name, setName] = useState('')
@@ -23,6 +24,7 @@ export default function SignupPage() {
   const [showPass, setShowPass] = useState(false)
   const [error, setError] = useState('')
   const [confirmEmail, setConfirmEmail] = useState(false)
+  const [resend, setResend] = useState<'idle' | 'sending' | 'sent'>('idle')
 
   if (alreadySignedIn) return <Navigate to={destination} replace />
 
@@ -76,8 +78,20 @@ export default function SignupPage() {
               <h2 className="text-xl font-semibold text-[#0A0A0A] mb-2">Check your email</h2>
               <p className="text-sm text-[#525252] mb-2">We sent a confirmation link to</p>
               <p className="text-sm font-medium text-[#0A0A0A] break-words mb-6">{email}</p>
+              <p className="text-xs text-[#525252] mb-4">
+                Click the link to activate your account. It signs you straight in{purchase ? ' and takes you to checkout' : ''}.
+                The link works for 3 days.
+              </p>
               <p className="text-xs text-[#525252] mb-8">
-                Click the link to activate your account, then sign in.
+                {resend === 'sent' ? 'Sent again. Check your spam folder too.' : (
+                  <>Nothing yet?{' '}
+                    <button type="button" disabled={resend === 'sending'}
+                      onClick={() => { setResend('sending'); void resendVerification(email.trim()).finally(() => setResend('sent')) }}
+                      className="font-medium text-[#0A0A0A] underline disabled:opacity-50">
+                      {resend === 'sending' ? 'Sending...' : 'Resend the email'}
+                    </button>
+                  </>
+                )}
               </p>
               <Link
                 to={signIn}

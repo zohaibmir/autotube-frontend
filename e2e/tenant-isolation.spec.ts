@@ -56,6 +56,9 @@ test.describe('tenant isolation (admin + 3 users)', () => {
   let queueTopicIdC: number | undefined
 
   test.beforeAll(async () => {
+    // ~10 sequential logins and writes: well inside 30s next to the database, not from a
+    // laptop talking to a remote one, which is how a pre-deploy run against Azure happens.
+    test.setTimeout(120_000)
     console.log(`tenant-isolation writing to E2E_CONFIRM_TARGET=${target}`)
 
     const queued = await apiAs('user_a', '/api/queue/add', {

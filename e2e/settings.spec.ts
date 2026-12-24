@@ -9,7 +9,7 @@
  *   5. Voices tab shows voice list
  */
 import { test, expect } from '@playwright/test'
-import { gotoAuthed } from './helpers'
+import { gotoAuthed, TEST_EMAIL } from './helpers'
 
 test.describe('Settings page', () => {
   test.beforeEach(async ({ page }) => {
@@ -56,7 +56,7 @@ test.describe('Settings page', () => {
 
   test('Account tab shows profile email', async ({ page }) => {
     await page.getByRole('tab', { name: 'Account', exact: true }).click()
-    await expect(page.locator('text=/gmail\.com/').first()).toBeVisible({ timeout: 5000 })
+    await expect(page.getByText(TEST_EMAIL).first()).toBeVisible({ timeout: 10_000 })
   })
 
   test('Voices tab shows voice entries', async ({ page }) => {

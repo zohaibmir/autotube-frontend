@@ -15,15 +15,18 @@ export default function LoginPage() {
     ? returnLocation.pathname + (returnLocation.search ?? '') + (returnLocation.hash ?? '')
     : purchase ? purchaseUrl('/app/billing', purchase) : '/app'
   const login = useAuthStore((s) => s.login)
+  const resendVerification = useAuthStore((s) => s.resendVerification)
   const isLoading = useAuthStore((s) => s.isLoading)
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPass, setShowPass] = useState(false)
   const [error, setError] = useState('')
+  const [unverified, setUnverified] = useState(false)
+  const [resend, setResend] = useState<'idle' | 'sending' | 'sent'>('idle')
   const entraEnabled = entraAuthEnabled()
 
-  // The email link may include a Supabase fragment. Keep only the validated
+  // An old email link may include a token fragment. Keep only the validated
   // plan choice; sign-in still goes through the normal authentication flow.
   useLayoutEffect(() => {
     if (location.hash || new URLSearchParams(location.search).has('access_token')) {
@@ -34,6 +37,8 @@ export default function LoginPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
+    setUnverified(false)
+    setResend('idle')
     try {
       if (entraEnabled) {
         await startEntraLogin(from)
@@ -45,7 +50,17 @@ export default function LoginPage() {
       // Prefer the backend's actual error detail; never show the raw axios
       // message ("Request failed with status code 401") to the user.
       const detail = err?.response?.data?.detail
+      setUnverified(err?.response?.data?.code === 'email_not_verified')
       setError(typeof detail === 'string' ? detail : 'Incorrect email or password.')
+    }
+  }
+
+  const handleResend = async () => {
+    setResend('sending')
+    try {
+      await resendVerification(email.trim())
+    } finally {
+      setResend('sent')
     }
   }
 
@@ -72,6 +87,18 @@ export default function LoginPage() {
             {error && (
               <div role="alert" className="bg-[#FFF1F2] border border-[#FECDD3] rounded-md px-4 py-3 text-sm text-[#BE123C]">
                 {error}
+                {unverified && (
+                  <div className="mt-2">
+                    {resend === 'sent' ? (
+                      <span className="text-[#525252]">Sent. Check your inbox and spam folder for the link.</span>
+                    ) : (
+                      <button type="button" onClick={() => void handleResend()} disabled={resend === 'sending'}
+                        className="font-medium text-[#0A0A0A] underline disabled:opacity-50">
+                        {resend === 'sending' ? 'Sending...' : 'Resend confirmation email'}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 

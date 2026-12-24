@@ -13,7 +13,7 @@
  * it is *due* can be claimed by the scheduler and rendered for real, so a stray row is not merely untidy.
  */
 import { test, expect, request } from '@playwright/test'
-import { TEST_EMAIL as EMAIL, TEST_PASSWORD as PASS } from './helpers'
+import { TEST_EMAIL as EMAIL, TEST_PASSWORD as PASS, hasRole, jsonAs } from './helpers'
 
 const API = process.env.TEST_API_URL || 'http://localhost:8080'
 
@@ -58,14 +58,6 @@ async function apiGet(path: string, params?: Record<string, string>) {
 async function apiPost(path: string, data: object) {
   const ctx  = await request.newContext({ baseURL: API })
   const resp = await ctx.post(path, { headers: HEADERS, data })
-  const body = await resp.json()
-  await ctx.dispose()
-  return { status: resp.status(), body }
-}
-
-async function apiPut(path: string, data: object) {
-  const ctx  = await request.newContext({ baseURL: API })
-  const resp = await ctx.put(path, { headers: HEADERS, data })
   const body = await resp.json()
   await ctx.dispose()
   return { status: resp.status(), body }
@@ -293,9 +285,12 @@ test.describe('Brand Kit endpoints', () => {
   // Contract: GET and PUT /api/brand-kit both return a *flat* BrandKit
   // (channel_slug, avatar_url, ...) — the exact shape `brandKitApi` in services.ts
   // consumes. There is no { ok, brand_kit } wrapper, and the route is PUT, not POST.
-  // `demo` resolves for an admin because resolve_owned_channel leaves admins unrestricted.
+  // `demo` resolves for an admin because resolve_owned_channel leaves admins unrestricted, so these
+  // run as the admin account. (A normal user's missing channel falls back to their default instead.)
+  test.beforeEach(() => test.skip(!hasRole('admin'), 'Needs E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD'))
+
   test('GET /api/brand-kit?channel=demo → 200 with BrandKit', async () => {
-    const { status, body } = await apiGet('/api/brand-kit', { channel: 'demo' })
+    const { status, body } = await jsonAs('admin', '/api/brand-kit?channel=demo')
     expect(status).toBe(200)
     expect(body.channel_slug).toBe('demo')
     expect(body).toHaveProperty('avatar_url')
@@ -303,22 +298,24 @@ test.describe('Brand Kit endpoints', () => {
 
   test('PUT /api/brand-kit with channel → 200 with updated BrandKit', async () => {
     test.skip(!target, WRITE_SKIP)   // upserts a real row
-    const { status, body } = await apiPut('/api/brand-kit', {
-      channel: 'demo',
-      avatar_url: 'https://example.com/avatar.png',
+    const { status, body } = await jsonAs('admin', '/api/brand-kit', {
+      method: 'PUT',
+      body: JSON.stringify({ channel: 'demo', avatar_url: 'https://example.com/avatar.png' }),
     })
     expect(status).toBe(200)
     expect(body.channel_slug).toBe('demo')
     expect(body.avatar_url).toBe('https://example.com/avatar.png')
   })
 
-  test('PUT /api/brand-kit with missing channel → 400', async () => {
-    // Refused before any write, so this one stays ungated.
-    const { status, body } = await apiPut('/api/brand-kit', {
-      avatar_url: 'https://example.com/avatar.png',
+  test('PUT /api/brand-kit with missing channel is refused', async () => {
+    // Refused before any write, so this one stays ungated. 400 "channel is required", or 404
+    // "No channel connected" when the account has no channel to default to.
+    const { status, body } = await jsonAs('admin', '/api/brand-kit', {
+      method: 'PUT',
+      body: JSON.stringify({ avatar_url: 'https://example.com/avatar.png' }),
     })
-    expect(status).toBe(400)
-    expect(body.detail).toBe('channel is required')
+    expect([400, 404]).toContain(status)
+    expect(body.detail).toMatch(/channel/i)
   })
 })
 

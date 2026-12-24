@@ -13,6 +13,11 @@ interface AuthStore {
   signup: (email: string, password: string, name?: string, purchase?: PurchaseIntent) => Promise<{ confirmEmail: boolean }>
   forgotPassword: (email: string) => Promise<void>
   resetPassword: (accessToken: string, newPassword: string) => Promise<void>
+  /** Confirms the address from the emailed link and signs the user in. */
+  verifyEmail: (token: string) => Promise<void>
+  resendVerification: (email: string) => Promise<void>
+  /** Signs every other session out; this one gets fresh tokens. */
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>
   logout: () => Promise<void>
   /** Rehydrate store from localStorage + optionally verify with /api/auth/me */
   syncSession: () => Promise<void>
@@ -49,6 +54,16 @@ async function _refreshFromMe(set: (partial: Partial<AuthStore>) => void, fallba
   }
 }
 
+/** Store a session from any endpoint that returns {access_token, refresh_token, user}. */
+async function _startSession(set: (partial: Partial<AuthStore>) => void, data: any, fallback?: Partial<User>) {
+  const user = _toUser(data.user, fallback)
+  useCreateStore.getState().reset()
+  useCreateStore.getState().setOwner(user.id)
+  tokenStore.set(data.access_token, data.refresh_token, user as StoredUser)
+  set({ user })
+  await _refreshFromMe(set, { created_at: user.created_at, ...fallback })
+}
+
 export const useAuthStore = create<AuthStore>((set) => ({
   user: null,
   isLoading: false,
@@ -57,12 +72,7 @@ export const useAuthStore = create<AuthStore>((set) => ({
     set({ isLoading: true })
     try {
       const { data } = await apiClient.post('/api/auth/login', { email, password })
-      const user = _toUser(data.user)
-      useCreateStore.getState().reset()
-      useCreateStore.getState().setOwner(user.id)
-      tokenStore.set(data.access_token, data.refresh_token, user as StoredUser)
-      set({ user })
-      await _refreshFromMe(set, { created_at: user.created_at })
+      await _startSession(set, data)
     } finally {
       set({ isLoading: false })
     }
@@ -85,14 +95,7 @@ export const useAuthStore = create<AuthStore>((set) => ({
     set({ isLoading: true })
     try {
       const { data } = await apiClient.post('/api/auth/signup', { email, password, name, purchase })
-      if (data.access_token) {
-        const user = _toUser(data.user, { plan: 'free' })
-        useCreateStore.getState().reset()
-        useCreateStore.getState().setOwner(user.id)
-        tokenStore.set(data.access_token, data.refresh_token, user as StoredUser)
-        set({ user })
-        await _refreshFromMe(set, { created_at: user.created_at, plan: 'free' })
-      }
+      if (data.access_token) await _startSession(set, data, { plan: 'free' })
       return { confirmEmail: data.confirm_email ?? false }
     } finally {
       set({ isLoading: false })
@@ -108,13 +111,36 @@ export const useAuthStore = create<AuthStore>((set) => ({
     await apiClient.post('/api/auth/forgot-password', { email })
   },
 
-  // Completes a reset using the recovery token Supabase put in the emailed
-  // link. No user id is involved: the token is the proof of identity.
+  // Completes a reset using the token in the emailed link's fragment.
+  // No user id is involved: the token is the proof of identity.
   resetPassword: async (accessToken, newPassword) => {
     await apiClient.post('/api/auth/reset-password', {
       access_token: accessToken,
       new_password: newPassword,
     })
+  },
+
+  verifyEmail: async (token) => {
+    set({ isLoading: true })
+    try {
+      const { data } = await apiClient.post('/api/auth/verify-email', { token })
+      await _startSession(set, data)
+    } finally {
+      set({ isLoading: false })
+    }
+  },
+
+  // Always resolves, like forgot-password: the answer must not reveal who has an account.
+  resendVerification: async (email) => {
+    await apiClient.post('/api/auth/resend-verification', { email })
+  },
+
+  changePassword: async (currentPassword, newPassword) => {
+    const { data } = await apiClient.post('/api/auth/change-password', {
+      current_password: currentPassword,
+      new_password: newPassword,
+    })
+    if (data.access_token) tokenStore.set(data.access_token, data.refresh_token)
   },
 
   logout: async () => {

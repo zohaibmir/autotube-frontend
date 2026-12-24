@@ -10,7 +10,7 @@
  *   6. Token persists on page reload
  */
 import { test, expect } from '@playwright/test'
-import { gotoAuthed, loginViaApi, BASE_URL, TEST_EMAIL, TEST_PASSWORD } from './helpers'
+import { gotoAuthed, loginViaApi, API_URL, BASE_URL, TEST_EMAIL, TEST_PASSWORD } from './helpers'
 
 test.describe('Authentication', () => {
   test('login page renders key elements', async ({ page }) => {
@@ -85,6 +85,52 @@ test.describe('Authentication', () => {
       'content',
       'no-referrer',
     )
+  })
+
+  test('unconfirmed email on login offers to resend the link', async ({ page }) => {
+    await page.route('**/api/auth/login', (route) => route.fulfill({
+      status: 403,
+      contentType: 'application/json',
+      body: JSON.stringify({ detail: 'Please confirm your email first.', code: 'email_not_verified' }),
+    }))
+    let resent = ''
+    await page.route('**/api/auth/resend-verification', async (route) => {
+      resent = route.request().postDataJSON()?.email
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' })
+    })
+    await page.goto(BASE_URL + '/login', { waitUntil: 'networkidle' })
+    await page.fill('input[type="email"]', 'new.person@example.org')
+    await page.fill('input[type="password"]', 'Some-pass-123')
+    await page.getByRole('button', { name: /sign in/i }).click()
+    await expect(page.getByRole('alert')).toContainText(/confirm your email/i)
+    await page.getByRole('button', { name: 'Resend confirmation email' }).click()
+    await expect(page.getByRole('alert')).toContainText(/Sent\. Check your inbox/)
+    expect(resent).toBe('new.person@example.org')
+  })
+
+  test('expired confirmation link explains itself and offers a new one', async ({ page }) => {
+    // Unsigned token: the real API rejects it, the page still reads the address from it.
+    const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url')
+    const token = `${b64({ alg: 'HS256' })}.${b64({ email: 'late.person@example.org' })}.bad`
+    await page.route('**/api/auth/resend-verification', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }))
+    await page.goto(BASE_URL + '/verify-email#token=' + token)
+    await expect(page.getByRole('heading', { name: 'Link not valid' })).toBeVisible()
+    await expect.poll(() => page.url()).not.toContain('token=')
+    await page.getByRole('button', { name: 'Send me a new link' }).click()
+    await expect(page.getByText('New link sent to late.person@example.org')).toBeVisible()
+  })
+
+  test('confirmation link signs the user in and keeps the chosen plan', async ({ page, request }) => {
+    const res = await request.post(API_URL + '/api/auth/login', {
+      data: { email: TEST_EMAIL, password: TEST_PASSWORD },
+    })
+    const session = await res.json()
+    await page.route('**/api/auth/verify-email', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(session) }))
+    await page.goto(BASE_URL + '/verify-email?upgrade=pro&interval=year#token=anything')
+    await page.waitForURL(/\/app\/billing\?.*upgrade=pro/, { timeout: 10000 })
+    expect(await page.evaluate(() => localStorage.getItem('vidora_access_token'))).toBeTruthy()
   })
 
   test('session persists on reload', async ({ page }) => {

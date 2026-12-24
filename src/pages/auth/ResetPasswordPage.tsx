@@ -5,11 +5,10 @@ import Logo from '@components/Logo'
 import { useAuthStore } from '@store/auth'
 
 /**
- * Read the recovery token Supabase put in the emailed link.
+ * Read the reset token from the emailed link.
  *
- * The default `recover` redirect carries it in the URL fragment
- * (`/reset-password#access_token=...&type=recovery`); some project settings put
- * it in the query string instead, so accept both.
+ * Our emails carry it in the URL fragment (`/reset-password#access_token=...`),
+ * which browsers never send to a server; the query string is accepted too.
  */
 function readRecoveryToken(): string | null {
   const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''))
@@ -22,7 +21,7 @@ function readRecoveryToken(): string | null {
  * Step 2 of password recovery: set a new password using the emailed token.
  *
  * Takes no user id -- the token IS the proof of identity, and the backend
- * validates it against Supabase. A visitor without a valid token cannot use
+ * validates it. A visitor without a valid token cannot use
  * this page to change anyone's password.
  */
 export default function ResetPasswordPage() {

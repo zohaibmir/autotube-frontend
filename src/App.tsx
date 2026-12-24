@@ -14,6 +14,7 @@ const LoginPage = lazy(() => import('./pages/auth/LoginPage'))
 const SignupPage = lazy(() => import('./pages/auth/SignupPage'))
 const ForgotPasswordPage = lazy(() => import('./pages/auth/ForgotPasswordPage'))
 const ResetPasswordPage = lazy(() => import('./pages/auth/ResetPasswordPage'))
+const VerifyEmailPage = lazy(() => import('./pages/auth/VerifyEmailPage'))
 const EntraCallbackPage = lazy(() => import('./pages/auth/EntraCallbackPage'))
 const UnsubscribePage = lazy(() => import('./pages/auth/UnsubscribePage'))
 
@@ -25,7 +26,7 @@ const loadingWorkspace = <main className="min-h-screen flex items-center justify
 
 function PrivateSEO() {
   const { pathname } = useLocation()
-  if (!/^\/app(?:\/|$)/.test(pathname) && !['/login', '/auth/callback', '/signup', '/forgot-password', '/reset-password', '/unsubscribe'].includes(pathname)) {
+  if (!/^\/app(?:\/|$)/.test(pathname) && !['/login', '/auth/callback', '/signup', '/forgot-password', '/reset-password', '/verify-email', '/unsubscribe'].includes(pathname)) {
     return null
   }
   return <SEO title="Your workspace" noIndex />
@@ -54,10 +55,12 @@ function App() {
         <Route path="/login" element={<Suspense fallback={loadingWorkspace}><LoginPage /></Suspense>} />
         <Route path="/auth/callback" element={<Suspense fallback={loadingWorkspace}><EntraCallbackPage /></Suspense>} />
         <Route path="/signup" element={<Suspense fallback={loadingWorkspace}><SignupPage /></Suspense>} />
-        {/* Password recovery. LoginPage links to /forgot-password; Supabase's
-            recovery email redirects to /reset-password. */}
+        {/* Password recovery. LoginPage links to /forgot-password; the reset
+            email links to /reset-password. */}
         <Route path="/forgot-password" element={<Suspense fallback={loadingWorkspace}><ForgotPasswordPage /></Suspense>} />
         <Route path="/reset-password" element={<Suspense fallback={loadingWorkspace}><ResetPasswordPage /></Suspense>} />
+        {/* The signup confirmation link. Confirming signs the user in. */}
+        <Route path="/verify-email" element={<Suspense fallback={loadingWorkspace}><VerifyEmailPage /></Suspense>} />
         {/* The signed opt-out link in lifecycle emails. Works without signing in. */}
         <Route path="/unsubscribe" element={<Suspense fallback={loadingWorkspace}><UnsubscribePage /></Suspense>} />
         <Route path="/app/*" element={
