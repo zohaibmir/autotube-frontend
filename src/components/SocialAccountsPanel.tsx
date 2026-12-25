@@ -14,7 +14,7 @@ import { PLAN_NAMES, upgradeHref } from '@lib/planBlock'
 
 type ManualField = { key: string; label: string; secret?: boolean; optional?: boolean; placeholder?: string }
 
-type SocialPlatformDef = {
+export type SocialPlatformDef = {
   id: string
   label: string
   color: string
@@ -24,7 +24,7 @@ type SocialPlatformDef = {
   comingSoon?: boolean
 }
 
-const SOCIAL_PLATFORMS: SocialPlatformDef[] = [
+export const SOCIAL_PLATFORMS: SocialPlatformDef[] = [
   { id: 'tiktok', label: 'TikTok', color: '#010101', pitch: 'Shorts land in your TikTok inbox to post with trending sounds, or post directly.',
     manual: [{ key: 'access_token', label: 'Access token', secret: true }, { key: 'refresh_token', label: 'Refresh token', secret: true, optional: true }] },
   { id: 'instagram', label: 'Instagram', color: '#E1306C', pitch: 'Every Short as a Reel, optionally also as a Story.',

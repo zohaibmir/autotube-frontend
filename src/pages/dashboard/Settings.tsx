@@ -928,7 +928,6 @@ function AutomationTab() {
     { key: 'autoChapters',    label: 'Auto-add chapters',    description: 'Automatically add timestamp chapters to every uploaded video' },
     { key: 'pinComment',      label: 'Pin first comment',    description: 'Auto-publish and pin a comment on upload (e.g. "Watch part 2 →")' },
     { key: 'autoEndScreens',    label: 'Branded end screen',   description: 'Burn the branded end-screen template into every rendered video before upload' },
-    { key: 'redditEnabled',   label: 'Post to Reddit',       description: 'Share YouTube link to configured subreddits after upload' },
     { key: 'autoDeleteLocalAfterUpload', label: 'Delete local files after upload', description: 'Remove rendered video + audio from disk after a successful YouTube upload' },
   ]
 
@@ -995,19 +994,6 @@ function AutomationTab() {
             <strong>Extract</strong> - clips are sliced from the main video's segments. No extra AI cost, but content was written for long-form.
           </p>
         </div>
-        {!!values.redditEnabled && (
-          <div className="px-5 py-3.5">
-            <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1.5">Reddit Subreddits</label>
-            <input
-              type="text"
-              value={(values.redditSubreddits as string) ?? ''}
-              onChange={(e) => set('redditSubreddits', e.target.value)}
-              placeholder="videos,youtubers,learnprogramming"
-              className="w-full h-8 px-3 text-[12px] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors placeholder:text-[#D4D4D4] max-w-sm"
-            />
-            <p className="text-[11px] text-[#A3A3A3] mt-1">Comma-separated, without r/ prefix.</p>
-          </div>
-        )}
       </div>
 
       {/* Where finished videos are stored. Saved to the database, not .env, so it survives a restart. */}

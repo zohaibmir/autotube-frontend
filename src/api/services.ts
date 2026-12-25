@@ -1324,6 +1324,71 @@ export const socialApi = {
     })
     return response.data
   },
+
+  // GET /api/social/jobs/:jobId/share - the job's videos, the channel's platforms, posts made from it
+  jobShare: async (jobId: string): Promise<JobShareState> => {
+    const response = await apiClient.get(`/api/social/jobs/${jobId}/share`)
+    return response.data
+  },
+
+  // POST /api/social/jobs/:jobId/captions - per-platform captions (ai: written by AI, 0 credits)
+  jobCaptions: async (jobId: string, videoKey: string, platforms: string[], ai = false):
+    Promise<{ ok: boolean; ai: boolean; captions: Record<string, string>; warning?: string }> => {
+    const response = await apiClient.post(`/api/social/jobs/${jobId}/captions`,
+      { video_key: videoKey, platforms, ai }, { timeout: 90_000 })
+    return response.data
+  },
+
+  // POST /api/social/jobs/:jobId/share - queue one video: posted now, or at scheduledAt (ISO)
+  shareJob: async (jobId: string, videoKey: string, platforms: string[], captions: Record<string, string>,
+    scheduledAt?: string) => {
+    const response = await apiClient.post(`/api/social/jobs/${jobId}/share`,
+      { video_key: videoKey, platforms, captions, scheduled_at: scheduledAt || null })
+    return response.data as { ok: boolean; queued: string[]; duplicates: string[]; video_key: string;
+      scheduled_at: string | null }
+  },
+
+  // DELETE /api/social/posts/:id - cancel a post still waiting in the queue
+  cancelPost: async (postId: number) => {
+    const response = await apiClient.delete(`/api/social/posts/${postId}`)
+    return response.data as { ok: boolean }
+  },
+}
+
+export interface JobShareVideo {
+  key: string
+  label: string
+  kind: 'short' | 'link'
+  title: string
+  youtube_id: string | null
+  youtube_url: string
+  available: boolean
+  reason: string | null
+}
+
+export interface JobSharePost {
+  id: number
+  platform: string
+  // queued: waiting for scheduled_at (UTC); posting: being published; cancelled: removed from the queue
+  status: 'queued' | 'posting' | 'published' | 'failed' | 'cancelled' | string
+  post_url: string | null
+  error_message: string | null
+  post_type: string | null
+  asset_key: string | null
+  created_at: string
+  scheduled_at: string | null
+  published_at: string | null
+  attempts: number | null
+}
+
+export interface JobShareState {
+  ok: boolean
+  ready: boolean
+  channel_slug: string | null
+  videos: JobShareVideo[]
+  platforms: SocialConnection[]
+  posts: JobSharePost[]
+  caption_limits: Record<string, number>
 }
 
 // ── Analytics API ─────────────────────────────────────────────────────────────

@@ -12,6 +12,7 @@ import { useToast } from '@components/Toast'
 import { apiErrorMessage } from '@lib/apiError'
 import { JobLifecycleBadge } from '@components/JobLifecycleBadge'
 import { JobPublicationPanel, useJobPublication } from '@components/JobPublicationPanel'
+import { JobSharePanel } from '@components/JobSharePanel'
 import type { CompanionShort, CompanionShortsSummary, JobLifecycle, YouTubeProcessingStatus } from '@/types/api'
 
 function useYouTubeStatus(jobId: string | undefined, videoId?: string | null, shortIndex?: number) {
@@ -843,6 +844,7 @@ export default function JobDetail() {
                 <YouTubeStatusControl query={youtubeStatus} videoId={job.youtube_id} />
               </section>
             )}
+            {jobId && (job.status === 'ready' || job.status === 'done') && <JobSharePanel key={jobId} jobId={jobId} />}
           </div>
 
           {/* Right sidebar: Details + Actions */}
