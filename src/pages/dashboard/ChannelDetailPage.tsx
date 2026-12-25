@@ -1,5 +1,6 @@
 import LongDurationSelect, { DEFAULT_LONG_DURATION } from "@components/LongDurationSelect"
 import { ScheduleEditor } from "@components/ChannelSchedulePanel"
+import SocialAccountsPanel from "@components/SocialAccountsPanel"
 import { channelCategories } from '@lib/channelCategories'
 import React, { useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
@@ -2532,6 +2533,11 @@ const CHANNEL_TABS = [
     blurb: 'What to do next — an AI read on your own performance data, how you compare with a channel you name, and who to collaborate with.',
   },
   {
+    id: 'distribution',
+    label: 'Distribution',
+    blurb: 'Where this channel\'s Shorts are cross-posted after they go live on YouTube — Instagram, Facebook, TikTok and Telegram.',
+  },
+  {
     id: 'setup',
     label: 'Setup',
     blurb: 'Scheduling, channel access and branding. Video creation defaults live in Content Generation.',
@@ -2704,6 +2710,12 @@ export default function ChannelDetailPage() {
             <AICoachPanel slug={slug} />
             <BenchmarkPanel slug={slug} />
             <CollabPanel slug={slug} />
+          </div>
+        )}
+
+        {activeTab.id === 'distribution' && (
+          <div className="max-w-3xl">
+            <SocialAccountsPanel key={slug} fixedChannelSlug={slug} />
           </div>
         )}
 
