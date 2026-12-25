@@ -269,7 +269,7 @@ function PlatformCard({ def, status, channelSlug, onChanged }: {
           {ownedHere && status.choices.length > 0 && (
             <div className="max-w-sm">
               <label className="block text-[10px] font-medium text-[#A3A3A3] uppercase tracking-widest mb-1">
-                {def.id === 'pinterest' ? 'Board' : 'Page'}
+                {def.id === 'pinterest' ? 'Board' : def.id === 'instagram' ? 'Account' : 'Page'}
               </label>
               <select className={input} value={status.selected_choice} disabled={busy === 'choice'}
                 onChange={(e) => run('choice', () => socialApi.selectAccount(def.id, e.target.value, channelSlug), 'Saved')}>
