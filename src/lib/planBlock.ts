@@ -21,6 +21,8 @@ const TITLES: Record<string, string> = {
   own_keys_missing_key: 'Script API key required.',
   channel_limit_reached: 'Channel limit reached.',
   cost_throttled: 'Usage limit reached.',
+  social_destination_limit: 'Free plan: one social account per channel.',
+  social_paid_only: 'Included in paid plans.',
 }
 
 export const PLAN_BLOCK_EVENT = 'plan:blocked'

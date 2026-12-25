@@ -1195,6 +1195,45 @@ export const billingApi = {
 }
 
 // ── Social API ────────────────────────────────────────────────────────────────
+export interface SocialProvider {
+  platform: string
+  label: string
+  method: 'oauth' | 'app_password' | 'bot'
+  formats: string[]
+  available: boolean
+  paid_only: boolean
+  plan_allowed: boolean
+  help_url: string
+}
+
+export interface SocialSettings {
+  enabled?: boolean
+  stories_enabled?: boolean
+  announce_long?: boolean
+  post_mode?: 'draft' | 'direct'
+}
+
+// One connection as the API reports it - never tokens.
+export interface SocialConnection extends SocialProvider {
+  connected: boolean
+  enabled: boolean
+  active: boolean
+  inherited: boolean
+  account_name: string
+  avatar_url: string
+  stories_enabled: boolean
+  announce_long: boolean
+  post_mode: string
+  connected_via: string
+  expires_at: number | null
+  needs_reconnect: boolean
+  choices: { id: string; name: string }[]
+  selected_choice: string
+  destination_limit?: number | null
+  recent_posts_count?: number
+  total_views?: number
+}
+
 export const socialApi = {
   // GET /api/social/posts?channel_slug&platform&limit
   posts: async (params?: { channel_slug?: string; platform?: string; limit?: number }) => {
@@ -1238,6 +1277,42 @@ export const socialApi = {
       platform,
       channel_slug: channelSlug ?? null,
       ...data,
+    })
+    return response.data
+  },
+
+  // GET /api/social/providers - every supported platform and the plan's social rules
+  providers: async (): Promise<{ plan: string | null; destination_limit: number | null; providers: SocialProvider[] }> => {
+    const response = await apiClient.get('/api/social/providers')
+    return response.data
+  },
+
+  // POST /api/social/oauth/:platform/start → consent URL for the popup
+  oauthStart: async (platform: string, channelSlug?: string): Promise<string> => {
+    const response = await apiClient.post(`/api/social/oauth/${platform}/start`, { channel_slug: channelSlug ?? null })
+    return response.data.url
+  },
+
+  // POST /api/social/connect/bluesky { handle, app_password }
+  connectBluesky: async (handle: string, appPassword: string, channelSlug?: string) => {
+    const response = await apiClient.post('/api/social/connect/bluesky', {
+      handle, app_password: appPassword, channel_slug: channelSlug ?? null,
+    })
+    return response.data
+  },
+
+  // POST /api/social/platforms/:platform/select - which Facebook Page / Pinterest board
+  selectAccount: async (platform: string, choiceId: string, channelSlug?: string) => {
+    const response = await apiClient.post(`/api/social/platforms/${platform}/select`, {
+      choice_id: choiceId, channel_slug: channelSlug ?? null,
+    })
+    return response.data
+  },
+
+  // PATCH /api/social/platforms/:platform - enabled / stories / long-video announcements / TikTok mode
+  updateSettings: async (platform: string, settings: SocialSettings, channelSlug?: string) => {
+    const response = await apiClient.patch(`/api/social/platforms/${platform}`, {
+      ...settings, channel_slug: channelSlug ?? null,
     })
     return response.data
   },

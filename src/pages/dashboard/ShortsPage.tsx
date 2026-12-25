@@ -41,6 +41,11 @@ const PLATFORM_OPTIONS = [
   { id: 'tiktok',   label: 'TikTok',    icon: <Clapperboard size={11} strokeWidth={1.5} /> },
   { id: 'instagram', label: 'Instagram', icon: <Share2 size={11} strokeWidth={1.5} /> },
   { id: 'facebook',  label: 'Facebook',  icon: <Globe size={11} strokeWidth={1.5} /> },
+  { id: 'threads',   label: 'Threads',   icon: <Share2 size={11} strokeWidth={1.5} /> },
+  { id: 'x',         label: 'X',         icon: <Share2 size={11} strokeWidth={1.5} /> },
+  { id: 'linkedin',  label: 'LinkedIn',  icon: <Globe size={11} strokeWidth={1.5} /> },
+  { id: 'pinterest', label: 'Pinterest', icon: <Globe size={11} strokeWidth={1.5} /> },
+  { id: 'bluesky',   label: 'Bluesky',   icon: <Share2 size={11} strokeWidth={1.5} /> },
 ]
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────

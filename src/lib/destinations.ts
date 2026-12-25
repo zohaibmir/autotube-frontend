@@ -32,6 +32,11 @@ export const SUPPORTED_DESTINATIONS = [
   'Instagram Reels',
   'TikTok',
   'Facebook Reels',
+  'Threads',
+  'LinkedIn',
+  'Pinterest',
+  'X',
+  'Bluesky',
   'Telegram',
   'Reddit',
 ] as const

@@ -21,7 +21,12 @@ const PLATFORM_META: Record<string, { label: string; dot: string }> = {
   facebook:  { label: 'Facebook',  dot: 'bg-[#1877F2]' },
   reddit:    { label: 'Reddit',    dot: 'bg-[#FF4500]' },
   telegram:  { label: 'Telegram',  dot: 'bg-[#26A5E4]' },
-  twitter:   { label: 'Twitter',   dot: 'bg-[#1DA1F2]' },
+  twitter:   { label: 'X',         dot: 'bg-[#000000]' },
+  x:         { label: 'X',         dot: 'bg-[#000000]' },
+  threads:   { label: 'Threads',   dot: 'bg-[#000000]' },
+  linkedin:  { label: 'LinkedIn',  dot: 'bg-[#0A66C2]' },
+  pinterest: { label: 'Pinterest', dot: 'bg-[#E60023]' },
+  bluesky:   { label: 'Bluesky',   dot: 'bg-[#1185FE]' },
   youtube:   { label: 'YouTube',   dot: 'bg-[#FF0000]' },
 }
 
