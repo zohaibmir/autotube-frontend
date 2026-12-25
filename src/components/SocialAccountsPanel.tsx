@@ -96,7 +96,7 @@ function StatusLine({ status }: { status?: SocialConnection }) {
     if (status.inherited) return <span className="text-[11px] text-[#525252]">{who} · from your account default</span>
     if (!status.enabled) return <span className="text-[11px] text-[#A3A3A3]">{who} · paused</span>
     if (!status.active) return <span className="text-[11px] text-[#B45309]">{who} · not posting on your plan</span>
-    return <span className="text-[11px] text-[#16A34A]">{who}</span>
+    return <span className="text-[11px] text-[#16A34A]">{who}{status.auto_post ? '' : ' · manual or scheduled'}</span>
   }
   if (!status.plan_allowed) return <span className="text-[11px] text-[#525252] inline-flex items-center gap-1"><Lock size={10} /> Paid plans</span>
   if (!status.available && status.method === 'oauth') return <span className="text-[11px] text-[#A3A3A3]">Opening soon</span>
@@ -281,8 +281,10 @@ function PlatformCard({ def, status, channelSlug, onChanged }: {
 
           {ownedHere && (
             <div className="grid sm:grid-cols-2 gap-3">
-              <Toggle label="Post automatically" hint="Turn off to pause without disconnecting."
+              <Toggle label="Enable posting" hint="Turn off to stop posting; scheduled posts may fail."
                 checked={status.enabled} disabled={busy === 'settings'} onChange={(v) => setting({ enabled: v })} />
+              <Toggle label="Post automatically" hint="When off, share or schedule posts from a job."
+                checked={status.auto_post} disabled={busy === 'settings'} onChange={(v) => setting({ auto_post: v })} />
               {status.formats.includes('story') && (
                 <Toggle label="Also post as a Story" checked={status.stories_enabled} disabled={busy === 'settings'}
                   onChange={(v) => setting({ stories_enabled: v })} />
@@ -399,7 +401,7 @@ export default function SocialAccountsPanel({ fixedChannelSlug }: { fixedChannel
   const byId = Object.fromEntries(statuses.map((s) => [s.platform, s]))
   const limit = providers?.destination_limit ?? null
   const connected = statuses.filter((s) => s.connected)
-  const posting = connected.filter((s) => s.active)
+  const posting = connected.filter((s) => s.active && s.auto_post)
 
   const changed = () => {
     queryClient.invalidateQueries({ queryKey: ['social-status'] })
@@ -417,9 +419,9 @@ export default function SocialAccountsPanel({ fixedChannelSlug }: { fixedChannel
           </h2>
           <p className="text-[12px] text-[#525252] mt-1 max-w-2xl">
             {fixedChannelSlug
-              ? 'Connect this channel\'s own accounts. Every Short is posted to all of them the moment it is on YouTube, and each long video gets a link post. Anything you don\'t connect here uses your account default from Settings.'
+              ? 'Connect this channel\'s accounts to share or schedule posts from a job. Automatic posting is optional. Accounts not connected here use your account default from Settings.'
               : 'Accounts here are the default for every channel. Channels with their own pages - most do - connect them from the channel\'s Distribution tab.'}
-            {posting.length > 0 && <span className="text-[#16A34A] ml-1">Posting to {posting.length}.</span>}
+            {posting.length > 0 && <span className="text-[#16A34A] ml-1">Automatic posting on for {posting.length}.</span>}
           </p>
         </div>
         <button onClick={() => refreshAll.mutate()} disabled={isFetching} aria-label="Refresh social accounts" title="Refresh"
@@ -432,7 +434,7 @@ export default function SocialAccountsPanel({ fixedChannelSlug }: { fixedChannel
         <div className="mb-4 border border-[#E5E5E5] bg-[#FAFAFA] rounded-md px-4 py-3 flex items-center gap-3 flex-wrap">
           <p className="text-[12px] text-[#525252] flex-1 min-w-[16rem]">
             <strong className="text-[#0A0A0A]">Free plan:</strong> post to {limit} social account per channel.
-            Paid plans post every video to TikTok, Instagram, Facebook, Threads, X, LinkedIn, Pinterest, Bluesky and Telegram at once.
+            Paid plans can share to TikTok, Instagram, Facebook, Threads, X, LinkedIn, Pinterest, Bluesky and Telegram.
           </p>
           <Link to={upgradeHref('starter')} className={btnPrimary}>Post everywhere</Link>
         </div>

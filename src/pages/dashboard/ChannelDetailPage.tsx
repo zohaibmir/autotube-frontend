@@ -2535,7 +2535,7 @@ const CHANNEL_TABS = [
   {
     id: 'distribution',
     label: 'Distribution',
-    blurb: 'Where this channel\'s Shorts are cross-posted after they go live on YouTube — Instagram, Facebook, TikTok and Telegram.',
+    blurb: 'Connect accounts to share or schedule posts, and optionally enable automatic cross-posting.',
   },
   {
     id: 'setup',

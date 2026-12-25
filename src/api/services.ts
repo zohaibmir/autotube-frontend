@@ -1208,6 +1208,7 @@ export interface SocialProvider {
 
 export interface SocialSettings {
   enabled?: boolean
+  auto_post?: boolean
   stories_enabled?: boolean
   announce_long?: boolean
   post_mode?: 'draft' | 'direct'
@@ -1217,6 +1218,7 @@ export interface SocialSettings {
 export interface SocialConnection extends SocialProvider {
   connected: boolean
   enabled: boolean
+  auto_post: boolean
   active: boolean
   inherited: boolean
   account_name: string
