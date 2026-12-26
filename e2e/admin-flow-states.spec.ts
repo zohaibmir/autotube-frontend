@@ -244,13 +244,13 @@ test('admin can stage LTX defaults and compare prices across reload', async ({pa
   await page.route('**/api/admin/video-settings', route => {
     if(route.request().method()==='PUT') settings = route.request().postDataJSON()
     return route.fulfill({json:{settings, ltx_configured:false, prices:{
-      'wan2.2-i2v-flash':{label:'Wan 2.2 Flash', estimates:[0.36,2.16,4.32].map(usd=>({usd,credits:10}))},
+      'wan2.6-i2v-flash':{label:'Wan 2.6 Flash', estimates:[0.5,3,6].map(usd=>({usd,credits:10}))},
       'ltx-2-3-fast':{label:'LTX 2.3 Fast', estimates:[0.3,1.8,3.6,0.6,3.6,7.2].map(usd=>({usd,credits:10}))}
     }}})
   })
   await page.goto(BASE_URL+'/app/admin')
   await page.getByLabel('Wan Flash access').selectOption('admin')
-  await page.getByLabel('Kids stories').selectOption('wan2.2-i2v-flash')
+  await page.getByLabel('Kids stories').selectOption('wan2.6-i2v-flash')
   await expect(page.getByText('$4.32',{exact:true})).toBeVisible()
   await page.getByLabel('LTX Fast access').selectOption('admin')
   await page.getByLabel('Kids songs').selectOption('ltx-2-3-fast')
@@ -260,7 +260,7 @@ test('admin can stage LTX defaults and compare prices across reload', async ({pa
   await page.getByText('Save pilot settings').click()
   await expect(page.getByText('Pilot settings saved.')).toBeVisible()
   await page.reload()
-  await expect(page.getByLabel('Kids stories')).toHaveValue('wan2.2-i2v-flash')
+  await expect(page.getByLabel('Kids stories')).toHaveValue('wan2.6-i2v-flash')
   await expect(page.getByLabel('Kids songs')).toHaveValue('ltx-2-3-fast')
   await page.getByLabel('LTX Fast access').selectOption('off')
   await expect(page.getByText('Save pilot settings')).toBeDisabled()

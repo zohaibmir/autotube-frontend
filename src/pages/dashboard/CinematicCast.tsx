@@ -242,7 +242,7 @@ function ProfileForm({channel,original,close}:{channel:string; original?:Profile
       <div hidden={step!=='Voice'} className="space-y-3">
       <label className="block">Voice direction<input className={input} placeholder="Warm, low voice with slow, measured pauses" value={direction} onChange={e=>setDirection(e.target.value)}/></label>
       <label className="block">Dialogue voice ID (optional)<input className={input} placeholder="Voice ID from your speech provider" value={dialogue} onChange={e=>setDialogue(e.target.value)}/></label>
-      <p className="text-xs text-neutral-600">Separate dialogue can accompany Kling, LTX Fast, LTX Pro or Wan footage. Use an ID from the speech provider you plan to use.</p>
+      <p className="text-xs text-neutral-600">Sound-capable models speak this character's dialogue in the voice direction above. A dialogue voice ID is optional: it replaces the AI voice with a saved ElevenLabs voice in Timeline & audio.</p>
       <details onToggle={e=>setNative(e.currentTarget.open)}>
       <summary className="cursor-pointer">Optional native voice · Kling{voice?' (assigned)':''}</summary>
       <label className="block">Kling voice<select className={input} value={voice} onChange={e=>setVoice(e.target.value)}>

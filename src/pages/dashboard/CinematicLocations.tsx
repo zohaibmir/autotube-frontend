@@ -36,7 +36,7 @@ async function loadArt(id:string){
   return (await apiClient.get<{artwork:string}>(path+'/'+id+'/artwork')).data.artwork
 }
 
-export function LocationLibrary({value,choose}:{value:string;choose:(id:string)=>void}){
+export function LocationLibrary({value,choose,style='',look=''}:{value:string;choose:(id:string)=>void;style?:string;look?:string}){
   const owner=useAuthStore(s=>s.user?.id)
   const cache=useQueryClient()
   const key=['locations',owner]
@@ -45,6 +45,7 @@ export function LocationLibrary({value,choose}:{value:string;choose:(id:string)=
   const [draft,setDraft]=useState<Draft>()
   const [art,setArt]=useState('')
   const [busy,setBusy]=useState(false)
+  const [painting,setPainting]=useState(false)
   const [error,setError]=useState('')
   const [search,setSearch]=useState('')
   const [world,setWorld]=useState('')
@@ -79,6 +80,13 @@ export function LocationLibrary({value,choose}:{value:string;choose:(id:string)=
     const test=new Image();test.src=url;await test.decode()
     setArt(url)
   }
+  async function paint(){
+    if(!draft||!confirm('This requests one AI image and may use credits. Continue?'))return
+    const {name,world,landmarks,light}=draft
+    setPainting(true)
+    try {setArt((await apiClient.post<{artwork:string}>(path+'/artwork',{name,world,landmarks,light,style,look})).data.artwork)}
+    finally {setPainting(false)}
+  }
   return <section className="app-surface space-y-3 p-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="font-semibold">World &amp; locations</h2>
@@ -100,7 +108,11 @@ export function LocationLibrary({value,choose}:{value:string;choose:(id:string)=
             <label>Light and weather<input className={field} maxLength={300} value={draft.light} onChange={e=>setDraft({...draft,light:e.target.value})}/></label>
             <label>Ambient sound<input className={field} maxLength={300} value={draft.sound} onChange={e=>setDraft({...draft,sound:e.target.value})}/></label>
           </div>
-          <label className="block">Reference image · JPEG or PNG under 2 MB<input type="file" className={field} accept="image/jpeg,image/png" onChange={e=>{const f=e.target.files?.[0];if(f)void run(()=>upload(f));e.target.value=''}}/></label>
+          <div className="flex flex-wrap items-end gap-2">
+            <button type="button" className={btn} disabled={!draft.name.trim()||!draft.landmarks.trim()} onClick={()=>void run(paint)}>{painting?'Generating…':art?'Generate again':'Generate artwork'}</button>
+            <label className="min-w-0 flex-1">Or upload a reference · JPEG or PNG under 2 MB<input type="file" className={field} accept="image/jpeg,image/png" onChange={e=>{const f=e.target.files?.[0];if(f)void run(()=>upload(f));e.target.value=''}}/></label>
+          </div>
+          <p className="text-xs text-neutral-600">Generated artwork is an empty wide plate in the film's render style, so every shot shares the same landmarks.</p>
           {art&&<><img className="max-h-44" alt="Location preview" src={art}/><button type="button" className={btn} onClick={()=>setArt('')}>Remove image</button></>}
           <div className="flex gap-2"><button className={primary} disabled={!draft.name.trim()||!draft.landmarks.trim()}>Save location</button>
             <button type="button" className={btn} onClick={()=>{setDraft(undefined);setError('')}}>Cancel</button></div>

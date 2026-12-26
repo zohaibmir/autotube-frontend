@@ -93,7 +93,7 @@ export function Director({film,open}:{film:Project;open:(p:Project)=>void}){
           <option value="refine">Refine existing shots</option><option value="camera">AI Cinematographer · Camera only</option><option value="new">New sequence from idea</option>
         </select>
         {!refine&&<select className={button+' bg-white'} aria-label="Sequence length" value={count} onChange={e=>setCount(Number(e.target.value))}>
-          {[3,6,12].map(n=><option key={n} value={n}>{n*5}s · {n} shots</option>)}
+          {[3,6,12].map(n=><option key={n} value={n}>{n} shots</option>)}
         </select>}
       </div>
       <p>{mode==='camera'?'Review angles, camera movement and continuity across cuts. Visual changes require fresh frame approval.':refine?'Keep timing, cast, locations and outfits. Review changes shot by shot.':'Use the story idea, film cast, default outfits and location to plan a new sequence.'}</p>
@@ -110,6 +110,7 @@ export function Director({film,open}:{film:Project;open:(p:Project)=>void}){
           {preview.refine&&<p className="text-xs text-neutral-600">Current · {mode==='camera'?[preview.base.shots[i].framing,preview.base.shots[i].movement].join(' · '):preview.base.shots[i].action}</p>}
           <p>{s.action}</p><p className="text-xs">{s.framing} · {s.movement} · {s.sound}</p>
           {s.castIds?.length>0&&<p className="text-xs">Cast · {s.castIds.map(id=>library.data?.find(p=>p.id===id)?.profile_name||'Unknown').join(', ')}</p>}
+          {s.lines?.map((l,n)=><p key={n} className="text-xs italic">{library.data?.find(p=>p.id===l.speaker)?.profile_name||'Speaker'}: “{l.text}”</p>)}
         </div>)}
       </div>
       <div className="mt-3 flex flex-wrap gap-2">

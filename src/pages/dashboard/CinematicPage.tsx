@@ -1,14 +1,20 @@
 import CameraControls from './CameraControls'
+import ShotDialogue, {slowVoice} from './ShotDialogue'
 import ShotSuggestion from './ShotSuggestion'
 import { FilmGuide, GuideContext, useFilmGuide } from './FilmGuide'
 import FilmTimeline from './FilmTimeline'
-import AnimationPanel from './AnimationPanel'
+import SampleFilms from './SampleFilms'
+import AnimationPanel, { useCinematicAccess } from './AnimationPanel'
 import VisualBoard from './VisualBoard'
 import { Checkpoints, Director } from './FilmTools'
 import { LocationLibrary, ShotLocation } from './CinematicLocations'
 import CinematicCast, { useLibrary, type FilmCast } from './CinematicCast'
 import { useState, useRef } from 'react'
+import { Link } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, Clapperboard, Plus, Trash2 } from 'lucide-react'
+import apiClient from '@api/client'
+import { PLAN_NAMES, upgradeHref } from '@lib/planBlock'
 import { useAuthStore } from '@store/auth'
 
 const demo = [
@@ -25,7 +31,7 @@ function shot([action='', framing='Wide', movement='Hold', sound='']:string[] = 
 }
 const starters = [
   {
-    genre:'Mythic adventure', title:'The Sea That Stood Still',
+    genre:'Mythic adventure', title:'The Sea That Stood Still', style:'live_action',
     idea:'A lighthouse keeper has one breath to return a stolen star before a wave swallows her island.',
     look:'Bronze-age stone, deep turquoise water, glowing amber light. Cinematic realism at dusk.',
     continuity:'The keeper wears a rust-red cloak. The star fits her palm. The lighthouse stays on the left, the sea god on the right.',
@@ -39,7 +45,7 @@ const starters = [
     ],
   },
   {
-    genre:'Heroic action', title:'The Gravity Runner',
+    genre:'Heroic action', title:'The Gravity Runner', style:'graphic_novel',
     idea:'When gravity reverses above a city, a courier must catch the last train before it falls into the sky.',
     look:'Electric violet skyline, rain-slick rooftops, bold graphic animation.',
     continuity:'Courier in a yellow flight suit with magnetic boots. One silver elevated train. Keep movement left to right.',
@@ -53,7 +59,7 @@ const starters = [
     ],
   },
   {
-    genre:'Dragon fantasy', title:'The Last Dragon Mage',
+    genre:'Dragon fantasy', title:'The Last Dragon Mage', style:'live_action',
     idea:'A lone mage earns the trust of a guardian dragon.',
     look:'Epic fantasy · cold moonlight, amber fire and drifting ash',
     continuity:'Blue cloak, silver crescent staff. Black dragon with amber eyes and two swept horns. Keep the mage on screen left.',
@@ -87,14 +93,80 @@ function project(template?:number) {
   const starter = template === undefined ? undefined : starters[template]
   return {
     id: crypto.randomUUID(), title: starter?.title ?? '', idea: starter?.idea ?? '',
-    look: starter?.look ?? '', continuity: starter?.continuity ?? '',
+    look: starter?.look ?? '', continuity: starter?.continuity ?? '', style: starter?.style ?? '',
     format:'9:16', shots: starter ? starter.scenes.map(shot) : [shot()],
   }
 }
-export type Project = ReturnType<typeof project> & {cast?:FilmCast;location?:string;music?:string;score_prompt?:string;native_audio?:boolean;music_db?:number;voice_db?:number}
+export type Project = ReturnType<typeof project> & {cast?:FilmCast;location?:string;music?:string;score_prompt?:string;native_audio?:boolean;music_db?:number;voice_db?:number;grade?:string;letterbox?:boolean;resolution?:'720p'|'1080p';ending?:'cut'|'fade'}
 const field = 'mt-1 w-full rounded-lg border border-neutral-300 bg-white p-2 text-sm text-neutral-900'
 const button = 'rounded-lg border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-40'
 const time = (s:number) => [Math.floor(s/60),s%60].map(n=>String(n).padStart(2,'0')).join(':')
+type Genre={id:string;label:string;idea:string;look:string;continuity:string;style:string}
+type RenderStyleOption={id:string;label:string;hint:string}
+const SWATCH:Record<string,string>={
+  '':'linear-gradient(135deg,#334155,#0f172a)',
+  live_action:'linear-gradient(135deg,#0b3a4a,#d08a3a 60%,#1a1a1a)',
+  animated_3d:'radial-gradient(circle at 30% 30%,#ffd36e,#ff7aa8 45%,#5b6cff)',
+  anime:'linear-gradient(160deg,#7cc7ff,#ffe0f0 55%,#ff8a5c)',
+  stop_motion:'repeating-linear-gradient(45deg,#8a5a3b 0 6px,#a8734f 6px 12px)',
+  storybook_2d:'radial-gradient(circle at 70% 30%,#fff1c9,#9cc9a3 50%,#5f8f9f)',
+  graphic_novel:'radial-gradient(circle,#111 1.3px,transparent 1.8px) 0 0/6px 6px,linear-gradient(135deg,#f5d000,#e0482f)',
+}
+
+function useStarters(){
+  const owner=useAuthStore(s=>s.user?.id)
+  return useQuery({queryKey:['cinematic-starters',owner],staleTime:Infinity,
+    queryFn:async()=>(await apiClient.get<{genres:Genre[];styles:RenderStyleOption[]}>('/api/cinematic/films/genres')).data})
+}
+
+function GenreLook({film,edit}:{film:Project;edit:(patch:Partial<Project>)=>void}){
+  const genres=useStarters().data?.genres
+  if(!genres?.length)return null
+  return <label className="block">Cinematic look
+    <select className={field} value="" onChange={e=>{
+      const g=genres.find(x=>x.id===e.target.value)
+      if(!g||(film.look.trim()&&!confirm('Replace the render style, visual style and continuity notes with “'+g.label+'”?')))return
+      edit({look:g.look,continuity:g.continuity,style:g.style,idea:film.idea.trim()?film.idea:g.idea})
+    }}>
+      <option value="">Apply a proven look: render style, lenses, light, palette and continuity…</option>
+      {genres.map(g=><option key={g.id} value={g.id}>{g.label}</option>)}
+    </select>
+  </label>
+}
+
+function RenderStyle({film,edit}:{film:Project;edit:(patch:Partial<Project>)=>void}){
+  const styles=useStarters().data?.styles
+  if(!styles?.length)return null
+  const value=film.style??''
+  const pick=(id:string)=>{
+    if(id===value||(film.shots.some(s=>s.frame)&&!confirm('A new render style needs new storyboard stills. Continue?')))return
+    edit({style:id})
+  }
+  return <fieldset>
+    <legend>Render style</legend>
+    <div role="radiogroup" aria-label="Render style" className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
+      {[{id:'',label:'Custom',hint:'Your look notes only'},...styles].map(s=>
+        <button key={s.id||'custom'} type="button" role="radio" aria-checked={value===s.id} onClick={()=>pick(s.id)}
+          className={`flex flex-col justify-start overflow-hidden rounded-xl border text-left transition ${value===s.id?'border-amber-300 ring-2 ring-amber-300':'border-slate-700 hover:border-slate-500'}`}>
+          <div aria-hidden="true" className="h-10 w-full shrink-0" style={{background:SWATCH[s.id]??SWATCH['']}}/>
+          <div className="p-2"><div className="text-sm font-medium">{s.label}</div><div className="text-xs text-slate-400">{s.hint}</div></div>
+        </button>)}
+    </div>
+    {value&&<p className="mt-2 text-xs text-slate-400">Stills and clips render in this style. Character and location references are restyled to match while keeping each identity.</p>}
+  </fieldset>
+}
+
+function PlanCard(){
+  return <section className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-950">
+    <h2 className="font-semibold">Plan your film free. Bring it to life on a paid plan.</h2>
+    <p className="mt-1">Story, characters, shots and timing save in this browser. Upgrade to create storyboard stills, use the AI Director and render video.</p>
+    <ul className="mt-2 list-disc space-y-1 pl-5">
+      <li><strong>{PLAN_NAMES.starter}</strong>: AI Director, storyboard stills, timeline, export and publishing. Render with your own Kling or MiniMax key.</li>
+      <li><strong>{PLAN_NAMES.pro}</strong> and above: rendering on our video models is included, paid from your credits.</li>
+    </ul>
+    <Link to={upgradeHref('starter')} className="mt-3 inline-block rounded-lg bg-slate-900 px-4 py-2 text-white">Compare plans</Link>
+  </section>
+}
 
 export default function CinematicPage() {
   const owner = useAuthStore(s=>s.user?.id)
@@ -102,7 +174,9 @@ export default function CinematicPage() {
 }
 
 function Editor({storage}:{storage:string}) {
-  const role=useAuthStore(s=>s.user?.role)
+  const access=useCinematicAccess()
+  const studio=!!access?.studio
+  const locked=!!access&&!access.studio
   const [projects,setProjects] = useState<Project[]>(()=>{
     try {
       const saved = JSON.parse(localStorage.getItem(storage) || '[]')
@@ -151,7 +225,7 @@ function Editor({storage}:{storage:string}) {
     while(projects.some(p=>p.title===next.title))next.title=copy.title+' ('+(n++)+')'
     save([next,...projects]);select(0)
   }
-  const guide=useFilmGuide(current,select,role==='admin'||role==='super_admin')
+  const guide=useFilmGuide(current,select,studio,locked)
   let elapsed=0
   return <GuideContext.Provider value={guide}><div className="app-page space-y-5 text-sm text-neutral-800">
     <header className="flex flex-wrap items-center justify-between gap-3">
@@ -166,8 +240,10 @@ function Editor({storage}:{storage:string}) {
       </div>
     </header>
     <FilmGuide film={current} guide={guide}/>
-    <Checkpoints key={"Checkpoints-"+current.id} film={current} open={openCopy}/>
+    {locked&&<PlanCard/>}
+    {!locked&&<Checkpoints key={"Checkpoints-"+current.id} film={current} open={openCopy}/>}
     {failed && <p role="alert">Browser storage unavailable. Changes will be lost on reload.</p>}
+    <SampleFilms open={openCopy} studio={studio} locked={locked} first={projects.length===1 && current.title===starters[0].title}/>
     <details open={projects.length===1 && current.title===starters[0].title}>
       <summary className="cursor-pointer font-semibold">Start from a story <span className="ml-2 text-xs font-normal text-neutral-600">30 seconds · 6 shots · Opens a new draft</span></summary>
       <div className="mt-3 flex gap-3 overflow-x-auto sm:grid sm:grid-cols-3">
@@ -188,14 +264,16 @@ function Editor({storage}:{storage:string}) {
         </select>
       </div>
       <label className="block">Story idea<input className={field} placeholder="What changes between the opening and the final shot?" value={current.idea} onChange={e=>edit({idea:e.target.value})}/></label>
-      <details><summary className="cursor-pointer text-slate-200">Visual style and continuity</summary>
+      <GenreLook film={current} edit={edit}/>
+      <RenderStyle film={current} edit={edit}/>
+      <details><summary className="cursor-pointer text-slate-200">Look notes and continuity</summary>
       <div className="mt-3 grid gap-3 md:grid-cols-2">
-        <label>Visual style<textarea className={field} placeholder="Genre, lighting and palette" value={current.look} onChange={e=>edit({look:e.target.value})}/></label>
+        <label>Look notes<textarea className={field} placeholder="Lenses, lighting and palette" value={current.look} onChange={e=>edit({look:e.target.value})}/></label>
         <label>Keep consistent<textarea className={field} placeholder="Cast, creatures, costumes, locations and props" value={current.continuity} onChange={e=>edit({continuity:e.target.value})}/></label>
       </div></details>
     </section>
-    <Director key={"Director-"+current.id} film={current} open={openCopy}/>
-    <LocationLibrary key={'places-'+current.id} value={current.location??''} choose={location=>edit({location})}/>
+    {!locked&&<Director key={"Director-"+current.id} film={current} open={openCopy}/>}
+    <LocationLibrary key={'places-'+current.id} value={current.location??''} choose={location=>edit({location})} style={current.style??''} look={current.look??''}/>
     <CinematicCast key={"CinematicCast-"+current.id} cast={cast} change={next=>edit({cast:next})} remove={id=>{
       if(shots.some(s=>s.castIds?.includes(id)) && !confirm('Remove this character from the film and all its shots?')) return
       edit({cast:{...cast,members:cast.members.filter(m=>m.id!==id)},
@@ -207,19 +285,21 @@ function Editor({storage}:{storage:string}) {
     }}/>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-base font-semibold">Storyboard · {shots.length} {shots.length===1?'shot':'shots'} · {time(duration)}</h2>
-      <button className={button+' flex items-center gap-1'} onClick={()=>{edit({shots:[...shots,shot()]}); select(shots.length)}}><Plus size={16}/>Add shot</button>
+      <button className={button+' flex items-center gap-1'} title="Adds a shot after the selected shot"
+        onClick={()=>{edit({shots:[...shots.slice(0,index+1),{...shot(),seconds:active.seconds},...shots.slice(index+1)]}); select(index+1)}}><Plus size={16}/>Add shot</button>
     </div>
-    <ShotSuggestion film={current} mode="next" index={shots.length-1}
-      apply={next=>{edit({shots:[...shots,{...shot(),...next}]});select(shots.length)}}/>
+    {!locked&&<ShotSuggestion film={current} mode="next" index={shots.length-1}
+      apply={next=>{edit({shots:[...shots,{...shot(),...next}]});select(shots.length)}}/>}
     <div className="flex gap-1 overflow-auto rounded-lg bg-neutral-100 p-1" aria-label="Shot timeline">
       {shots.map((s,i)=><button key={i} style={{flexGrow:s.seconds}} onClick={()=>select(i)}
         aria-label={'Jump to shot '+(i+1)} aria-pressed={i===index}
         className={'min-w-16 basis-0 rounded-md py-2 text-xs '+(i===index?'bg-slate-900 text-white':'bg-white hover:bg-amber-50')}>
         {i+1} · {s.seconds}s</button>)}
     </div>
-    {(role==='admin'||role==='super_admin')&&<FilmTimeline key={'mix-'+current.id} film={current} index={index} select={select} edit={edit} update={update}/>}
-    <VisualBoard key={'visual-'+current.id} film={current} index={index} select={select} approve={frame=>update({frame})}/>
-    <AnimationPanel update={update} key={current.id} film={current} index={index} select={select} choose={take=>update({take})}/>
+    {studio&&<FilmTimeline key={'mix-'+current.id} film={current} index={index} select={select} edit={edit} update={update}/>}
+    {!locked&&<VisualBoard key={'visual-'+current.id} film={current} index={index} select={select} approve={frame=>update({frame})}/>}
+    {!locked&&<AnimationPanel update={update} edit={edit} key={current.id} film={current} index={index} select={select} choose={take=>update({take})}
+      fit={durations=>edit({shots:shots.map(s=>durations.includes(s.seconds)?s:{...s,seconds:durations.reduce((a,b)=>Math.abs(b-s.seconds)<Math.abs(a-s.seconds)||(Math.abs(b-s.seconds)===Math.abs(a-s.seconds)&&b>a)?b:a)})})}/>}
     <div className="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       <div className="hidden md:block space-y-2 max-h-96 overflow-auto">
         {shots.map((s,i)=>{
@@ -271,6 +351,8 @@ function Editor({storage}:{storage:string}) {
         <label className="block">Action<textarea aria-label="Action" className={field} value={active.action} onChange={e=>update({action:e.target.value})}/></label>
         <CameraControls key={current.id+':'+index} shot={active} update={update}/>
         <label className="block">Sound direction<input className={field} value={active.sound} onChange={e=>update({sound:e.target.value})}/></label>
+        <ShotDialogue shot={active} preferred={assigned} update={update}
+          speakers={cast.members.flatMap(m=>{const p=library.data?.find(item=>item.id===m.id);return p?[{id:p.id,name:p.profile_name,slow:slowVoice(p.continuity_notes)}]:[]})}/>
         <label className="block">Shot length<select className={field} value={active.seconds} onChange={e=>update({seconds:Number(e.target.value)})}>{[5,6,8,10,12,14,15,16,18,20].map(n=><option key={n} value={n}>{n} seconds</option>)}</select></label>
       </section>
     </div>

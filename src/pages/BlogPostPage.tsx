@@ -70,9 +70,9 @@ export default function BlogPostPage() {
           },
         ]}
       />
-      {post.video && (
+      {(post.video || post.cover) && (
         <Helmet>
-          <link rel="preload" as="image" href={post.video.poster} fetchPriority="high" />
+          <link rel="preload" as="image" href={post.video?.poster ?? post.cover?.src} fetchPriority="high" />
         </Helmet>
       )}
 
@@ -105,6 +105,21 @@ export default function BlogPostPage() {
             {' '}· {post.readMins} min read
           </p>
 
+          {!post.video && post.cover && (
+            <figure style={{ marginBottom: 36 }}>
+              <img
+                src={post.cover.src}
+                alt={post.cover.alt}
+                width={post.cover.width}
+                height={post.cover.height}
+                fetchPriority="high"
+                className="block max-h-[520px] w-full rounded-[14px] bg-navy-600 object-contain"
+              />
+              <figcaption className="text-gray-500" style={{ fontSize: 12.5, lineHeight: 1.6, marginTop: 8 }}>
+                {post.cover.caption}
+              </figcaption>
+            </figure>
+          )}
           {post.video && (
             <figure style={{ marginBottom: 36 }}>
               <div className="overflow-hidden rounded-[14px] border border-gray-200 bg-navy-600">

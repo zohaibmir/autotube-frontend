@@ -47,7 +47,16 @@ test('phone starter cards and timeline preserve the original',async ({page})=>{
   await expect(page.getByLabel('Film title')).toHaveValue('The Sea That Stood Still (2)')
   await page.getByRole('button',{name:'Jump to shot 6'}).click()
   await expect(page.getByLabel('Action',{exact:true})).toHaveValue(/fish drops/)
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  for(const width of [320,390]){
+    await page.setViewportSize({width,height:844})
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    expect(await page.getByLabel('Action',{exact:true}).evaluate(e=>parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16)
+    for(const name of ['Move earlier','Move later','Delete shot']){
+      const box=await page.getByRole('button',{name,exact:true}).boundingBox()
+      expect(box?.width).toBeGreaterThanOrEqual(44)
+      expect(box?.height).toBeGreaterThanOrEqual(44)
+    }
+  }
 })
 
 test('create a reusable character without activating it and cast individual shots',async ({page})=>{

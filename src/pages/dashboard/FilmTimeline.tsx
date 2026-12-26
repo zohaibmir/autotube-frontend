@@ -2,6 +2,7 @@ import {AudioTrim} from './AudioTrim'
 import { exportFilm } from './filmExport'
 import { GuideContext, useGuidePanel } from './FilmGuide'
 import { useContext, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import apiClient from '@api/client'
 import { musicApi } from '@api/services'
@@ -59,6 +60,7 @@ function Listen({path,label}:{path:string;label:string}){
 
 function Mixer({film,index,select,edit,update}:Props){
   const owner=useAuthStore(s=>s.user?.id)
+  const admin=useAuthStore(s=>['admin','super_admin'].includes(s.user?.role??''))
   const cache=useQueryClient()
   const catalogue=useQuery({queryKey:['film-music',owner],queryFn:musicApi.catalogue})
   const library=useQuery({queryKey:['film-assets',owner],queryFn:musicApi.uploads})
@@ -86,7 +88,7 @@ function Mixer({film,index,select,edit,update}:Props){
   useEffect(()=>{
     setPlaying(-1)
     if(!current||!preview.data){setUrl('');return}
-    const src=URL.createObjectURL(preview.data)
+    const src=URL.createObjectURL(preview.data.video)
     setUrl(src)
     return ()=>URL.revokeObjectURL(src)
   },[preview.data,current])
@@ -163,7 +165,9 @@ function Mixer({film,index,select,edit,update}:Props){
         {index>0&&<label className="block">Transition into shot {index+1}
           <select className={input} value={shot.transition||'cut'} onChange={e=>update({transition:e.target.value})}>
             <option value="cut">Straight cut</option><option value="black">Fade through black · 0.5s</option>
+            <option value="dissolve">Dissolve · 0.75s</option>
           </select>
+          {shot.transition==='dissolve'&&<span className="mt-1 block text-xs text-neutral-600">Blends the two shots. Use it for time jumps, such as night to sunrise. The film keeps its length.</span>}
         </label>}
       </div>
     </div>
@@ -202,18 +206,72 @@ function Mixer({film,index,select,edit,update}:Props){
       <p role="status">{upload.isPending?'Uploading…':upload.isError?'Upload failed. Check the file format and 25 MB limit.':upload.isSuccess?'Added to My audio. Select it above.':''}</p>
     </details>}
     <div id="film-export" tabIndex={-1} className="scroll-mt-24 space-y-2 border-t pt-3">
-    <h3 className="font-semibold">Export · {film.format} · {clock(seconds)} · {audio?'Audio mix':film.native_audio===false?'Silent':'Take audio if available'}</h3>
+    <h3 className="font-semibold">Export · {film.format} · 1080p · {clock(seconds)} · {audio?'Audio mix':film.native_audio===false?'Silent':'Take audio if available'}</h3>
+    <div className="flex flex-wrap items-end gap-3">
+      <label>Colour grade
+        <select className={input} value={film.grade??'none'} onChange={e=>edit({grade:e.target.value})}>
+          {GRADES.map(([id,name])=><option key={id} value={id}>{name}</option>)}
+        </select>
+      </label>
+      <label>Ending
+        <select className={input} value={film.ending??'cut'} onChange={e=>edit({ending:e.target.value as 'cut'|'fade'})}>
+          <option value="cut">Cut</option>
+          <option value="fade">Fade picture and sound to black</option>
+        </select>
+      </label>
+      {film.format==='16:9'&&<label className="pb-2"><input type="checkbox" checked={!!film.letterbox} onChange={e=>edit({letterbox:e.target.checked})}/> Cinema bars · 2.39:1</label>}
+    </div>
     {missing>=0?<button className={btn} onClick={()=>guide.go(guide.rows?.[missing]?.approved===false?'board':'animation',missing)}>Review shot {missing+1} before export</button>:
       seconds>180?<p>Keep this cut within three minutes.</p>:<button className="rounded-lg bg-slate-900 px-4 py-2 text-white disabled:opacity-50" disabled={preview.isPending}
         onClick={()=>preview.mutate(film)}>{preview.isPending?previewStatus:'Preview film · No credits'}</button>}
     </div>
     {current&&preview.isError&&<p role="alert">{preview.error.message}</p>}
-    {current&&url&&<>
+    {current&&url&&preview.data&&<>
       <video ref={player} src={url} controls playsInline className="max-h-96 w-full rounded-lg bg-black"
         onTimeUpdate={e=>setPlaying(starts.filter(s=>s<=e.currentTarget.currentTime).length-1)} onEnded={()=>setPlaying(-1)}/>
       <a className="inline-block underline" href={url} download={(film.title||'Storyboard')+'.mp4'}>Download {audio?'final mix':film.native_audio===false?'silent cut':'film'}</a>
+      <Publish key={preview.data.id} id={preview.data.id} film={film}/>
+      {admin&&<Feature key={'sample-'+preview.data.id} id={preview.data.id} film={film}/>}
     </>}
   </>
+}
+
+const GRADES:[string,string][]=[['none','Natural'],['warm','Warm golden hour'],['teal_orange','Teal & orange blockbuster'],['noir','Noir black & white'],['bleach','Bleach bypass · gritty']]
+
+function Publish({id,film}:{id:string;film:Project}){
+  const [title,setTitle]=useState(film.title||'')
+  const [description,setDescription]=useState(film.idea||'')
+  const [rights,setRights]=useState(false)
+  const send=useMutation({mutationFn:async()=>(await apiClient.post<{asset:{public_id:string};existing:boolean}>(
+    '/api/cinematic/animation/exports/'+id+'/library',{title:title.trim(),description,rights_confirmed:rights})).data})
+  if(send.data)return <p className="rounded-lg bg-emerald-50 p-3 text-emerald-900" role="status">
+    {send.data.existing?'Already in your library. ':'Added to your library. '}
+    <Link className="font-semibold underline" to={'/app/studio?asset='+send.data.asset.public_id}>Schedule or publish it in Studio →</Link></p>
+  return <details className="space-y-2 rounded-lg border p-3">
+    <summary className="cursor-pointer font-semibold">Publish this film to YouTube or social</summary>
+    <label className="block">Title<input className={input} maxLength={100} value={title} onChange={e=>setTitle(e.target.value)}/></label>
+    <label className="block">Description<textarea className={input} rows={3} maxLength={5000} value={description} onChange={e=>setDescription(e.target.value)}/></label>
+    <label className="block"><input type="checkbox" checked={rights} onChange={e=>setRights(e.target.checked)}/> I hold the rights to every character, voice, music track and likeness in this film.</label>
+    <button className="rounded-lg bg-slate-900 px-4 py-2 text-white disabled:opacity-50" disabled={!title.trim()||!rights||send.isPending}
+      onClick={()=>send.mutate()}>{send.isPending?'Adding to library…':'Add to library'}</button>
+    {send.isError&&<p role="alert">{reason(send.error)}</p>}
+  </details>
+}
+
+function Feature({id,film}:{id:string;film:Project}){
+  const cache=useQueryClient()
+  const [summary,setSummary]=useState((film.idea||'').slice(0,300))
+  const send=useMutation({mutationFn:async()=>(await apiClient.post<{title:string}>('/api/cinematic/showcase',{export:id,summary:summary.trim()})).data,
+    onSuccess:()=>cache.invalidateQueries({queryKey:['showcase']})})
+  if(send.data)return <p className="rounded-lg bg-emerald-50 p-3 text-emerald-900" role="status">“{send.data.title}” is now a sample film. Every creator can watch it, and paid plans can open it as a template.</p>
+  return <details className="space-y-2 rounded-lg border border-amber-300 p-3">
+    <summary className="cursor-pointer font-semibold">Admin · Feature as a sample film</summary>
+    <p className="text-sm text-slate-600">Shares the full-quality export with all creators. Characters, locations and approved frames become a template; takes and private uploads stay in your account.</p>
+    <label className="block">Card summary<textarea className={input} rows={2} maxLength={300} value={summary} onChange={e=>setSummary(e.target.value)}/></label>
+    <button className="rounded-lg bg-slate-900 px-4 py-2 text-white disabled:opacity-50" disabled={send.isPending}
+      onClick={()=>send.mutate()}>{send.isPending?'Publishing sample…':'Feature sample film'}</button>
+    {send.isError&&<p role="alert">{reason(send.error)}</p>}
+  </details>
 }
 
 function reason(error:unknown){
@@ -292,7 +350,7 @@ function DialogueEditor({film,index,update}:Pick<Props,'film'|'index'|'update'>)
   return <details className="rounded-lg border p-3">
     <summary className="cursor-pointer font-semibold">Shot {index+1} dialogue · {lines.length} lines</summary>
     <fieldset disabled={render.isPending} className="mt-3 space-y-3">
-      <p>Uses saved ElevenLabs dialogue IDs. Lines play in order over the existing video. Mouth movements stay unchanged.</p>
+      <p>Optional: replace the take’s AI voices with saved ElevenLabs voices. Lines play in order over the existing video. Mouth movements stay unchanged.</p>
       {!cast.length&&<p>Add speakers from the character library first.</p>}
       {lines.map((line,i)=><div className="space-y-2 rounded-lg bg-neutral-50 p-3" key={i}>
         <div className="grid gap-2 sm:grid-cols-3">

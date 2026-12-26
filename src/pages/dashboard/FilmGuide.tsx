@@ -23,7 +23,7 @@ export function useGuidePanel(step:Step){
   return [open,setOpen] as const
 }
 
-export function useFilmGuide(film:Project,select:(i:number)=>void,pilot:boolean){
+export function useFilmGuide(film:Project,select:(i:number)=>void,pilot:boolean,locked=false){
   const owner=useAuthStore(s=>s.user?.id)
   const [request,jump]=useState<{step:Step;draft:string}>()
   const [ready,setReady]=useState<Project>()
@@ -56,7 +56,7 @@ export function useFilmGuide(film:Project,select:(i:number)=>void,pilot:boolean)
     })
     return ()=>cancelAnimationFrame(frame)
   },[request,film.id])
-  return {request:request?.draft===film.id?request:undefined,go,pilot,rows:progress.data,
+  return {request:request?.draft===film.id?request:undefined,go,pilot,locked,rows:progress.data,
     checking:pilot&&hasFrames&&!progress.data&&!progress.isError,error:progress.isError,retry:progress.refetch}
 }
 
@@ -99,7 +99,7 @@ export function FilmGuide({film,guide}:{film:Project;guide:ReturnType<typeof use
     </div>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <span className="text-xs text-neutral-600" role="status">{guide.checking?'Checking saved approvals…':guide.error?'Showing local selections. Could not verify approvals.':
-        working?working+(working===1?' render in progress':' renders in progress'):!pilot?'Rendering is in admin testing.':'Choose any step. Audio is optional.'}</span>
+        working?working+(working===1?' render in progress':' renders in progress'):guide.locked?'Storyboard stills, video and export are on paid plans.':!pilot?'Checking your plan…':'Choose any step. Audio is optional.'}</span>
       {guide.error?<button className="underline" onClick={()=>guide.retry()}>Retry checks</button>:
         <button className="font-semibold underline underline-offset-4" onClick={()=>go(next,target)}>{prompt}{target>=0?' · Shot '+(target+1):''} →</button>}
     </div>

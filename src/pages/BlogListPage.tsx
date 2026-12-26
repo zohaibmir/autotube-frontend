@@ -95,27 +95,27 @@ export default function BlogListPage() {
               className={`group rounded-[14px] border border-gray-200 bg-white hover:border-navy-600 transition-colors ${index === 0 ? 'public-blog-feature' : 'flex flex-col'}`}
               style={{ overflow: 'hidden' }}
             >
-              {post.video && (
+              {(post.video || post.cover) && (
                 <div className={`relative overflow-hidden bg-gray-100 ${index === 0 ? 'public-blog-feature-video' : ''}`} style={{ aspectRatio: '16 / 9' }}>
                   <img
-                    src={post.video.poster}
-                    alt=""
+                    src={post.video?.poster ?? post.cover?.src}
+                    alt={post.video ? '' : post.cover?.alt}
                     loading="lazy"
-                    width={1920}
-                    height={1080}
-                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                    width={post.video ? 1920 : post.cover?.width}
+                    height={post.video ? 1080 : post.cover?.height}
+                    className={'h-full w-full transition-transform duration-300 group-hover:scale-[1.02] '+(post.video?'object-cover':'object-contain bg-navy-600')}
                   />
-                  <span
+                  {post.video && <span
                     className="absolute inset-0 flex items-center justify-center"
                     aria-hidden="true"
                   >
                     <span className="flex items-center justify-center rounded-full bg-white/95 text-navy-600 shadow-sm" style={{ width: 44, height: 44 }}>
                       <span style={{ width: 0, height: 0, borderTop: '7px solid transparent', borderBottom: '7px solid transparent', borderLeft: '11px solid currentColor', marginLeft: 3 }} />
                     </span>
-                  </span>
+                  </span>}
                 </div>
               )}
-              {index === 0 && !post.video && (
+              {index === 0 && !post.video && !post.cover && (
                 <div className="public-blog-feature-art" aria-hidden="true">
                   <div className="public-blog-art-label"><span>VIDORA / JOURNAL</span><span>IDEAS IN MOTION</span></div>
                   <div className="public-blog-art-shape"><span /><span /><span /></div>

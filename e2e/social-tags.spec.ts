@@ -218,6 +218,23 @@ test('curated guide clusters link supporting posts to an existing pillar', () =>
   }
 })
 
+test('cinematic case study shows the real artwork and links to a paid-aware workflow', async ({ page }) => {
+  await page.setViewportSize({width:390,height:844})
+  await page.goto('/blog/cinematic-studio-last-dragon-mage-ai-short-film')
+  await expect(page.getByRole('heading',{level:1})).toHaveText('The Last Dragon Mage: Making a Two-Minute AI Film in Vidora')
+  const cover=page.getByRole('img',{name:'A frame from The Last Dragon Mage, an AI-generated fantasy film made in Vidora'})
+  await expect(cover).toBeVisible()
+  await expect.poll(()=>cover.evaluate((e:HTMLImageElement)=>e.naturalWidth)).toBe(1080)
+  await expect(page.locator('article video')).toHaveCount(0)
+  await expect(page.getByRole('link',{name:'Create your first cinematic AI film: the step-by-step guide'})).toHaveAttribute('href','/blog/cinematic-studio-create-your-first-ai-film')
+  const resource=page.getByRole('complementary',{name:'Related tool'})
+  await expect(resource).toContainText('require eligible paid access')
+  await expect(resource.getByRole('link')).toHaveAttribute('href','/signup')
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await page.getByRole('link',{name:'Create your first cinematic AI film: the step-by-step guide'}).click()
+  await expect(page.getByRole('heading',{name:'How to Create Your First Cinematic AI Film in Vidora',exact:true})).toBeVisible()
+})
+
 test('blog index lists newest articles first and category filters retain their guide links', async ({ page }) => {
   await page.goto('/blog')
   const cards = page.locator('main a[href^="/blog/"]')

@@ -20,6 +20,13 @@ export interface BlogPost {
   dateModified?: string
   sources?: { label: string; url: string }[]
   readMins: number
+  cover?: {
+    src: string
+    alt: string
+    width: number
+    height: number
+    caption: string
+  }
   video?: {
     src: string
     poster: string
@@ -224,6 +231,95 @@ const FEATURE_VIDEO_POSTS: BlogPost[] = [
 ]
 
 export const BLOG_POSTS: BlogPost[] = [
+  {
+    slug: 'cinematic-studio-last-dragon-mage-ai-short-film',
+    title: 'The Last Dragon Mage: Making a Two-Minute AI Film in Vidora',
+    category: 'AI Content Creation',
+    excerpt: 'Inside our 18-shot fantasy film: a recurring mage, a guardian dragon, three locations and a practical workflow for cinematic AI video.',
+    date: '2026-12-26',
+    readMins: 5,
+    cover: {
+      src: '/images/blog/the-last-dragon-mage.webp',
+      alt: 'A frame from The Last Dragon Mage, an AI-generated fantasy film made in Vidora',
+      width: 1080,
+      height: 1920,
+      caption: 'A frame from our actual AI-generated review cut, not a stock image. The final revised export is being reviewed before public release.',
+    },
+    sources: [
+      {label: 'Create your first cinematic AI film: the step-by-step guide', url: '/blog/cinematic-studio-create-your-first-ai-film'},
+      {label: 'Compare current plans and credit costs', url: '/pricing#credit-costs'},
+      {label: 'LTX 2.3 model documentation', url: 'https://docs.ltx.io/models/ltx-2-3'},
+    ],
+    body: [
+      'A lone mage climbs toward a ruined mountain temple. A guardian dragon waits above her. The story is not about defeating the creature: it is about earning its trust. That simple emotional change gave The Last Dragon Mage a beginning, a confrontation and a sunrise ending, rather than a collection of impressive but unrelated AI clips.',
+      'We built the film in Vidora Cinematic Studio as a real production test. The review cut runs for 126 seconds across 18 shots, in portrait 1080p at 24 frames per second. It follows Lyra the mage and Ember the dragon through three locations, with spoken dialogue in five shots. We used LTX 2.3 Pro and kept the generated takes and their original audio.',
+      '## Start with a story that the camera can show',
+      'Before generating video, we decided what changes between the first and last shot. Lyra begins alone beneath an intimidating creature; the ending shows an earned partnership. Each shot has one job: establish the climb, reveal the dragon, show the confrontation, or resolve the relationship. That is more useful than asking a model to make an entire epic in one prompt.',
+      'In Studio, the story brief, cast, locations, camera instructions and shot lengths stay together. The AI Director can help plan or refine a sequence, but the creator still decides which actions belong in the film. We wanted a dramatic opening and a satisfying ending, not simply more shots.',
+      '## Give the mage and dragon a stable identity',
+      'We prepared character references and location artwork before animating the film. Lyra has recognizable clothing and a staff; Ember has a defined palette, horn shape and proportions. Moonlit stairs, temple ruins and the clouds at dawn provide a visual progression without requiring a new world in every clip.',
+      'Continuity notes should describe things a viewer can actually recognize: wardrobe, hair, horns, props and which side of the screen each character occupies. Assign only the characters that belong in a shot. An eye close-up does not need a full-body view of the entire cast.',
+      '## Approve the opening frames before paying for motion',
+      'Our first practical checkpoint was the storyboard. We compared adjacent opening frames and corrected compositions before generating the takes. Tight framing matters: an extreme close-up should tell a different part of the story from a wide establishing shot.',
+      'Once a frame was approved, we rendered the shot from that starting image with its camera and motion instructions. For this LTX Pro workflow, the available shot lengths were 6, 8 and 10 seconds. The Studio shows compatible lengths and an estimate before submission; other models have different capabilities.',
+      '## Review the movement, not just the first image',
+      'One take began correctly, then jumped to a different composition and a different-looking dragon about 0.7 seconds later. A good still was not proof of a good clip. We requested a replacement with one continuous shot, stable framing and explicit instructions to preserve the existing dragon.',
+      'Studio now shows an advisory jump warning when its scene-change check finds a sudden visual break. It helps direct the review, but it is not an identity checker: it can miss gradual changes and can flag an intentional cut. Watch the whole take before selecting it.',
+      'For continuous action, the previous take can provide the next opening frame. Supported LTX shots can also target the next approved frame as an ending. These controls can help connect shots, but neither guarantees perfect character consistency.',
+      '## Assemble a film, then listen to it',
+      'We selected a take for every shot and assembled them in storyboard order. The native-audio review cut had no added music or replacement recordings. We kept that version and every original take, so experimenting with sound does not require regenerating the picture.',
+      'Timeline & audio lets you add one soundtrack across the film, choose a recording for an individual shot, layer sound effects, and adjust levels. A recording replaces the original sound for that shot, so listen for any ambience you need to restore. Music softens under the voice lane; that lane can also contain native scene sounds.',
+      'Straight cuts work within a scene. A dissolve can make a night-to-sunrise change feel more deliberate, while the final picture-and-sound fade gives the story a clear finish. Our review also found audio peaks that needed headroom; the Studio export now measures encoded peaks and adjusts the mix when needed.',
+      '## What did the sample cost?',
+      'The initial 126-second LTX Pro 1080p shot plan was estimated at $10.08 in provider generation charges, before extra takes and reference artwork. The replacement shot was estimated at another $0.48. These are production-test estimates, not a fixed package price or a reconciled provider invoice. Subscription fees, platform credits, reference generation, taxes and additional retries can change the total.',
+      'Start smaller than we did: test one demanding shot, then a 30-second story. Compare cost per usable take, not only the cheapest advertised price per second. With your own provider key, the provider bills separately; with hosted rendering, review the Studio credit quote.',
+      '## Make your own story, not a copy of ours',
+      'The repeatable part is the workflow: define the emotional change, establish the cast and world, approve frames, test motion, select takes and review the final mix. Your film could be a creature encounter, a science-fiction rescue or an animated fable. Give it an original premise and an ending that pays off the opening.',
+      'Planning a draft is free. Generated storyboard frames and animation require an eligible paid plan, available models and appropriate credits or provider credentials. Model choices live in Settings, with per-shot comparisons in Studio. The example demonstrates what our LTX test produced, not a promise that every model or account will produce the same result.',
+      'Before publishing, check dialogue, character continuity, soundtrack rights and the final video on a phone. Disclose AI-generated content where required. A strong film still needs an honest title, a compelling cover and audience feedback; no studio can guarantee views or monetization.',
+    ],
+  },
+  {
+    slug: 'cinematic-studio-create-your-first-ai-film',
+    title: 'How to Create Your First Cinematic AI Film in Vidora',
+    category: 'AI Content Creation',
+    excerpt: 'Turn an idea into a coherent short film with reusable characters, approved frames, camera direction and a soundtrack you can change without new video generation.',
+    date: '2026-12-26',
+    readMins: 4,
+    sources: [
+      {label: 'The Last Dragon Mage: our 18-shot production case study', url: '/blog/cinematic-studio-last-dragon-mage-ai-short-film'},
+      {label: 'Check plans, feature access and credit costs', url: '/pricing#credit-costs'},
+      {label: 'Review music rights before publishing', url: '/blog/music-rights-checklist-ai-videos-shorts'},
+    ],
+    body: [
+      'Start with a 30-second story, not a three-minute movie. A small film lets you test character identity, camera movement and sound before committing to a larger generation budget. Cinematic Studio keeps those decisions in one workflow: Story, Characters, Storyboard, Animation, Audio and Export.',
+      '## 1. Choose a clear beginning and ending',
+      'Open Cinematic Studio and start a new film or use a story starter. Write what the audience sees at the beginning, what changes, and how the final image resolves it. Choose portrait for a vertical film or widescreen for a landscape composition. Pick a render style, then keep lighting and palette notes consistent.',
+      'For example, a traveler finds a frightened creature, offers help and leaves with a new companion. Five simple actions are enough. A shot should not ask for a chase, a transformation and a conversation at the same time.',
+      '## 2. Build the cast and locations once',
+      'Add reusable character profiles, references and recognizable wardrobe. Assign the characters that actually appear in each shot, and choose the relevant location. Film-level outfit details are useful for stable clothing; shot overrides let you make intentional changes.',
+      'This reduces repeated setup and gives the models clearer context. It does not lock a face or costume perfectly. Plan to check identity, relative size and important props across every cut.',
+      '## 3. Direct and approve the storyboard',
+      'Give each shot an action, framing, camera movement, sound direction and duration. Use a wide shot to establish geography, a medium shot for interaction and a close-up for an emotional detail. A restrained camera move is easier to judge than several competing moves.',
+      'Generate and review the opening frames before animation. Compare the selected shot with its neighbors. Correct the composition now rather than paying for a clip whose starting picture already tells the wrong story.',
+      '## 4. Test one shot before generating the sequence',
+      'Set your preferred cinematic model in Settings, then compare the enabled options in Animation. Check the estimate, supported duration, resolution and audio capabilities. Test the most demanding shot first: a recurring face, creature anatomy or speaking character.',
+      'For LTX Pro, five 6-second shots make a 30-second sequence. Other models offer different lengths. When the first result works, review the remaining-shot batch quote before approving generation. Select one usable take per shot; a completed render is not selected automatically.',
+      '## 5. Make cuts feel connected',
+      'Check where the character is looking, the direction of movement, the location and the costume at each boundary. Use Continue from previous shot for continuous action when appropriate. Supported ending-frame controls can help steer the transition into the next image.',
+      'Keep straight cuts for a continuous scene. Try a dissolve for a deliberate time or location change. Use jump warnings as review prompts rather than automatic verdicts. If a take changes the character, replace that take instead of rebuilding the whole film.',
+      '## 6. Choose sound without rebuilding the picture',
+      'Keep original take audio when it supports the scene. Add one continuous film soundtrack and set its level, then add an uploaded recording or sound effects to the selected shot. Available ElevenLabs dialogue controls let you generate character lines with assigned voices; review their separate quote and timing before generation.',
+      'A shot recording replaces that shot\'s native audio, not just the spoken words. Preview the result for missing ambience and abrupt changes. Extra audio does not require a new AI video take, although generating new dialogue or music can have its own cost.',
+      '## 7. Assemble, save and review',
+      'Select all takes, open Timeline & audio, choose the grade and ending, and prepare the film preview. Export uses your selected media rather than submitting new provider video jobs. Download the finished cut and keep the originals if you want later sound variants.',
+      'Draft changes autosave in the current browser. Save to account creates a version you can return to on another device; it is separate from local autosave. On mobile, swipe the shot rows and select a shot before editing its recording or transition.',
+      '## Why use a studio instead of disconnected clip generators?',
+      'The benefit is control over a sequence: reusable cast and locations, reviewed opening frames, shot-level camera notes, visible estimates, multiple takes and one final audio timeline. You can change one weak shot without discarding the rest of the film, and make a different mix without buying all the video again.',
+      'The tools assist production rather than replace editorial judgment. Continuous identity, accurate dialogue and convincing motion still depend on the model and your review. Start with one short film, learn what works, then scale the story and budget.',
+      'Planning is free; generated media and premium audio need eligible paid access. Check current plans and enabled providers before spending. Review rights, AI disclosure, phone playback and the final ending before publishing. The goal is an original film viewers want to finish, not a promise of automatic viral growth.',
+    ],
+  },
   ...FEATURE_VIDEO_POSTS,
   ...PUBLISHING_GUIDES,
   // ── Practical production guides ─────────────────────────────────────────
@@ -1484,6 +1580,10 @@ export function getRelatedPosts(current: BlogPost, count = 3): BlogPost[] {
 
 export const CONTENT_CLUSTERS = [
   {
+    pillar: 'cinematic-studio-create-your-first-ai-film',
+    slugs: ['cinematic-studio-create-your-first-ai-film', 'cinematic-studio-last-dragon-mage-ai-short-film'],
+  },
+  {
     pillar: 'what-you-can-make-on-free',
     slugs: ['what-you-can-make-on-free', 'seven-day-shorts-challenge', 'create-your-first-video-with-vidora', 'automate-a-month-of-youtube-content'],
   },
@@ -1527,6 +1627,9 @@ export const CONTENT_CLUSTERS = [
 
 export function getArticleResource(post: BlogPost) {
   const { slug } = post
+  if (slug.startsWith('cinematic-studio-')) {
+    return { path: '/signup', label: 'Plan your first film', description: 'Start with a free storyboard draft. AI-generated frames, animation and premium audio require eligible paid access; review plans and quotes before rendering.' }
+  }
   if (slug.startsWith('animated-') || slug.startsWith('kids-creator-') || slug === 'stock-video-vs-animation-costs') {
     return { path: '/pricing#credit-costs', label: 'See animation costs', description: 'Animation requires a paid plan. The quote depends on scenes, coverage, resolution and audio. Review it before rendering.' }
   }

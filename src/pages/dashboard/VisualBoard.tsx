@@ -23,7 +23,8 @@ export function Picture({id,label}:{id:string;label:string}){
     return ()=>URL.revokeObjectURL(src)
   },[image.data])
   if(image.isError)return <span>Unavailable</span>
-  return url?<img className="h-full w-full object-contain" src={url} alt={label}/>:<span>Loading…</span>
+  // Absolute fill: a portrait frame's natural height must not grow a grid or flex box and get clipped.
+  return url?<span className="relative block h-full w-full"><img className="absolute inset-0 h-full w-full object-contain" src={url} alt={label}/></span>:<span>Loading…</span>
 }
 
 type Props={film:Project;index:number;select:(i:number)=>void;approve:(frame:string)=>void}
@@ -87,6 +88,19 @@ function ReviewBoard({film,index,select,approve}:Props){
       setError(typeof detail==='string'?detail:'Could not confirm generation. Refresh before trying again.')
     } finally {setBusy(false)}
   }
+  async function carryOver(){
+    if(busy)return
+    setBusy(true);setError('')
+    try {
+      const {data:next}=await apiClient.post<{id:string}>('/api/cinematic/animation/continue',{film,index},{timeout:120000})
+      setTake(next.id)
+      approve(next.id)
+      await review.refetch()
+    } catch(e){
+      const detail=(e as {response?:{data?:{detail?:unknown}}}).response?.data?.detail
+      setError(typeof detail==='string'?detail:'Could not read the previous take. Try again.')
+    } finally {setBusy(false)}
+  }
   const previous=film.shots[index-1]
   const prior=data.shots[index-1]
   const priorId=prior?.approved?previous?.frame:prior?.takes[0]
@@ -127,7 +141,7 @@ function ReviewBoard({film,index,select,approve}:Props){
       </div>
     </div>}
     <div className="grid gap-4 md:grid-cols-2">
-      <div className="grid h-72 place-items-center overflow-hidden rounded-xl bg-slate-950 p-2 text-center text-white">
+      <div className={'grid place-items-center overflow-hidden rounded-xl bg-slate-950 p-2 text-center text-white '+(film.format==='9:16'?'h-[30rem]':'h-72')}>
         {chosen?<Picture key={chosen} id={chosen} label="Selected frame"/>:<p>{shot.action||'Add a shot description below.'}</p>}
       </div>
       <div className="space-y-3">
@@ -143,6 +157,8 @@ function ReviewBoard({film,index,select,approve}:Props){
           <div className="flex flex-wrap gap-2">
             <button className={main} disabled={busy||playing||review.isFetching||!shot.action.trim()} onClick={generate}>{busy?'Generating…':(row.takes.length?'Generate another':'Generate frame')+' · '+data.credits+' credits'}</button>
             {chosen&&<button className={btn} disabled={busy||playing||review.isFetching} onClick={()=>approve(chosen===shot.frame?'':chosen)}>{chosen===shot.frame?'Undo approval':'Approve frame'}</button>}
+            {previous?.take&&<button className={btn} disabled={busy||playing||review.isFetching} onClick={carryOver}
+              title="Seamless continuity: start this shot exactly where the chosen take for the previous shot ends.">Continue from shot {index}’s last frame · free</button>}
           </div>
           <p className="text-xs text-neutral-600">One OpenAI image per request. {data.byok?'Your provider charges apply separately. ':''}Preview is silent. Save to account to keep your selections across devices.</p>
         </>}

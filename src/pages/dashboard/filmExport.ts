@@ -17,5 +17,5 @@ export async function exportFilm(film:Project, update:(value:string)=>void) {
     job = (await apiClient.get<Job>(route)).data
   }
   update('Fetching MP4…')
-  return (await apiClient.get<Blob>(route+'/video',{responseType:'blob'})).data
+  return {id:job.id, video:(await apiClient.get<Blob>(route+'/video',{responseType:'blob'})).data}
 }

@@ -25,7 +25,7 @@ export default function VideoSettings() {
   const data = query.data
   if (!data) return query.isError ? <button onClick={() => query.refetch()}>Retry loading video settings</button> : <p>Loading video settings…</p>
   const values = draft ?? data.settings
-  const allowed = (id: string) => id !== 'audio' && !(id === 'wan2.2-i2v-flash' && values.wan !== 'admin') && !(id === 'ltx-2-3-fast' && values.fast === 'off') && !(id === 'ltx-2-3-pro' && values.pro === 'off')
+  const allowed = (id: string) => id !== 'audio' && !(id === 'wan2.6-i2v-flash' && values.wan !== 'admin') && !(id === 'ltx-2-3-fast' && values.fast === 'off') && !(id === 'ltx-2-3-pro' && values.pro === 'off')
   const conflict = ![values.songs, values.stories, values.cinematic].every(allowed)
   function change(patch: Partial<Settings>) {save.reset(); setDraft({...values, ...patch})}
   return <section className="app-surface p-5 space-y-4 text-sm text-neutral-800">
@@ -44,7 +44,7 @@ export default function VideoSettings() {
           {Object.entries(data.prices).filter(([k]) => k !== 'audio').map(([k,p]) => <option key={k} value={k} disabled={!allowed(k)}>{p.label}</option>)}
         </select></label>)}
     </fieldset>
-    <p className="text-neutral-600">Use Kling for assigned voices and separate cast images. LTX needs a composed image. Pro can follow a recording. Wan uses five-second 720p shots with a matching first frame and separate audio.</p>
+    <p className="text-neutral-600">Use Kling for assigned voices and separate cast images. LTX needs a composed image. Pro can follow a recording. Wan 2.6 Flash uses 2–15 second 720p shots with a matching first frame, with or without native sound.</p>
     <div className="flex flex-wrap gap-3 items-center"><strong>Video cost preview</strong>
       <select aria-label="Preview resolution" value={size} onChange={e=>setSize(Number(e.target.value))}><option value={0}>720p</option><option value={1}>1080p</option></select>
       <select aria-label="Preview duration" value={length} onChange={e=>setLength(Number(e.target.value))}>{[10,60,120].map((n,i)=><option value={i} key={n}>{n} seconds</option>)}</select>

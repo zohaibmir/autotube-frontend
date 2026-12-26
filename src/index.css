@@ -325,6 +325,13 @@ html[data-consent-decided] [data-consent-banner] { display: none; }
   }
 
   @media (max-width: 767px) {
+    #film-action button[aria-label] {
+      min-width: 44px;
+    }
+    /* Keep cinematic forms readable without iOS zooming when a field receives focus. */
+    :is(#film-story, #film-action, #film-animation, #film-audio) :is(textarea, select, input:not([type='checkbox']):not([type='radio']):not([type='range'])) {
+      font-size: 16px;
+    }
     #dashboard-navigation a,
     #dashboard-navigation button,
     .app-content button,
