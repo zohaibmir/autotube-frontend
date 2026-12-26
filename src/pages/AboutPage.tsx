@@ -31,7 +31,7 @@ export default function AboutPage() {
       <Navbar />
       <SEO
         title="About"
-        description="Why we built Vidora: creating great content should be about ideas, not tedious production work. Our mission, values, and team."
+        description="Why we built Plotfinch: creating great content should be about ideas, not tedious production work. Our mission, values, and team."
         path="/about"
       />
 
@@ -51,7 +51,7 @@ export default function AboutPage() {
             for creators.
           </h1>
           <p className="text-gray-500" style={{ fontSize: 18.5, lineHeight: 1.65, marginTop: 18, maxWidth: 620 }}>
-            We built Vidora because creating great content should be about ideas — not tedious
+            We built Plotfinch because creating great content should be about ideas — not tedious
             production work.
           </p>
         </div>
@@ -107,11 +107,11 @@ export default function AboutPage() {
             <blockquote className="text-navy-600" style={{ fontSize: 16.5, lineHeight: 1.75, fontStyle: 'italic' }}>
               &ldquo;We started this because our own channel was dying under the production workload —
               not the algorithm. Editing, voiceover, thumbnails, uploads: two full days a week, every
-              week. Vidora is the tool we wished existed back then, built so the next creator does not
+              week. Plotfinch is the tool we wished existed back then, built so the next creator does not
               have to choose between having a life and having a channel.&rdquo;
             </blockquote>
             <figcaption className="text-gray-500" style={{ fontSize: 13, marginTop: 14 }}>
-              — The Vidora team
+              — The Plotfinch team
             </figcaption>
           </figure>
         </div>
@@ -155,13 +155,13 @@ export default function AboutPage() {
           </h2>
           <div style={{ maxWidth: 720 }}>
             <p className="text-gray-500" style={{ fontSize: 17, lineHeight: 1.75, marginBottom: 16 }}>
-              Vidora is built by a small team of creators and engineers, and we are early. We would
+              Plotfinch is built by a small team of creators and engineers, and we are early. We would
               rather say that plainly than pad this page with numbers and names we cannot back up.
             </p>
             <p className="text-gray-500" style={{ fontSize: 17, lineHeight: 1.75 }}>
               Review the credit quote before rendering and follow production in your dashboard.
               Paid plans also support your own provider keys. Provider bills are separate from
-              Vidora charges. <Link to="/pricing#credit-costs" className="text-sky-700 underline">See stock prices and animation fees</Link>.
+              Plotfinch charges. <Link to="/pricing#credit-costs" className="text-sky-700 underline">See stock prices and animation fees</Link>.
             </p>
           </div>
         </div>

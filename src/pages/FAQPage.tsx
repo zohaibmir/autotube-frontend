@@ -33,7 +33,7 @@ const categories = [
   {
     category: 'Platforms & distribution',
     faqs: [
-      { q: 'Which platforms can I publish to?', a: 'The supported launch destinations are YouTube long-form and YouTube Shorts. Additional social integrations may be available after you connect and verify each platform; they are not required for the core workflow.' },
+      { q: 'Which platforms can I publish to?', a: 'Publish YouTube videos and Shorts, and connect eligible Instagram, Facebook, Threads and TikTok accounts for social sharing. TikTok defaults to an inbox draft that you finish in the app. Social features depend on your plan, account permissions and provider requirements.' },
       { q: 'Can I schedule when my video publishes?', a: 'Free includes one scheduled post per account at the normal render cost. Connect YouTube, then select Exact YouTube publish in Calendar. Recurring schedules require a paid plan.' },
       { q: 'Can I manage multiple YouTube channels?', a: `Yes. Free, Own Keys and Creator: ${channelCount('starter')}, Pro: ${channelCount('pro')}, Studio: ${channelCount('studio')}. For Agency, agree on channel capacity and usage with sales.` },
     ],
@@ -55,7 +55,7 @@ const categories = [
     category: 'Security & privacy',
     faqs: [
       { q: 'Is my YouTube data safe?', a: "We use OAuth 2.0 with minimal scopes - only permissions needed to upload on your behalf. We never store your YouTube password." },
-      { q: 'Do you train AI on my videos?', a: 'Vidora does not use customer content to train its own models. Provider behavior is governed by the current provider terms and selected data policies described in our Privacy Policy and provider settings.' },
+      { q: 'Do you train AI on my videos?', a: 'Plotfinch does not use customer content to train its own models. Provider behavior is governed by the current provider terms and selected data policies described in our Privacy Policy and provider settings.' },
     ],
   },
 ]
@@ -112,7 +112,7 @@ export default function FAQPage() {
       <Navbar />
       <SEO
         title="FAQ"
-        description="Answers to common questions about getting started, content quality, platforms and distribution, billing, and security and privacy on Vidora."
+        description="Answers to common questions about getting started, content quality, platforms and distribution, billing, and security and privacy on Plotfinch."
         path="/faq"
         jsonLd={faqJsonLd}
       />

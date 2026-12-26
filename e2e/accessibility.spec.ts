@@ -62,8 +62,9 @@ test('analyzer results and errors remain accessible on mobile without live provi
     await page.getByRole('button', { name: 'Analyze', exact: true }).click()
     if (response.status === 200) {
       await expect(page.getByText(video.title, { exact: true })).toBeVisible()
-      await expect(page.locator('img')).toHaveAttribute('width', '480')
-      await expect(page.locator('img')).toHaveAttribute('height', '360')
+      const thumbnail = page.getByRole('region', { name: 'SEO analysis results' }).locator('img')
+      await expect(thumbnail).toHaveAttribute('width', '480')
+      await expect(thumbnail).toHaveAttribute('height', '360')
     } else {
       await expect(page.getByRole('alert')).toContainText(response.body.detail!)
     }
@@ -121,7 +122,7 @@ test('homepage preview and hero actions remain usable across screen sizes', asyn
     const consent = page.getByRole('dialog', { name: 'Cookies and stored data' })
     if (await consent.isVisible()) await consent.getByRole('button', { name: 'Essential only' }).click()
 
-    const preview = page.getByRole('figure', { name: 'Illustrative Vidora production workflow' })
+    const preview = page.getByRole('figure', { name: 'Illustrative Plotfinch production workflow' })
     await expect(page.locator('h1')).toHaveText('Your AI video studio for YouTube.')
     await expect(preview.getByText('Example', { exact: true })).toBeVisible()
     const reassurance = page.getByText('7 stock Shorts or 1 standard video every 30 days · No credit card', { exact: true })
@@ -244,7 +245,7 @@ test('cookie policy content fits mobile screens and tables can be scrolled with 
   for (const width of [320, 375, 390]) {
     await page.setViewportSize({ width, height: 812 })
     await page.goto('/cookies')
-    const intro = page.getByText('Vidora does not use advertising cookies', { exact: false })
+    const intro = page.getByText('Plotfinch does not use advertising cookies', { exact: false })
     const box = await intro.boundingBox()
     expect(box).not.toBeNull()
     expect(box!.x + box!.width, `Cookie policy content at ${width}px`).toBeLessThanOrEqual(width)
@@ -456,6 +457,6 @@ test('video article prioritizes its poster in the initial document', async ({ pa
     expect(poster.ok()).toBe(true)
     expect(poster.headers()['content-type']).toContain('image/webp')
   }
-  await page.goto('/blog/vidora-platform-tour-one-publishing-system')
-  await expect(page.locator('video')).toHaveAttribute('poster', '/videos/vidora-platform-overview.webp')
+  await page.goto('/blog/plotfinch-platform-tour-one-publishing-system')
+  await expect(page.locator('video')).toHaveAttribute('poster', '/videos/plotfinch-platform-overview.webp')
 })

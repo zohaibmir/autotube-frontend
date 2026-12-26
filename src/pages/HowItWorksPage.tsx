@@ -1,4 +1,5 @@
-import { Link } from 'react-router-dom'
+import { useEffect } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import Navbar from '@components/Navbar'
 import Footer from '@components/Footer'
 import SEO from '@components/SEO'
@@ -7,7 +8,7 @@ import { ArrowRight } from 'lucide-react'
 const pipeline = [
   {
     step: '01', title: 'Topic & Script', time: 'Plan and review',
-    description: 'Enter a topic or keyword. Vidora helps research, outline, and draft a script matched to the selected channel voice and audience.',
+    description: 'Enter a topic or keyword. Plotfinch helps research, outline, and draft a script matched to the selected channel voice and audience.',
     details: ['SEO-optimised title & description', 'Hook, body, and CTA structure', 'Audience-specific tone adjustment'],
   },
   {
@@ -39,12 +40,18 @@ const faqs = [
 ]
 
 export default function HowItWorksPage() {
+  const { hash } = useLocation()
+
+  useEffect(() => {
+    if (hash === '#publishing') document.getElementById('publishing')?.scrollIntoView()
+  }, [hash])
+
   return (
     <div className="min-h-screen bg-white flex flex-col">
       <Navbar />
       <SEO
         title="How It Works"
-        description="See exactly how Vidora turns a topic into a published video: script generation, voiceover, visual assembly, render, and multi-platform upload - every stage visible, nothing hidden."
+        description="See how Plotfinch turns a topic into a reviewed video, with YouTube publishing, scheduling and optional social sharing."
         path="/how-it-works"
       />
 
@@ -150,6 +157,47 @@ export default function HowItWorksPage() {
               ))}
             </div>
           </div>
+        </div>
+      </section>
+
+      <section id="publishing" className="scroll-mt-24 border-b border-gray-100 bg-[#FAFBFC]">
+        <div className="site-container" style={{ paddingTop: 72, paddingBottom: 72 }}>
+          <p className="font-semibold uppercase text-sky-700" style={{ fontSize: 11, letterSpacing: '0.1em', marginBottom: 12 }}>
+            Publishing and sharing
+          </p>
+          <h2 className="font-bold text-navy-600" style={{ fontSize: 'clamp(1.5rem, 2.6vw, 1.9rem)', lineHeight: 1.2 }}>
+            Publish with control, share with context.
+          </h2>
+          <p className="text-gray-500" style={{ fontSize: 16, lineHeight: 1.7, marginTop: 14, maxWidth: 760 }}>
+            Connect your YouTube channel to publish long videos and Shorts, or schedule an upload for later.
+            Review the account, metadata and visibility before publishing.
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-3" style={{ gap: '26px 40px', marginTop: 30 }}>
+            <div>
+              <h3 className="font-semibold text-navy-600" style={{ fontSize: 15, marginBottom: 6 }}>Choose how to share</h3>
+              <p className="text-gray-500" style={{ fontSize: 14, lineHeight: 1.7 }}>
+                Connect eligible Instagram, Facebook, Threads or TikTok accounts and choose whether to enable automatic
+                posting or share from a finished job. Availability depends on your account, plan and provider approval.
+              </p>
+            </div>
+            <div>
+              <h3 className="font-semibold text-navy-600" style={{ fontSize: 15, marginBottom: 6 }}>Match the destination</h3>
+              <p className="text-gray-500" style={{ fontSize: 14, lineHeight: 1.7 }}>
+                Share Shorts to Instagram Reels, Facebook Reels or Threads. TikTok defaults to an inbox draft you finish in
+                the app; direct posting requires provider approval. Facebook and Threads can share a long-video link announcement.
+              </p>
+            </div>
+            <div>
+              <h3 className="font-semibold text-navy-600" style={{ fontSize: 15, marginBottom: 6 }}>See what happened</h3>
+              <p className="text-gray-500" style={{ fontSize: 14, lineHeight: 1.7 }}>
+                Where social sharing is available, check each post&apos;s status on the job, correct connection or permission
+                problems and retry failed posts. Automatic posts are queued rather than sent during rendering.
+              </p>
+            </div>
+          </div>
+          <Link to="/blog/publish-one-video-to-more-platforms-with-plotfinch" className="inline-flex items-center font-semibold text-sky-700" style={{ gap: 6, marginTop: 28, fontSize: 14 }}>
+            Read the social distribution guide <ArrowRight size={15} aria-hidden="true" />
+          </Link>
         </div>
       </section>
 

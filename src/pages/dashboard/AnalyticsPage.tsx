@@ -284,7 +284,7 @@ function CtrPanel() {
           )}
         </p>
         <p className="text-[11px] text-[#A3A3A3] mt-1">
-          Read by the Vidora browser extension from your own YouTube Studio analytics.
+          Read by the Plotfinch browser extension from your own YouTube Studio analytics.
         </p>
       </div>
 
@@ -301,7 +301,7 @@ function CtrPanel() {
             inside Studio — so it has to be read from the page.
           </p>
           <p className="text-[11px] text-[#A3A3A3] mt-1.5">
-            Install the Vidora browser extension, create a token under{' '}
+            Install the Plotfinch browser extension, create a token under{' '}
             <strong>Settings → Integrations</strong>, and turn on analytics capture. Readings appear
             here as you browse your own Studio.
           </p>

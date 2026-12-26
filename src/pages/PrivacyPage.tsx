@@ -137,7 +137,7 @@ export default function PrivacyPage() {
       <Navbar />
       <SEO
         title="Privacy Policy"
-        description="What Vidora collects, why, who processes it, how long we keep it, and how to exercise your rights."
+        description="What Plotfinch collects, why, who processes it, how long we keep it, and how to exercise your rights."
         path="/privacy"
       />
 

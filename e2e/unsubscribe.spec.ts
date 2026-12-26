@@ -11,7 +11,7 @@ test('the signed link unsubscribes in one click, without signing in', async ({ p
   })
   await page.goto('/unsubscribe?u=user-1&t=abc123')
   await expect(page.locator('head meta[name="robots"]')).toHaveAttribute('content', 'noindex, nofollow')
-  await expect(page.getByRole('heading', { name: 'Unsubscribe from Vidora emails' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Unsubscribe from Plotfinch emails' })).toBeVisible()
   expect(calls).toEqual([])
   await page.getByRole('button', { name: 'Unsubscribe' }).click()
   await expect(page.getByRole('heading', { name: "You're unsubscribed" })).toBeVisible()

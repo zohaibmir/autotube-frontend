@@ -1,6 +1,6 @@
 # React + Vite
 
-## SEO and Vercel builds
+## Plotfinch SEO and static builds
 
 `npm run build` now prerenders the public React routes and blog posts into
 `dist/`, and emits a Vercel Build Output API deployment in `.vercel/output/`.
@@ -21,18 +21,18 @@ mismatch, then `npm run build`. Remove any dashboard Output Directory override
 or catch-all SPA rewrite. The Build Output API supplies the deployment's routing
 rules.
 
-SEO is **off by default** while the domain is undecided:
+Search indexing is **off by default** until launch:
 
 ```dotenv
 VITE_MARKETING_ORIGIN=
 VITE_SITE_INDEXABLE=false
 ```
 
-To enable public indexing after selecting, connecting, and verifying the new
-domain, set these in Vercel's **Production** environment and rebuild:
+After verifying the custom domain and TLS, set these in the production build
+environment (`.github/workflows/azure-deploy.yml` for Azure Static Web Apps) and rebuild:
 
 ```dotenv
-VITE_MARKETING_ORIGIN=https://www.your-new-domain.com
+VITE_MARKETING_ORIGIN=https://plotfinch.com
 VITE_SITE_INDEXABLE=true
 ```
 
@@ -40,8 +40,8 @@ The origin must be HTTPS with no path, query, fragment, or credentials. Missing
 or invalid origins fail the build when indexing is requested. Preview and Vercel
 Development builds always emit noindex headers and an empty sitemap. Only the
 configured canonical host avoids the production host-level noindex header.
-Configure alternate-host redirects and TLS in Vercel's Domains settings once
-the domain is known.
+Redirect alternate hosts to `https://plotfinch.com`. Azure serves the permanent
+redirects for renamed blog posts from `public/staticwebapp.config.json`.
 
 Public pages ship route-specific titles, descriptions, social cards, canonical
 URLs and existing JSON-LD in their initial HTML, then hydrate normally. Without
@@ -74,7 +74,8 @@ Use Node **22.19+** for the Lighthouse/axe audit tools. The existing React
 19/Stripe peer mismatch requires `--legacy-peer-deps`; Stripe was not upgraded
 as part of SEO work.
 
-`npm run test:seo` uses a dedicated production-preview server, not the normal
+`npm run test:seo` checks the generated pages, including their copy, metadata,
+social cards and links. It uses a dedicated production-preview server, not the normal
 backend-dependent E2E configuration. `vite preview` verifies generated HTML and
 hydration but does not emulate Vercel's response headers, redirects, or status
 codes; those generated routing rules have focused Node tests and still require

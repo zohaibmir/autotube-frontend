@@ -33,7 +33,7 @@ function loadEnvLocal(): void {
 loadEnvLocal()
 
 /**
- * Playwright E2E configuration for Vidora frontend.
+ * Playwright E2E configuration for Plotfinch frontend.
  *
  * Prerequisites:
  *   cd frontend/app && npm install -D @playwright/test --legacy-peer-deps

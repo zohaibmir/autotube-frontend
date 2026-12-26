@@ -53,6 +53,16 @@ test('bundle report includes the scripts loaded by public templates', async ({ p
   }
 })
 
+test('static copy, SEO metadata and public URLs do not advertise the former brand', () => {
+  const files = [...publicRoutes.map(route => route.file), '/404.html', '/app-shell.html', '/sitemap.xml', '/robots.txt']
+  for (const file of files) {
+    const content = readFileSync(resolve(`dist${file}`), 'utf8')
+    // The inline bootstrap reads existing consent records; keep JSON-LD in the check.
+    const published = content.replace(/<script data-consent-bootstrap>[\s\S]*?<\/script>/, '')
+    expect(published.match(/.{0,25}vidora.{0,25}/gi), file).toBeNull()
+  }
+})
+
 test('every public page has unique metadata, one H1, and valid local links in raw HTML', async ({ browser, request }) => {
   test.setTimeout(90_000)
   const context = await browser.newContext({ javaScriptEnabled: false })
@@ -67,6 +77,7 @@ test('every public page has unique metadata, one H1, and valid local links in ra
     for (const route of publicRoutes) {
       await page.goto(route.file!)
       const title = await page.title()
+      expect(title, route.path).toContain('Plotfinch')
       expect(titles.has(title), `Duplicate title: ${title}`).toBe(false)
       titles.add(title)
       await expect(page.locator('h1')).toHaveCount(1)
@@ -189,8 +200,8 @@ test('pricing promises match the destination of each feature guide', async ({ pa
   }
   for (const [slug, disclosure, destination] of [
     ['animated-series-character-profiles', 'Animation requires a paid plan', '/pricing#credit-costs'],
-    ['queue-a-month-of-content-with-vidora', 'recurring schedules need a paid plan', '/pricing#plan-starter'],
-    ['create-your-first-video-with-vidora', '7 stock Shorts or 1 standard video every 30 days', '/signup'],
+    ['queue-a-month-of-content-with-plotfinch', 'recurring schedules need a paid plan', '/pricing#plan-starter'],
+    ['create-your-first-video-with-plotfinch', '7 stock Shorts or 1 standard video every 30 days', '/signup'],
     ['youtube-seo-checks-you-can-do-in-60-seconds', 'permissions', '/extension'],
   ]) {
     await page.goto(`/blog/${slug}`)
@@ -221,8 +232,9 @@ test('curated guide clusters link supporting posts to an existing pillar', () =>
 test('cinematic case study shows the real artwork and links to a paid-aware workflow', async ({ page }) => {
   await page.setViewportSize({width:390,height:844})
   await page.goto('/blog/cinematic-studio-last-dragon-mage-ai-short-film')
-  await expect(page.getByRole('heading',{level:1})).toHaveText('The Last Dragon Mage: Making a Two-Minute AI Film in Vidora')
-  const cover=page.getByRole('img',{name:'A frame from The Last Dragon Mage, an AI-generated fantasy film made in Vidora'})
+  await expect(page.getByRole('heading',{level:1})).toHaveText('The Last Dragon Mage: How We Made a Cinematic AI Film in Plotfinch')
+  await expect(page.locator('article')).not.toContainText(/two.minutes|126.seconds/i)
+  const cover=page.getByRole('img',{name:'A frame from The Last Dragon Mage, an AI-generated fantasy film made in Plotfinch'})
   await expect(cover).toBeVisible()
   await expect.poll(()=>cover.evaluate((e:HTMLImageElement)=>e.naturalWidth)).toBe(1080)
   await expect(page.locator('article video')).toHaveCount(0)
@@ -232,7 +244,7 @@ test('cinematic case study shows the real artwork and links to a paid-aware work
   await expect(resource.getByRole('link')).toHaveAttribute('href','/signup')
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   await page.getByRole('link',{name:'Create your first cinematic AI film: the step-by-step guide'}).click()
-  await expect(page.getByRole('heading',{name:'How to Create Your First Cinematic AI Film in Vidora',exact:true})).toBeVisible()
+  await expect(page.getByRole('heading',{name:'How to Create Your First Cinematic AI Film in Plotfinch',exact:true})).toBeVisible()
 })
 
 test('blog index lists newest articles first and category filters retain their guide links', async ({ page }) => {
@@ -375,7 +387,7 @@ test('slow first navigation keeps site navigation visible while the next page lo
   try {
     await page.goto('/pricing')
     await page.getByRole('button', { name: 'Essential only' }).click()
-    await page.getByRole('link', { name: 'Vidora home' }).first().click()
+    await page.getByRole('link', { name: 'Plotfinch home' }).first().click()
     await requestStarted
     await expect(page.getByRole('status')).toContainText('Loading page...')
     await expect(page.locator('header:visible')).toBeVisible()
@@ -395,7 +407,7 @@ test('hydration and client navigation replace metadata without stale tags', asyn
   await page.getByRole('button', { name: 'Essential only' }).click()
   for (const label of ['Pricing', 'Blog', 'About']) {
     await page.getByRole('navigation', { name: 'Main', exact: true }).getByRole('link', { name: label, exact: true }).click()
-    await expect(page).toHaveTitle(new RegExp(`^${label} \\| Vidora$`))
+    await expect(page).toHaveTitle(new RegExp(`^${label} \\| Plotfinch$`))
     await expect(page.locator('head title')).toHaveCount(1)
     for (const selector of [
       'meta[name="description"]', 'meta[name="robots"]', 'meta[property="og:title"]',
@@ -403,7 +415,7 @@ test('hydration and client navigation replace metadata without stale tags', asyn
     ]) {
       await expect(page.locator(`head ${selector}`)).toHaveCount(1)
     }
-    await expect(page.locator('head meta[property="og:title"]')).toHaveAttribute('content', `${label} | Vidora`)
+    await expect(page.locator('head meta[property="og:title"]')).toHaveAttribute('content', `${label} | Plotfinch`)
     if (origin) await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', `${origin}/${label.toLowerCase()}`)
   }
   await page.goto('/cookies')
@@ -456,9 +468,61 @@ test('every public route hydrates without errors in a non-UTC browser', async ({
   }
 })
 
+test('site branding uses the approved transparent mark', async ({ page, request }) => {
+  await page.goto('/')
+  const marks = page.getByRole('link', { name: 'Plotfinch home' }).locator('img')
+  await expect(marks).toHaveCount(2)
+  await expect(marks.nth(0)).toHaveAttribute('src', '/plotfinch-mark.png')
+  await expect(marks.nth(1)).toHaveAttribute('src', '/plotfinch-mark-white.png')
+  for (const mark of await marks.all()) await expect(mark).toBeVisible()
+  for (const src of ['/plotfinch-mark.png', '/plotfinch-mark-white.png']) {
+    const response = await request.get(src)
+    expect(response.status(), src).toBe(200)
+    const image = sharp(await response.body())
+    const metadata = await image.metadata()
+    expect([metadata.width, metadata.height, metadata.hasAlpha], src).toEqual([256, 256, true])
+    const alpha = (await image.stats()).channels[3]
+    expect([alpha.min, alpha.max], src).toEqual([0, 255])
+  }
+})
+
+test('publishing guidance distinguishes launch destinations and optional sharing', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/')
+  const destinations = page.locator('section').filter({ hasText: 'Publishing & sharing' }).first()
+  for (const name of ['YouTube Shorts', 'Instagram Reels', 'Facebook Reels', 'Threads', 'TikTok']) {
+    await expect(destinations).toContainText(name)
+  }
+  await expect(destinations).toContainText('TikTok defaults to an inbox draft')
+  await expect(page.getByRole('heading', { name: 'Cinematic Studio' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Make your first cinematic film' })).toHaveAttribute('href', '/blog/cinematic-studio-create-your-first-ai-film')
+  await destinations.getByRole('link', { name: /Explore publishing and social sharing/ }).click()
+  await expect(page).toHaveURL(/\/how-it-works#publishing$/)
+  const guide = page.locator('#publishing')
+  await expect(guide.getByRole('heading', { name: 'Publish with control, share with context.' })).toBeInViewport()
+  await expect(guide).toContainText('account, plan and provider approval')
+  await expect(guide).toContainText('inbox draft')
+  await expect(guide).toContainText('link announcement')
+  await expect(guide).toContainText('queued')
+  await guide.getByRole('link', { name: 'Read the social distribution guide' }).click()
+  await expect(page.getByRole('heading', { name: 'One Video, More Destinations: Plotfinch Social Distribution' })).toBeVisible()
+  await expect(page.locator('main')).toContainText('do not post automatically unless you enable Post automatically')
+  await expect(page.locator('main')).toContainText('not an upload of the full video')
+})
+
+test('publishing pages fit desktop, tablet and small mobile widths', async ({ page }) => {
+  for (const width of [320, 375, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    for (const path of ['/', '/how-it-works#publishing', '/blog/publish-one-video-to-more-platforms-with-plotfinch']) {
+      await page.goto(path, { waitUntil: 'networkidle' })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${path} overflows at ${width}px`).toBe(true)
+    }
+  }
+})
+
 test('key marketing pages fit narrow mobile viewports', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
-  for (const path of ['/', '/pricing', '/tools/seo-analyzer']) {
+  for (const path of ['/', '/how-it-works#publishing', '/pricing', '/tools/seo-analyzer']) {
     await page.goto(path, { waitUntil: 'networkidle' })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${path} overflows on mobile`).toBe(true)
     await page.getByRole('button', { name: 'Open navigation menu' }).click()

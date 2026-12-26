@@ -30,7 +30,7 @@ const SECTIONS: { heading: string; body: string[] }[] = [
   {
     heading: '1. In short',
     body: [
-      'The Vidora extension is free to use without an account. Most of what it does happens entirely inside your browser and sends us nothing at all. Two optional features send data, both are switched off when you install it, and the table above lists exactly what they send.',
+      'The Plotfinch extension is free to use without an account. Most of what it does happens entirely inside your browser and sends us nothing at all. Two optional features send data, both are switched off when you install it, and the table above lists exactly what they send.',
       'We do not sell data, we do not run advertising, and we do not use anything you do in the extension to train models.',
     ],
   },
@@ -56,7 +56,7 @@ const SECTIONS: { heading: string; body: string[] }[] = [
     heading: '4. Accounts and tokens',
     body: [
       'The free features need no account, so they create no account record and store nothing about you on our side beyond a rate-limit counter against your IP address.',
-      "If you connect the extension to a Vidora account, we issue a scoped token stored in your browser's extension storage. You can revoke it from Settings → Integrations so our API rejects further requests using that token. Turn capture off or remove the extension to stop local capture. The token grants access to the extension endpoints, not general account or channel control.",
+      "If you connect the extension to a Plotfinch account, we issue a scoped token stored in your browser's extension storage. You can revoke it from Settings → Integrations so our API rejects further requests using that token. Turn capture off or remove the extension to stop local capture. The token grants access to the extension endpoints, not general account or channel control.",
       'Account linking happens from your dashboard, where you are already signed in. The extension receives the token; it never receives your login.',
     ],
   },
@@ -111,7 +111,7 @@ export default function ExtensionPrivacyPage() {
       <Navbar />
       <SEO
         title="Extension Privacy Policy"
-        description="Exactly what the Vidora browser extension can see, what it sends, and what it never touches. Two optional data flows, both off by default."
+        description="Exactly what the Plotfinch browser extension can see, what it sends, and what it never touches. Two optional data flows, both off by default."
         path="/extension/privacy"
       />
 
@@ -126,10 +126,10 @@ export default function ExtensionPrivacyPage() {
           className="font-bold text-navy-600"
           style={{ fontSize: 'clamp(1.9rem, 3.6vw, 2.6rem)', lineHeight: 1.15, letterSpacing: '-0.025em' }}
         >
-          Vidora extension privacy policy
+          Plotfinch extension privacy policy
         </h1>
         <p className="text-gray-500" style={{ fontSize: 14, marginTop: 14, lineHeight: 1.7 }}>
-          Last updated {LAST_UPDATED} · Applies to the Vidora browser extension for Chrome and
+          Last updated {LAST_UPDATED} · Applies to the Plotfinch browser extension for Chrome and
           Chromium-based browsers. The dashboard has its own{' '}
           <Link to="/privacy" className="text-navy-600 underline">
             Privacy Policy

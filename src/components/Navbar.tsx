@@ -54,7 +54,7 @@ export default function Navbar() {
       <div className="site-container">
         <div className="flex items-center justify-between" style={{ height: 64 }}>
           {/* Brand */}
-          <Link to="/" aria-label="Vidora home" className="flex-shrink-0">
+          <Link to="/" aria-label="Plotfinch home" className="flex-shrink-0">
             <Logo />
           </Link>
 

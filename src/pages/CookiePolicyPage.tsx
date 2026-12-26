@@ -5,12 +5,12 @@ import { useEffect, useState } from 'react'
 import type { ConsentState } from '@lib/consent'
 import { clearConsent, replayConsent } from '@lib/consent'
 
-const LAST_UPDATED = '11 October 2026'
+const LAST_UPDATED = '26 December 2026'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // NOTE FOR MAINTAINERS
 //
-// Keep this table in step with the code. The keys below were read from
+// Describe what is stored, not the internal key names. Keep this in step with
 // lib/tokenStore.ts, lib/consent.ts, store/create.ts (persist name) and the
 // dashboard's per-user keys. If you add storage, add a row here.
 //
@@ -28,49 +28,49 @@ interface Row {
 
 const ESSENTIAL: Row[] = [
   {
-    name: 'vidora_access_token',
+    name: 'Sign-in token',
     type: 'localStorage',
     purpose: 'Keeps you signed in — the token sent with each request to your account.',
     retention: 'Until you sign out, or the token expires.',
   },
   {
-    name: 'vidora_refresh_token',
+    name: 'Session renewal token',
     type: 'localStorage',
     purpose: 'Renews your session so you are not signed out mid-task.',
     retention: 'Until you sign out.',
   },
   {
-    name: 'vidora_user',
+    name: 'Account details',
     type: 'localStorage',
     purpose: 'Caches your name, email and plan so the interface renders instantly on load.',
     retention: 'Until you sign out.',
   },
   {
-    name: 'yt-create-workspace',
+    name: 'Video draft',
     type: 'localStorage',
     purpose: 'Saves your in-progress Create wizard draft, so a half-written script survives closing the tab.',
     retention: 'Until you finish or discard the draft.',
   },
   {
-    name: 'yt-oauth, yt_channel_added',
+    name: 'YouTube connection progress',
     type: 'localStorage',
     purpose: 'Carries short-lived state through the YouTube channel-connection flow.',
     retention: 'Cleared when the flow completes.',
   },
   {
-    name: 'vidora_bookmarks_*',
+    name: 'Bookmarked ideas',
     type: 'localStorage',
     purpose: 'Remembers which topic ideas you bookmarked.',
     retention: 'Until you clear your browser data.',
   },
   {
-    name: 'vidora_checklist_dismissed_*, vidora_first_video_celebrated_*',
+    name: 'Dismissed welcome messages',
     type: 'localStorage',
     purpose: 'Remembers that you dismissed the getting-started checklist or the first-video message, so we do not show them again.',
     retention: 'Until you clear your browser data.',
   },
   {
-    name: 'vidora_consent',
+    name: 'Consent choice',
     type: 'localStorage',
     purpose: 'Records the choice you make on this page, so we do not ask again.',
     retention: 'Until you change your choice below.',
@@ -95,7 +95,7 @@ function StorageTable({ rows, label }: { rows: Row[]; label: string }) {
         <table className="w-full text-sm">
           <thead className="bg-gray-50 text-gray-500">
             <tr>
-              <th className="text-left font-semibold px-4 py-3 whitespace-nowrap">Name</th>
+              <th className="text-left font-semibold px-4 py-3 whitespace-nowrap">Stored data</th>
               <th className="text-left font-semibold px-4 py-3">What it is for</th>
               <th className="text-left font-semibold px-4 py-3 whitespace-nowrap">Kept for</th>
             </tr>
@@ -103,10 +103,10 @@ function StorageTable({ rows, label }: { rows: Row[]; label: string }) {
           <tbody>
             {rows.map((r) => (
               <tr key={r.name} className="border-t border-gray-100 align-top">
-                <td className="px-4 py-3">
-                  <code className="text-xs text-navy-600 break-all">{r.name}</code>
-                  <p className="text-xs text-gray-500 mt-1">{r.type}</p>
-                </td>
+                <th scope="row" className="px-4 py-3 text-left font-medium text-navy-600">
+                  {r.name}
+                  <span className="block text-xs text-gray-500 font-normal mt-1">{r.type}</span>
+                </th>
                 <td className="px-4 py-3 text-gray-500 leading-relaxed">{r.purpose}</td>
                 <td className="px-4 py-3 text-gray-500">{r.retention}</td>
               </tr>
@@ -129,7 +129,7 @@ export default function CookiePolicyPage() {
       <Navbar />
       <SEO
         title="Cookies and stored data"
-        description="What Vidora stores in your browser, why, for how long, and how to change your mind."
+        description="What Plotfinch stores in your browser, why, for how long, and how to change your mind."
         path="/cookies"
       />
 
@@ -160,7 +160,7 @@ export default function CookiePolicyPage() {
 
           <div>
             <p className="text-gray-500 leading-relaxed mb-3">
-              Vidora does not use advertising cookies, third-party analytics, or tracking pixels.
+              Plotfinch does not use advertising cookies, third-party analytics, or tracking pixels.
               We store a small amount of data in your browser using <code className="text-xs text-navy-600">localStorage</code>,
               which is what keeps you signed in and remembers what you were working on.
             </p>
@@ -215,7 +215,7 @@ export default function CookiePolicyPage() {
             <h2 className="font-bold text-navy-600" style={{ fontSize: 19, lineHeight: 1.35, marginBottom: 14 }}>Controlling storage yourself</h2>
             <p className="text-gray-500 leading-relaxed">
               You can also clear this data at any time from your browser settings — clearing site
-              data for vidora.ai removes everything in the tables above, and you will simply be
+              data for plotfinch.com removes everything in the tables above, and you will simply be
               signed out. For how we handle personal data more generally, see our{' '}
               <a href="/privacy" className="underline hover:text-navy-600">Privacy Policy</a>.
             </p>

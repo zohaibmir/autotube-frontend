@@ -1734,7 +1734,7 @@ function ProviderReadinessCard({
           </p>
           <p className={cn('text-[11px] mt-1', ready ? 'text-emerald-700' : 'text-amber-800')}>
             {readiness
-              ? `${readiness.funding === 'byok' ? 'Your provider key' : 'Vidora credits'} — ${readiness.message}`
+              ? `${readiness.funding === 'byok' ? 'Your provider key' : 'Plotfinch credits'} — ${readiness.message}`
               : 'We select the best available provider for your account.'}
           </p>
           {readiness && !ready && (
@@ -2791,8 +2791,8 @@ function ReviewCard({
         <div><dt>Provider</dt><dd className="capitalize">{quote.video_provider} · {quote.resolution}</dd>
           {quote.video_provider === 'kling' && quote.kling_units != null &&
             <dd>{quote.kling_units} Kling units</dd>}</div>
-        <div><dt>Vidora estimate</dt><dd>{quote.credits} credits</dd></div>
-        <div><dt>Vidora balance</dt><dd>{creditsRemaining ?? quote.credits_remaining ?? 'Unavailable'}</dd></div>
+        <div><dt>Plotfinch estimate</dt><dd>{quote.credits} credits</dd></div>
+        <div><dt>Plotfinch balance</dt><dd>{creditsRemaining ?? quote.credits_remaining ?? 'Unavailable'}</dd></div>
       </dl>}
       <div className="flex items-center justify-between pt-1">
         <button
@@ -2864,7 +2864,7 @@ function QualitySummaryCard({
                   ? (providerModel === 'kling-4.0' ? 'Kling 4.0 character reference' : 'Kling Flash')
                   : 'MiniMax'} at ${resolution}`
               : resolution}
-            {credits != null ? ` · ${credits} Vidora credits` : ''}
+            {credits != null ? ` · ${credits} Plotfinch credits` : ''}
           </p>
           {provider === 'kling' && klingUnits != null && (
             <p className="text-[11px] text-[#525252] mt-1">
@@ -2872,7 +2872,7 @@ function QualitySummaryCard({
               {generatedClips != null && klingUnitsPerClip != null
                 ? ` (${generatedClips} clips × ${klingUnitsPerClip} units per 5s clip).`
                 : '.'}
-              {' '}Separate from Vidora credits; retries or changed settings may use more.
+              {' '}Separate from Plotfinch credits; retries or changed settings may use more.
             </p>
           )}
           {provider
@@ -2880,7 +2880,7 @@ function QualitySummaryCard({
             && providerCost != null && (
               <p className="text-[10px] text-[#737373] mt-1">
                 Video-only cost estimate: ${providerCost.toFixed(2)} at the configured provider rate,
-                not your package invoice. Audio and script are separate; Vidora credits cover platform usage and applicable fees.
+                not your package invoice. Audio and script are separate; Plotfinch credits cover platform usage and applicable fees.
               </p>
             )}
           <p className="text-[11px] text-[#737373] mt-1">{quality.summary}</p>
@@ -4514,7 +4514,7 @@ function AudioRemixPanel({
       ) : mode === 'dialogue' ? (
         <div className="rounded-md border border-[#D4D4D4] bg-white px-3 py-2.5">
           <p className="text-[11px] text-[#525252]">
-            Vidora uses each character's saved voice ID on their speaking scenes. If a provider
+            Plotfinch uses each character's saved voice ID on their speaking scenes. If a provider
             voice is unavailable, only that line falls back to Edge-TTS; the other characters keep
             their assigned voices.
           </p>
@@ -4648,7 +4648,7 @@ function AudioRemixPanel({
             generated vocal sounds. This variant costs 0 extra credits and does not rerender video.
           </p>
           <p className="text-[10px] text-[#A3A3A3] mt-1">
-            Best for expressive mini-clips. Review it first; Vidora scene-locked narration remains safer for precise stories and rhymes.
+            Best for expressive mini-clips. Review it first; Plotfinch scene-locked narration remains safer for precise stories and rhymes.
           </p>
         </div>
       )}

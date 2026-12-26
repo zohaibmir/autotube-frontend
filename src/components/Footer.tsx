@@ -17,6 +17,7 @@ const COLUMNS = [
     heading: 'Product',
     links: [
       { label: 'How it works', to: '/how-it-works' },
+      { label: 'Publishing & sharing', to: '/how-it-works#publishing' },
       { label: 'Pricing', to: '/pricing' },
       { label: 'Free SEO Analyzer', to: '/tools/seo-analyzer' },
       { label: 'Browser Extension', to: '/extension' },
@@ -74,7 +75,7 @@ export default function Footer() {
         className="pointer-events-none absolute hidden select-none font-bold text-white/5 lg:block"
         style={{ right: -20, bottom: -34, fontSize: 176, lineHeight: 1, letterSpacing: '-0.055em' }}
       >
-        Vidora
+        Plotfinch
       </p>
 
       <div className="site-container relative" style={{ paddingTop: 64, paddingBottom: 32 }}>
@@ -85,7 +86,7 @@ export default function Footer() {
           {/* Brand band: wordmark, promise, and the two real contact routes
               (support, and the sales address the billing page already uses). */}
           <div className="col-span-2 lg:col-span-1">
-            <Link to="/" aria-label="Vidora home" className="inline-block">
+            <Link to="/" aria-label="Plotfinch home" className="inline-block">
               <Logo variant="light" size={30} />
             </Link>
             <p className="text-[14px] leading-[1.7] text-sky-200" style={{ marginTop: 16, maxWidth: 300 }}>
@@ -126,12 +127,9 @@ export default function Footer() {
           </nav>
         </div>
 
-        {/* The same list the hero band renders, from the same module, so the two
-            cannot disagree about what the product publishes to. Telegram and
-            Reddit were live in the pipeline for months without appearing
-            anywhere on the marketing site. */}
+        {/* Keep the footer aligned with the homepage's launch destinations. */}
         <div className="border-t border-white/10" style={{ marginTop: 40, paddingTop: 24 }}>
-          <p className="site-footer-heading" style={{ marginBottom: 12 }}>Publishes to</p>
+          <p className="site-footer-heading" style={{ marginBottom: 12 }}>Publishing &amp; sharing</p>
           <div className="flex flex-wrap items-center" style={{ gap: '8px 22px' }}>
             {LAUNCH_DESTINATIONS.map((destination) => (
               <span key={destination} className="text-[13px] font-semibold text-white">
@@ -139,6 +137,9 @@ export default function Footer() {
               </span>
             ))}
           </div>
+          <p className="text-[13px] text-sky-200" style={{ marginTop: 10 }}>
+            Social connections and plan eligibility apply. TikTok defaults to an inbox draft.
+          </p>
         </div>
 
         <div
@@ -146,12 +147,12 @@ export default function Footer() {
           style={{ marginTop: 24, paddingTop: 24, gap: 8 }}
         >
           <p className="text-[13px] text-sky-200">
-            &copy; {new Date().getFullYear()} Vidora. All rights reserved.
+            &copy; {new Date().getFullYear()} Plotfinch. All rights reserved.
           </p>
           {/* Swedish/EU e-commerce law requires the trader identity and
               registration number to be easily accessible before purchase. */}
           <p className="text-[12.5px] text-sky-200">
-            Vidora is a service of {LEGAL_ENTITY_FULL}.
+            Plotfinch is a service of {LEGAL_ENTITY_FULL}.
           </p>
         </div>
       </div>

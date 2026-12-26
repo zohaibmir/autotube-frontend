@@ -24,13 +24,13 @@ const SECTIONS: { heading: string; body: string[] }[] = [
   {
     heading: '1. Agreement',
     body: [
-      'These terms govern your use of Vidora (the "Service"). By creating an account you agree to them. If you are agreeing on behalf of a company, you confirm you have authority to bind that company.',
+      'These terms govern your use of Plotfinch (the "Service"). By creating an account you agree to them. If you are agreeing on behalf of a company, you confirm you have authority to bind that company.',
     ],
   },
   {
     heading: '2. What the Service does',
     body: [
-      'Vidora generates videos from a topic you supply: it writes a script, produces a voiceover, sources or generates visuals, renders the result, and can publish it to connected channels. The output is produced by third-party AI models, and quality varies. We do not guarantee that any given video will meet a particular standard, nor that any platform will accept it.',
+      'Plotfinch generates videos from a topic you supply: it writes a script, produces a voiceover, sources or generates visuals, renders the result, and can publish it to connected channels. The output is produced by third-party AI models, and quality varies. We do not guarantee that any given video will meet a particular standard, nor that any platform will accept it.',
     ],
   },
   {
@@ -147,7 +147,7 @@ export default function TermsPage() {
       <Navbar />
       <SEO
         title="Terms of Service"
-        description="The terms governing your use of Vidora, including credits, billing, content ownership and acceptable use."
+        description="The terms governing your use of Plotfinch, including credits, billing, content ownership and acceptable use."
         path="/terms"
       />
 

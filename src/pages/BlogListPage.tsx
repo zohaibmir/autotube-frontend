@@ -30,7 +30,7 @@ export default function BlogListPage() {
         jsonLd={{
           '@context': 'https://schema.org',
           '@type': 'Blog',
-          name: 'Vidora Blog',
+          name: 'Plotfinch Blog',
           description: 'Notes on AI content creation, YouTube growth and SEO, the creator economy, and production automation.',
         }}
       />
@@ -117,7 +117,7 @@ export default function BlogListPage() {
               )}
               {index === 0 && !post.video && !post.cover && (
                 <div className="public-blog-feature-art" aria-hidden="true">
-                  <div className="public-blog-art-label"><span>VIDORA / JOURNAL</span><span>IDEAS IN MOTION</span></div>
+                  <div className="public-blog-art-label"><span>PLOTFINCH / JOURNAL</span><span>IDEAS IN MOTION</span></div>
                   <div className="public-blog-art-shape"><span /><span /><span /></div>
                   <div className="public-blog-art-caption">For the work<br />behind the video.</div>
                 </div>

@@ -12,7 +12,7 @@ const creator = Number(PLAN_CREDITS.starter)
 export const PUBLISHING_GUIDES: BlogPost[] = [
   {
     slug: 'what-you-can-make-on-free',
-    title: `What Can You Make With ${free} Free Vidora Credits?`,
+    title: `What Can You Make With ${free} Free Plotfinch Credits?`,
     category: 'Product',
     date: '2026-12-24',
     readMins: 1,
@@ -29,7 +29,7 @@ export const PUBLISHING_GUIDES: BlogPost[] = [
   },
   {
     slug: 'run-a-youtube-channel-on-creator',
-    title: `How to Run a YouTube Channel on a $${PLAN_PRICE_USD.starter} Monthly Vidora Plan`,
+    title: `How to Run a YouTube Channel on a $${PLAN_PRICE_USD.starter} Monthly Plotfinch Plan`,
     category: 'Creator Economy',
     date: '2026-12-24',
     readMins: 1,
@@ -106,7 +106,7 @@ export const PUBLISHING_GUIDES: BlogPost[] = [
     body: [
       `Own Keys is $${PLAN_PRICE_USD.own_keys}/month for ${channelPhrase('own_keys')} with up to ${OWN_KEYS_RENDER_CAP} renders and no hosted credit allowance. You need an API key for a supported script provider. A consumer chat subscription is not proof that your API account has billing enabled.`,
       '## Already on Creator, Pro or Studio?',
-      `Keep your current plan and connect a supported API key in Settings. For example, a Pro customer with a video API key pays that provider for the clips and still budgets Vidora credits for hosted audio or scripting. Buying Own Keys instead would replace the hosted allowance, not add another ${OWN_KEYS_RENDER_CAP} renders to Pro.`,
+      `Keep your current plan and connect a supported API key in Settings. For example, a Pro customer with a video API key pays that provider for the clips and still budgets Plotfinch credits for hosted audio or scripting. Buying Own Keys instead would replace the hosted allowance, not add another ${OWN_KEYS_RENDER_CAP} renders to Pro.`,
       '## Compare one month, not one render',
       `For a month of 20 stock Shorts, begin with the Own Keys subscription, then add your provider usage and any top-ups needed for hosted work. Compare that with ${20 * shortStock} credits on a hosted plan. Use the subscription price, not a second imaginary bill for the included credits.`,
       '## Check the render cap separately',

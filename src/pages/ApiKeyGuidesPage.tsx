@@ -70,7 +70,7 @@ export default function ApiKeyGuidesPage() {
               includes up to {OWN_KEYS_RENDER_CAP} renders a month and no hosted credits.
               You need a script key (Claude, OpenAI or Gemini) and your own animation key for animated episodes.
               Paste keys in Settings → API Keys once you have an account. Costs below are typical provider
-              charges, not Vidora prices.
+              charges, not Plotfinch prices.
             </p>
           </div>
         </section>

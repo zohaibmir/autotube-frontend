@@ -52,7 +52,7 @@ export default function ContactPage() {
       <Navbar />
       <SEO
         title="Contact"
-        description="Contact the Vidora team with product questions, feedback or a bug report. Include the details needed to investigate your request."
+        description="Contact the Plotfinch team with product questions, feedback or a bug report. Include the details needed to investigate your request."
         path="/contact"
       />
 

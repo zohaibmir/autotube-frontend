@@ -33,7 +33,7 @@ export default function UnsubscribePage() {
   return (
     <div className="min-h-screen bg-[#FAFAFA] flex flex-col">
       <header className="px-8 py-5 flex items-center border-b border-[#E5E5E5] bg-white">
-        <Link to="/" aria-label="Vidora home" className="flex items-center">
+        <Link to="/" aria-label="Plotfinch home" className="flex items-center">
           <Logo size={24} wordmarkSize={15} />
         </Link>
       </header>
@@ -71,7 +71,7 @@ export default function UnsubscribePage() {
             </>
           ) : (
             <>
-              <h1 className="text-2xl font-semibold text-[#0A0A0A] tracking-tight mb-2">Unsubscribe from Vidora emails</h1>
+              <h1 className="text-2xl font-semibold text-[#0A0A0A] tracking-tight mb-2">Unsubscribe from Plotfinch emails</h1>
               <p className="text-sm text-[#525252] leading-relaxed mb-6">
                 Stop welcome tips and credit reminders. Billing notices about your account are still sent.
               </p>

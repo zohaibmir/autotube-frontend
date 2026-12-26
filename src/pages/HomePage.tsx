@@ -20,7 +20,7 @@ const features = [
   { icon: Share2, title: 'Channel-Aware Publishing', description: 'Publish long-form videos and Shorts to YouTube with channel defaults, metadata review, and explicit visibility control.' },
   { icon: LineChart, title: 'AI Growth Coach', description: 'Not just charts - AI reviews your real retention, traffic sources, and publish timing and tells you exactly what to fix next.' },
   { icon: CalendarClock, title: 'Queue Management', description: 'Review, schedule, run, and recover batches of content without losing the production settings you approved.' },
-  { icon: Film, title: 'Production and Studio Tools', description: 'Create Shorts, prepare metadata, manage source assets, and reuse completed renders without producing the same job twice.' },
+  { icon: Film, title: 'Cinematic Studio', description: 'Plan a story, approve storyboard frames and assemble animated shots. Generated frames and animation require an eligible paid plan.' },
 ]
 
 // 40 -> "40", 8000 -> "8,000". The same formatter PricingPage and Billing use.
@@ -59,8 +59,8 @@ export default function HomePage() {
     <div className="min-h-screen bg-white flex flex-col">
       <Navbar />
       <SEO
-        title="Vidora - AI Video Production & YouTube Automation"
-        description="Create scripts, voiceovers and videos from a topic. Review your content, schedule YouTube uploads and track connected-channel analytics with Vidora."
+        title="Plotfinch - AI Video Production & YouTube Automation"
+        description="Create scripts, voiceovers and videos from a topic. Review your content, schedule YouTube uploads and track connected-channel analytics with Plotfinch."
         path="/"
         noSuffix
         jsonLd={[{
@@ -118,7 +118,7 @@ export default function HomePage() {
             </p>
           </div>
 
-          <figure className="public-hero-workbench" aria-label="Illustrative Vidora production workflow">
+          <figure className="public-hero-workbench" aria-label="Illustrative Plotfinch production workflow">
             <div className="public-hero-workbench-bar">
               <span>WORKSPACE PREVIEW</span>
               <span className="public-live-indicator"><i /> Example</span>
@@ -128,31 +128,29 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* ── Destinations ───────────────────────────────────────────────────
-          This was five `text-gray-500` words on gray — the lightest thing on the
-          page, so a real capability read as filler. The integration targets are
-          a genuine selling point, so they are set in brand navy. The list itself
-          now comes from @lib/destinations: Telegram and Reddit shipped months
-          earlier but were missing here, so the page under-sold the pipeline by
-          two destinations. */}
+      {/* ── Destinations ─────────────────────────────────────────────────── */}
       <section className="border-b border-gray-100 bg-[#FAFBFC]">
-        <div
-          className="site-container flex flex-col md:flex-row md:items-center"
-          style={{ paddingTop: 22, paddingBottom: 22, gap: 18 }}
-        >
-          <p className="font-semibold uppercase text-gray-500 whitespace-nowrap" style={{ fontSize: 11, letterSpacing: '0.1em' }}>
-            Publishes to
-          </p>
-          <div className="flex flex-wrap items-center" style={{ gap: '10px 26px' }}>
-            {LAUNCH_DESTINATIONS.map((platform) => (
-              <span key={platform} className="font-semibold text-navy-600" style={{ fontSize: 15 }}>
-                {platform}
-              </span>
-            ))}
+        <div className="site-container" style={{ paddingTop: 22, paddingBottom: 22 }}>
+          <div className="flex flex-wrap items-center" style={{ gap: '12px 26px' }}>
+            <p className="font-semibold uppercase text-gray-500" style={{ fontSize: 11, letterSpacing: '0.1em' }}>
+              Publishing &amp; sharing
+            </p>
+            <div className="flex flex-wrap items-center" style={{ gap: '10px 22px' }}>
+              {LAUNCH_DESTINATIONS.map((platform) => (
+                <span key={platform} className="font-semibold text-navy-600" style={{ fontSize: 15 }}>
+                  {platform}
+                </span>
+              ))}
+            </div>
           </div>
-          <p className="md:ml-auto text-gray-500 whitespace-nowrap" style={{ fontSize: 12.5 }}>
-            Supported launch destinations · {DESTINATION_COUNT}
-          </p>
+          <div className="flex flex-wrap items-center justify-between" style={{ gap: '8px 20px', marginTop: 12, fontSize: 12.5 }}>
+            <p className="text-gray-500">
+              Publish or schedule · TikTok defaults to an inbox draft · Social account and plan eligibility apply
+            </p>
+            <Link to="/how-it-works#publishing" className="font-semibold text-sky-700">
+              Explore publishing and social sharing <ArrowRight size={13} className="inline" aria-hidden="true" />
+            </Link>
+          </div>
         </div>
       </section>
 
@@ -225,6 +223,22 @@ export default function HomePage() {
               </div>
             ))}
           </div>
+          <div className="border-t border-gray-200" style={{ marginTop: 32, paddingTop: 24 }}>
+            <p className="font-semibold uppercase text-gray-500" style={{ fontSize: 11, letterSpacing: '0.1em', marginBottom: 14 }}>
+              Explore the guides
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-3" style={{ gap: '12px 24px' }}>
+              {[
+                { label: 'Make your first cinematic film', to: '/blog/cinematic-studio-create-your-first-ai-film' },
+                { label: 'Plan a content queue', to: '/blog/queue-a-month-of-content-with-plotfinch' },
+                { label: 'Improve YouTube SEO', to: '/blog/plotfinch-chrome-extension-youtube-seo-in-studio' },
+              ].map((guide) => (
+                <Link key={guide.to} to={guide.to} className="inline-flex items-center font-semibold text-sky-700 hover:underline" style={{ gap: 6, fontSize: 14 }}>
+                  {guide.label} <ArrowRight size={15} aria-hidden="true" />
+                </Link>
+              ))}
+            </div>
+          </div>
         </div>
       </section>
 
@@ -242,7 +256,7 @@ export default function HomePage() {
           {[
             { value: 'Channel-aware', label: 'Language, audience, and production defaults' },
             { value: 'Review first', label: 'Script, visuals, metadata, and quote' },
-            { value: String(DESTINATION_COUNT), label: 'Supported launch destinations' },
+            { value: String(DESTINATION_COUNT), label: 'Publishing formats and services' },
             { value: `${_fmt(PLAN_CREDITS.free)}`, label: 'Free credits every 30 days, no card' },
           ].map((stat) => (
             <div key={stat.label}>
@@ -323,7 +337,7 @@ export default function HomePage() {
               What we commit to.
             </h2>
             <p className="text-gray-500" style={{ fontSize: 16.5, lineHeight: 1.65, marginTop: 12, maxWidth: 620 }}>
-              Vidora is new, so we are not going to show you testimonials we do not have yet.
+              Plotfinch is new, so we are not going to show you testimonials we do not have yet.
               Here is what we hold ourselves to instead — all of it verifiable from inside the product.
             </p>
           </div>

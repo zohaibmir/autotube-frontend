@@ -71,7 +71,7 @@ export default function ExtensionPage() {
         jsonLd={{
           '@context': 'https://schema.org',
           '@type': 'SoftwareApplication',
-          name: 'Vidora SEO for YouTube Studio',
+          name: 'Plotfinch SEO for YouTube Studio',
           applicationCategory: 'BrowserApplication',
           operatingSystem: 'Chrome, Edge',
           offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },

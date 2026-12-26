@@ -137,7 +137,7 @@ function PreviewClip({
         load={() => shortsApi.loadCover(jobId, index)}
         save={image => shortsApi.saveCover(jobId, index, image)} />}
       {download && (
-        <a href={url} download={`vidora-short-${jobId}-${index + 1}.mp4`} className="text-[10px] text-center text-[#525252] underline">
+        <a href={url} download={`plotfinch-short-${jobId}-${index + 1}.mp4`} className="text-[10px] text-center text-[#525252] underline">
           Download
         </a>
       )}
@@ -931,7 +931,7 @@ function ScriptMode({ channels, usage }: {
             <div className="space-y-2">
               <video src={previewUrl} controls playsInline className="w-full max-w-[280px] aspect-[9/16] rounded bg-black" />
               <div className="flex flex-wrap gap-2">
-                <a href={previewUrl} download={`vidora-short-${job.job_id}.mp4`} className="border rounded px-3 py-1 text-[11px]">
+                <a href={previewUrl} download={`plotfinch-short-${job.job_id}.mp4`} className="border rounded px-3 py-1 text-[11px]">
                   Download preview
                 </a>
                 <button
@@ -1156,7 +1156,7 @@ function AnimatedMode({ channels, atRenderLimit }: { channels: any[]; atRenderLi
             </p>
             <p className="text-[11px] text-[#525252] mt-1">
               {provider
-                ? `${provider.funding === 'byok' ? 'Your provider key' : 'Vidora credits'} — ${provider.message}`
+                ? `${provider.funding === 'byok' ? 'Your provider key' : 'Plotfinch credits'} — ${provider.message}`
                 : 'The best available provider is selected automatically.'}
             </p>
             {provider && !provider.ready && (
@@ -1393,17 +1393,17 @@ function AnimatedMode({ channels, atRenderLimit }: { channels: any[]; atRenderLi
                 <p className="mt-1">
                   {animationQuote.video_provider === 'kling'
                     ? (animationQuote.video_model === 'kling-4.0' ? 'Kling 4.0 character reference' : 'Kling 4.0 Flash')
-                    : 'MiniMax H3'} · {animationQuote.resolution} · Vidora charge: {animationQuote.credits} credits
+                    : 'MiniMax H3'} · {animationQuote.resolution} · Plotfinch charge: {animationQuote.credits} credits
                 </p>
                 {ownVideoKey && <p className="mt-1">
                   Your provider bills you separately (about ${animationQuote.cost_usd.toFixed(2)}).
-                  {animationQuote.credits > 0 && ` The Vidora charge is a ${animationQuote.credits}-credit platform fee.`}
+                  {animationQuote.credits > 0 && ` The Plotfinch charge is a ${animationQuote.credits}-credit platform fee.`}
                 </p>}
               </div>
               <div>
                 {atRenderLimit ? <p>Monthly render limit reached.</p>
                   : !animationQuote.affordable ? <p className="font-medium text-red-700">Not enough credits</p>
-                  : animationQuote.credits === 0 ? <p>No Vidora credits needed</p> : null}
+                  : animationQuote.credits === 0 ? <p>No Plotfinch credits needed</p> : null}
                 {animationQuote.credits_remaining != null && animationQuote.credits > 0 && (
                   <p>{animationQuote.credits_remaining} {animationQuote.credits_remaining === 1 ? 'credit' : 'credits'} available</p>
                 )}

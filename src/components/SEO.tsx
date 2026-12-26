@@ -4,16 +4,16 @@ import { SITE_INDEXABLE, SITE_NAME, SITE_URL } from '@lib/site'
 import { socialImagePath } from '@lib/socialImages'
 
 const DEFAULT_DESCRIPTION =
-  'Vidora helps creators plan, produce, review, and publish channel-aware YouTube videos and Shorts from one workspace.'
+  'Plotfinch helps creators plan, produce, review, and publish channel-aware YouTube videos and Shorts from one workspace.'
 const DEFAULT_OG_TITLE = `${SITE_NAME} - YouTube Production Workspace`
 
 export interface SEOProps {
-  /** Page-specific title. Rendered as "{title} | Vidora" unless noSuffix is set. */
+  /** Page-specific title. Rendered as "{title} | Plotfinch" unless noSuffix is set. */
   title: string
   description?: string
   /** Path only, e.g. "/pricing" or "/blog/my-post" - combined with SITE_URL for canonical + OG url. */
   path?: string
-  /** Render `title` as-is without the " | Vidora" suffix (used for the Home page). */
+  /** Render `title` as-is without the " | Plotfinch" suffix (used for the Home page). */
   noSuffix?: boolean
   /** Raw JSON-LD structured data object(s) to embed as <script type="application/ld+json">. */
   jsonLd?: Record<string, unknown> | Record<string, unknown>[]

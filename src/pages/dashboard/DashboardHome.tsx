@@ -273,7 +273,7 @@ export default function DashboardHome() {
 
   // R4 criterion 1: a bundled-credit user must not be told to add a key. The readiness answer now says *which*
   // of the four situations applies, so this step's wording follows it instead of describing every user's
-  // problem at once. Before this, the label read "Give Vidora a way to write scripts" even when the plan
+  // problem at once. Before this, the label read "Give Plotfinch a way to write scripts" even when the plan
   // already provided one — an unnecessary BYOK instruction for exactly the cohort that needs nothing.
   const anthropicState = anthropicReadiness?.state
   const scriptStep = ownKeys
@@ -290,7 +290,7 @@ export default function DashboardHome() {
           : { label: 'Script generation is unavailable', sub: 'Try again later. Free does not require a personal key.' }
       : anthropicState === 'needs_credits'
         ? { label: 'Top up credits, or add your own key', sub: providerNote }
-        : { label: 'Give Vidora a way to write scripts', sub: providerNote }
+        : { label: 'Give Plotfinch a way to write scripts', sub: providerNote }
 
   const paidSteps: ChecklistStep[] = [
     {
@@ -312,7 +312,7 @@ export default function DashboardHome() {
     {
       id:    'job',
       label: 'Start your first preview',
-      sub:   'Pick a topic and let Vidora build the video',
+      sub:   'Pick a topic and let Plotfinch build the video',
       done:  !!preview,
       href:  previewEntry,
     },
@@ -349,7 +349,7 @@ export default function DashboardHome() {
       label: 'Make your first video',
       sub:   outOfCredits && !firstMade
         ? 'Wait for your next allowance, buy credits or upgrade to Creator.'
-        : 'Pick a topic and let Vidora build it. A Short is the quickest start.',
+        : 'Pick a topic and let Plotfinch build it. A Short is the quickest start.',
       done:  firstMade,
       href:  outOfCredits && !firstMade ? upgradeHref('starter') : previewEntry,
     },

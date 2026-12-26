@@ -21,6 +21,41 @@
   },
   "routes": [
     {
+      "route": "/blog/vidora-platform-tour-one-publishing-system",
+      "redirect": "/blog/plotfinch-platform-tour-one-publishing-system",
+      "statusCode": 301
+    },
+    {
+      "route": "/blog/create-your-first-video-with-vidora",
+      "redirect": "/blog/create-your-first-video-with-plotfinch",
+      "statusCode": 301
+    },
+    {
+      "route": "/blog/queue-a-month-of-content-with-vidora",
+      "redirect": "/blog/queue-a-month-of-content-with-plotfinch",
+      "statusCode": 301
+    },
+    {
+      "route": "/blog/vidora-chrome-extension-youtube-seo-in-studio",
+      "redirect": "/blog/plotfinch-chrome-extension-youtube-seo-in-studio",
+      "statusCode": 301
+    },
+    {
+      "route": "/blog/publish-one-video-to-more-platforms-with-vidora",
+      "redirect": "/blog/publish-one-video-to-more-platforms-with-plotfinch",
+      "statusCode": 301
+    },
+    {
+      "route": "/blog/vidora-admin-operational-control-room",
+      "redirect": "/blog/plotfinch-admin-operational-control-room",
+      "statusCode": 301
+    },
+    {
+      "route": "/blog/how-vidora-turns-a-topic-into-a-video",
+      "redirect": "/blog/how-plotfinch-turns-a-topic-into-a-video",
+      "statusCode": 301
+    },
+    {
       "route": "/app",
       "rewrite": "/app-shell.html",
       "headers": {

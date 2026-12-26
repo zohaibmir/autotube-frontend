@@ -91,7 +91,7 @@ export const EXTENSION_FEATURES: ExtensionFeature[] = [
 export const EXTENSION_TIER_LABELS: Record<ExtensionTier, string> = {
   free: 'Free - no account',
   byok: 'Free - your own AI key',
-  account: 'With a Vidora account',
+  account: 'With a Plotfinch account',
 }
 
 /**

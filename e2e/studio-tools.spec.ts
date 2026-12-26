@@ -87,7 +87,7 @@ test('Kids character editor saves Kling voices separately and surfaces catalogue
   await expect(page.getByRole('alert')).toContainText('Kling credentials rejected')
 })
 
-test('Kids setup shows channel cast and review separates Kling units from Vidora credits', async ({ page }) => {
+test('Kids setup shows channel cast and review separates Kling units from Plotfinch credits', async ({ page }) => {
   await page.route('**/api/channels**', route => route.fulfill({ json: { channels: [
     { slug: 'no-cast', name: 'No cast', is_default: true }, { slug: 'cast', name: 'Saved cast' },
   ] } }))
@@ -132,7 +132,7 @@ test('Kids setup shows channel cast and review separates Kling units from Vidora
   await page.getByRole('button', { name: 'Create storyboard', exact: true }).click()
   await expect(page.getByText('No saved character profiles were applied.', { exact: false })).toBeVisible()
   await expect(page.getByText('Estimated Kling usage: 12 resource units', { exact: false })).toBeVisible()
-  await expect(page.getByText('0 Vidora credits', { exact: false })).toBeVisible()
+  await expect(page.getByText('0 Plotfinch credits', { exact: false })).toBeVisible()
   await expect(page.getByText('Video-only cost estimate: $1.88', { exact: false })).toBeVisible()
 })
 

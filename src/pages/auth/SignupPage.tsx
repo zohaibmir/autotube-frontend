@@ -52,7 +52,7 @@ export default function SignupPage() {
   return (
     <div className="min-h-screen bg-[#FAFAFA] flex flex-col">
       <header className="px-[20px] py-[18px] flex items-center justify-between gap-[12px] border-b border-[#E5E5E5] bg-white">
-        <Link to="/" aria-label="Vidora home" className="flex items-center">
+        <Link to="/" aria-label="Plotfinch home" className="flex items-center">
           <Logo size={24} wordmarkSize={15} />
         </Link>
         <p className="text-sm text-right text-[#525252]">

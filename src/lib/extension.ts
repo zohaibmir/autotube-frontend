@@ -1,5 +1,5 @@
 /**
- * Talking to the Vidora browser extension from the dashboard.
+ * Talking to the Plotfinch browser extension from the dashboard.
  *
  * `chrome.runtime.sendMessage` is only injected into a page when the extension declares
  * `externally_connectable` for that origin — which `extension/manifest.json` does for our own hosts.
@@ -104,7 +104,7 @@ export function linkFailureMessage(error?: string): string {
   switch (error) {
     case 'not-available':
     case 'not-installed':
-      return 'The Vidora extension is not installed in this browser. Install it, then try again.';
+      return 'The Plotfinch extension is not installed in this browser. Install it, then try again.';
     case 'timeout':
       return 'The extension did not answer. Reload it from chrome://extensions and try again.';
     default:

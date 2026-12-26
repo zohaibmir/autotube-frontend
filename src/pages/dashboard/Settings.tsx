@@ -269,7 +269,7 @@ function APIKeysTab() {
       <div className="mb-5">
         <h2 className="text-[15px] font-semibold text-[#0A0A0A]">Service API Keys</h2>
         {plan === 'free' ? <p className="text-xs text-[#525252] mt-1">
-          Free uses Vidora’s keys. Browse supported providers below. On Creator you can use your own keys
+          Free uses Plotfinch’s keys. Browse supported providers below. On Creator you can use your own keys
           alongside included credits. Your providers bill you separately.{' '}
           <Link to={upgradeHref('starter')} className="underline font-medium text-sky-800">Compare Creator</Link>
         </p> : plan && <p className="text-[12px] text-[#525252] mt-1">
@@ -444,7 +444,7 @@ function BrowserExtensionPanel() {
     <div className="mt-8">
       <h2 className="text-[15px] font-semibold text-[#0A0A0A] mb-1">Browser extension</h2>
       <p className="text-[12px] text-[#525252] mb-4">
-        Create a token, then paste it into the Vidora extension's Options page. It lets the extension
+        Create a token, then paste it into the Plotfinch extension's Options page. It lets the extension
         save the impressions and click-through figures it reads from your own YouTube Studio view.
         Revoke it any time — the extension stops working immediately.
       </p>
@@ -465,7 +465,7 @@ function BrowserExtensionPanel() {
               {extInstalled === true
                 ? 'Connect it and it starts working — no copying or pasting.'
                 : extInstalled === false
-                  ? 'Install the Vidora extension, then reload this page. The token below works either way.'
+                  ? 'Install the Plotfinch extension, then reload this page. The token below works either way.'
                   : 'One moment.'}
             </p>
           </div>
@@ -1680,7 +1680,7 @@ function AccountTab() {
         {showDeleteZone && (
           <div className="px-5 pb-5 bg-[#FFF1F2] space-y-3 border-t border-[#FECDD3]">
             <p className="text-[12px] text-[#BE123C] pt-4">
-              This permanently removes your Vidora account data. Your Supabase auth record will remain - contact support if you need it fully deleted.
+              This permanently removes your Plotfinch account data. Your Supabase auth record will remain - contact support if you need it fully deleted.
             </p>
             <label className="block text-[11px] text-[#BE123C] font-semibold mb-1">
               Type <code className="bg-white px-1 rounded border border-[#FECDD3]">DELETE</code> to confirm

@@ -1284,7 +1284,7 @@ test('a reel reopens from the library with its approved cover on mobile', async 
   await open.click()
   await setDetailsOpen(creator, 'Create cover')
   await expect(creator.getByAltText('Selected cover')).toHaveAttribute('src', cover!)
-  await expect(creator.getByRole('link', {name: 'Download', exact: true})).toHaveAttribute('download', 'vidora-short-retained-1.mp4')
+  await expect(creator.getByRole('link', {name: 'Download', exact: true})).toHaveAttribute('download', 'plotfinch-short-retained-1.mp4')
 })
 
 test('clip performance compares videos on the same channel and distinguishes pending data', async ({page}) => {

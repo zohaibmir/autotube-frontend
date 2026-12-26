@@ -141,7 +141,7 @@ for (const { plan, renders, balance, cost, allowed } of [
       failQuote = false
       await page.getByRole('button', { name: 'Retry quote' }).click()
     }
-    await expect(page.getByText(`Vidora charge: ${cost} credits`, { exact: false })).toBeVisible()
+    await expect(page.getByText(`Plotfinch charge: ${cost} credits`, { exact: false })).toBeVisible()
     if (plan === 'starter') {
       await expect(page.getByText('Not enough credits', { exact: true })).toBeVisible()
       await expect(page.getByText(/2-credit platform fee/)).toBeVisible()
@@ -302,7 +302,7 @@ test.describe('Free onboarding', () => {
     await mockApp(page, 'free')
     await page.route('**/api/user/api-keys**', route => route.fulfill({ json: { keys: { openai: true } } }))
     await page.goto('/app/settings?tab=api-keys')
-    await expect(page.getByText(/Free uses Vidora/)).toBeVisible()
+    await expect(page.getByText(/Free uses Plotfinch/)).toBeVisible()
     await expect(page.getByRole('link', { name: 'Compare Creator' })).toHaveAttribute('href', '/app/billing?upgrade=starter')
     await page.getByRole('button', { name: /OpenAI.*Saved/ }).click()
     await expect(page.getByRole('button', { name: 'Remove', exact: true })).toBeVisible()

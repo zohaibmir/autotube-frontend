@@ -27,6 +27,7 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       port: 5173,
+      strictPort: true,
       open: true,
       watch: {
         ignored: ['**/.vercel/**', '**/performance-results/**', '**/playwright-report/**'],
