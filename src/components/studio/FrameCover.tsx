@@ -202,6 +202,7 @@ export function FrameCover({ video, save, load, name, aiArtwork = false }: {
         {...quote.input, signature:quote.signature, attempt:crypto.randomUUID()}, {timeout:205000})
       await useArtwork(data.id, quote.input)
     } catch (e) {
+      setQuote(null)
       setError(apiErrorMessage(e, 'Generation could not be confirmed. Review previous results and provider history before retrying.'))
     } finally { setBusy(false) }
   }

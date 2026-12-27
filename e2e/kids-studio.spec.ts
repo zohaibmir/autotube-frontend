@@ -1125,6 +1125,15 @@ test('review, reopen and publish a saved portrait with recoverable attachments',
   })
   let saved = false
   let cover = ''
+  let artworkCalls = 0
+  await page.route('**/api/cinematic/frames/thumbnail/review', r =>
+    r.fulfill({json:{signature:'kids-art',credits:3,byok:false,quality:'medium',takes:[]}}))
+  await page.route('**/api/cinematic/frames/thumbnail/generate', r => {
+    artworkCalls++
+    return r.fulfill({json:{id:'kids-artwork'}})
+  })
+  await page.route('**/api/cinematic/frames/kids-artwork', r =>
+    r.fulfill({contentType:'image/jpeg',body:Buffer.from(cover.split(',')[1], 'base64')}))
   await page.route('**/api/promo/animated/generations?**', r => r.fulfill({json: {generations: [
     {gen_id: 'wide', title: 'School', status: 'media_ready', purpose: 'movie'},
   ]}}))
@@ -1182,11 +1191,19 @@ test('review, reopen and publish a saved portrait with recoverable attachments',
   await page.getByRole('button', {name: 'Save cover for upload'}).click()
   await expect(page.getByRole('button', {name: 'Cover saved'})).toBeVisible()
   expect(cover).toBe(firstCover)
+  await page.getByRole('button', {name:'Review AI artwork cost'}).click()
+  await expect(page.getByText('One medium-quality image · 3 credits.')).toBeVisible()
+  expect(artworkCalls).toBe(0)
+  await page.getByRole('button', {name:'Generate AI artwork · 3 credits'}).click()
+  await expect(page.getByRole('button', {name:'AI artwork',exact:true})).toBeVisible()
+  expect(cover).toBe(firstCover)
+  await page.getByRole('button', {name:'Save cover for upload'}).click()
+  await expect(page.getByRole('button', {name:'Cover saved'})).toBeVisible()
   await page.getByRole('button', {name: 'Compare suggested frames'}).click()
   for (const label of ['Opening', 'Middle', 'Ending']) {
     await expect(page.getByRole('button', {name: new RegExp(`^${label} ·`)})).toBeVisible()
   }
-  await page.getByRole('button', {name: /^Review /}).click()
+  await page.getByRole('button', {name: /^Review Picture/}).click()
   await setDetailsOpen(page, 'Time captions to the recording')
   await makeReel.click()
   await expect(page.getByRole('spinbutton', {name: 'Start (seconds)', exact: true})).toBeFocused()
