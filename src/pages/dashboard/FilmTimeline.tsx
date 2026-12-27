@@ -10,6 +10,7 @@ import { useAuthStore } from '@store/auth'
 import { useLibrary } from './CinematicCast'
 import { Picture } from './VisualBoard'
 import type { Project } from './CinematicPage'
+import AssetDrawer from '@components/studio/AssetDrawer'
 
 type Props = {
   film: Project
@@ -242,11 +243,15 @@ function Publish({id,film}:{id:string;film:Project}){
   const [title,setTitle]=useState(film.title||'')
   const [description,setDescription]=useState(film.idea||'')
   const [rights,setRights]=useState(false)
+  const [drawer,setDrawer]=useState(false)
   const send=useMutation({mutationFn:async()=>(await apiClient.post<{asset:{public_id:string};existing:boolean}>(
     '/api/cinematic/animation/exports/'+id+'/library',{title:title.trim(),description,rights_confirmed:rights})).data})
-  if(send.data)return <p className="rounded-lg bg-emerald-50 p-3 text-emerald-900" role="status">
-    {send.data.existing?'Already in your library. ':'Added to your library. '}
-    <Link className="font-semibold underline" to={'/app/studio?asset='+send.data.asset.public_id}>Schedule or publish it in Studio →</Link></p>
+  if(send.data)return <div className="space-y-2 rounded-lg bg-emerald-50 p-3 text-emerald-900">
+    <p role="status">{send.data.existing?'Already in your library.':'Added to your library.'}</p>
+    <button className="font-semibold underline" onClick={()=>setDrawer(true)}>Create cover and review YouTube upload</button>
+    <Link className="block underline" to={'/app/studio?asset='+send.data.asset.public_id}>Open in Studio library →</Link>
+    {drawer&&<AssetDrawer publicId={send.data.asset.public_id} onClose={()=>setDrawer(false)}/>}
+  </div>
   return <details className="space-y-2 rounded-lg border p-3">
     <summary className="cursor-pointer font-semibold">Publish this film to YouTube or social</summary>
     <label className="block">Title<input className={input} maxLength={100} value={title} onChange={e=>setTitle(e.target.value)}/></label>

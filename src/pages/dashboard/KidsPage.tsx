@@ -1404,7 +1404,7 @@ function PortraitPublishPanel({genId, version, item, video, channels, title, sou
       </div>}
       {!review.data?.cover && <p className="text-xs text-neutral-600">Cover · YouTube chooses a frame unless you save one below.</p>}
       {review.data?.cover && <img className="max-h-28 rounded" alt="Cover selected for this portrait upload" src={review.data.cover} />}
-      <FrameCover video={video} name={item.id} load={async () => review.data?.cover ?? null} save={async image => {
+      <FrameCover video={video} name={item.id} aiArtwork load={async () => review.data?.cover ?? null} save={async image => {
         const saved = await kidsApi.portraitCover(genId, version, item.id, image)
         queryClient.setQueryData(key, {...review.data, cover: image, cover_revision: saved.cover_revision})
       }} />
@@ -3781,19 +3781,18 @@ function PublishForm({
         <TeachingGraphicsEditor key={sourceVersion} genId={genId} sourceVersion={sourceVersion}
           duration={previewDuration} player={player} onOpen={onNewEpisode}
           saved={genData.result?.teaching_graphics?.output === sourceVersion ? genData.result?.teaching_graphics.cues : undefined} />}
-      {workspace === 'clips' && previewUrl && genData.status === 'media_ready' && <FrameCover key={`cover-${previewUrl}`} video={player} name={genId}
+      {workspace === 'clips' && previewUrl && genData.status === 'media_ready' && <FrameCover key={`cover-${previewUrl}`} video={player} name={genId} aiArtwork
         load={() => kidsApi.loadCover(genId, sourceVersion)}
         save={image => kidsApi.saveCover(genId, genData.result?.video?.path, image)} />}
       {workspace === 'publish' && previewUrl && sourceVersion && genData.status === 'media_ready' && <section className="space-y-2 rounded-md border bg-white p-3">
         <div>
-          <p className="text-sm font-medium">Thumbnail from the animation</p>
+          <p className="text-sm font-medium">Thumbnail for your video</p>
           <p className="mt-1 text-xs text-neutral-600">
-            Kling provides the rendered video, not a separate cover image. Compare frames from this exact cut,
-            choose one with a clear character and action, then save it for upload. If you skip this, YouTube
-            chooses a frame automatically.
+            Compare frames from this cut or use a selected frame as a reference for AI artwork.
+            Review character consistency and save your choice for upload.
           </p>
         </div>
-        <FrameCover key={`publish-cover-${sourceVersion}`} video={player} name={genId}
+        <FrameCover key={`publish-cover-${sourceVersion}`} video={player} name={genId} aiArtwork
           load={() => kidsApi.loadCover(genId, sourceVersion)}
           save={image => kidsApi.saveCover(genId, sourceVersion, image)} />
       </section>}

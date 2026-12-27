@@ -17,6 +17,7 @@ import { apiErrorMessage } from '@lib/apiError'
 import { useToast } from '@components/Toast'
 import { useChannels } from '@hooks/useJobs'
 import StatusChip from '@components/studio/StatusChip'
+import { FrameCover } from '@components/studio/FrameCover'
 import {
   formatBytes,
   formatDuration,
@@ -45,6 +46,7 @@ export default function AssetDrawer({
 
   const asset = data?.asset
   const titleRef = useRef<HTMLInputElement>(null)
+  const playerRef = useRef<HTMLVideoElement>(null)
   const previouslyFocused = useRef<HTMLElement | null>(null)
 
   const [title, setTitle] = useState('')
@@ -56,7 +58,9 @@ export default function AssetDrawer({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null)
   const [generatingThumb, setGeneratingThumb] = useState(false)
+  const [coverVersion, setCoverVersion] = useState(0)
   const [privacy, setPrivacy] = useState<'public' | 'unlisted' | 'private'>('public')
+  const [audience, setAudience] = useState<'' | 'kids' | 'not-kids'>('')
   const [publishing, setPublishing] = useState(false)
   const [scheduling, setScheduling] = useState(false)
   const [scheduleInput, setScheduleInput] = useState('')
@@ -101,7 +105,7 @@ export default function AssetDrawer({
     return () => window.clearInterval(timer)
   }, [publication?.status, refetch])
 
-  // Reset the form when a different asset opens, or the server value changes after a save.
+  // Thumbnail-only updates must not discard unsaved metadata.
   useEffect(() => {
     if (!asset) return
     setTitle(asset.title ?? '')
@@ -110,7 +114,7 @@ export default function AssetDrawer({
     setChannelSlug(asset.channel_slug ?? '')
     setConfirmDiscard(false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [asset?.public_id, asset?.updated_at])
+  }, [asset?.public_id, asset?.title, asset?.description, asset?.channel_slug, asset?.tags?.join('\0')])
 
   // Sync the schedule field with the server's scheduled publication (if any): pre-fill the input
   // so the creator can edit or clear a scheduled time, and clear it when nothing is scheduled.
@@ -291,6 +295,60 @@ export default function AssetDrawer({
     }
   }
 
+  const loadCover = async (): Promise<string | null> => {
+    if (!thumbnailUrl) return null
+    const response = await apiClient.get(
+      `/api/studio/assets/${encodeURIComponent(publicId)}/thumbnail`, { responseType: 'blob' },
+    )
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => typeof reader.result === 'string'
+        ? resolve(reader.result) : reject(new Error('Could not read the cover.'))
+      reader.onerror = () => reject(new Error('Could not read the cover.'))
+      reader.readAsDataURL(response.data)
+    })
+  }
+
+  const saveCover = async (image: string) => {
+    await studioApi.saveThumbnail(publicId, image)
+    const preview = await studioApi.previewUrl(publicId)
+    if (!preview.thumbnail_url) throw new Error('The saved cover could not be loaded.')
+    const base = (apiClient.defaults.baseURL || '').replace(/\/$/, '')
+    setThumbnailUrl(`${base}${preview.thumbnail_url}`)
+    await queryClient.invalidateQueries({ queryKey: ['studio-assets'] })
+  }
+
+  const uploadCover = async (file: File) => {
+    setGeneratingThumb(true)
+    try {
+      if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 10_000_000) {
+        throw new Error('Choose a JPEG or PNG under 10 MB.')
+      }
+      const url = URL.createObjectURL(file)
+      try {
+        const image = new Image()
+        image.src = url
+        await image.decode()
+        const scale = Math.min(1, 1280 / Math.max(image.naturalWidth, image.naturalHeight))
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
+        canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
+        const context = canvas.getContext('2d')
+        if (!context) throw new Error('Could not prepare the cover in this browser.')
+        context.drawImage(image, 0, 0, canvas.width, canvas.height)
+        await saveCover(canvas.toDataURL('image/jpeg', 0.9))
+        setCoverVersion(version => version + 1)
+      } finally {
+        URL.revokeObjectURL(url)
+      }
+      toast.success('Cover saved for upload')
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Could not save this cover'))
+    } finally {
+      setGeneratingThumb(false)
+    }
+  }
+
   // ── Publish ────────────────────────────────────────────────────────────────
   // The blockers are computed before the click, never after: a disabled button with the reason
   // next to it beats a request that fails on the server (plan §15.4).
@@ -319,6 +377,7 @@ export default function AssetDrawer({
           description: description.trim(),
           tags: tags.split(',').map((t) => t.trim()).filter(Boolean).slice(0, 30),
           privacy_status: privacy,
+          made_for_kids: audience ? audience === 'kids' : undefined,
           scheduled_at: scheduledAt,
         })
         toast.success('Scheduled to publish')
@@ -340,6 +399,7 @@ export default function AssetDrawer({
         description: description.trim(),
         tags: tags.split(',').map((t) => t.trim()).filter(Boolean).slice(0, 30),
         privacy_status: privacy,
+        made_for_kids: audience ? audience === 'kids' : undefined,
       })
       toast.success('Publishing to YouTube…')
       await refetch()
@@ -409,7 +469,9 @@ export default function AssetDrawer({
             <div className="space-y-5">
               {previewUrl ? (
                 <video
+                  ref={playerRef}
                   src={previewUrl}
+                  crossOrigin="anonymous"
                   controls
                   preload="metadata"
                   className="aspect-video w-full rounded-md border border-[#E5E5E5] bg-black"
@@ -430,6 +492,8 @@ export default function AssetDrawer({
                   </div>
                 ))}
               </div>
+
+              {previewUrl && <FrameCover key={coverVersion} video={playerRef} load={loadCover} save={saveCover} name={publicId} aiArtwork/>}
 
               {/* Thumbnail: the cover image YouTube shows. Generate a frame; regenerate to re-pick. */}
               <div>
@@ -463,6 +527,15 @@ export default function AssetDrawer({
                     No thumbnail yet
                   </div>
                 )}
+                <label className="mt-2 block text-[12px] text-[#525252]">
+                  Upload your own cover (JPEG or PNG)
+                  <input type="file" accept="image/jpeg,image/png" disabled={generatingThumb}
+                    className="mt-1 block max-w-full text-xs" onChange={(event) => {
+                      const file = event.target.files?.[0]
+                      if (file) void uploadCover(file)
+                      event.target.value = ''
+                    }}/>
+                </label>
               </div>
 
               <div>
@@ -581,6 +654,9 @@ export default function AssetDrawer({
                         Watch <ExternalLink size={11} strokeWidth={1.8} />
                       </a>
                     </div>
+                    {publication.last_error && <p role="alert" className="text-[12px] text-[#B45309]">
+                      {publication.last_error}
+                    </p>}
                     {analyticsLoading ? (
                       <p className="text-[11px] text-[#A3A3A3]">Loading stats…</p>
                     ) : analytics?.available ? (
@@ -667,6 +743,16 @@ export default function AssetDrawer({
                         <option value="private">Private</option>
                       </select>
                     </div>
+
+                    <label className="block text-[12px] text-[#525252]">
+                      YouTube audience
+                      <select value={audience} onChange={(e) => setAudience(e.target.value as typeof audience)}
+                        className={`${fieldClass} bg-white`}>
+                        <option value="">Use channel settings / app default</option>
+                        <option value="kids">Made for kids</option>
+                        <option value="not-kids">Not made for kids</option>
+                      </select>
+                    </label>
 
                     <div>
                       <label htmlFor="asset-schedule" className="block text-[11px] font-medium uppercase tracking-wide text-[#A3A3A3] mb-1">

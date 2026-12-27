@@ -355,6 +355,104 @@ test('choose an earlier take and download without generation',async({page})=>{
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(391)
 })
 
+test('review a cinematic cover and explicitly publish the selected audience', async ({page}, testInfo) => {
+  const {execFileSync} = await import('node:child_process')
+  const {readFileSync} = await import('node:fs')
+  const fixture = testInfo.outputPath('cover-source.mp4')
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=10:duration=2',
+    '-c:v', 'libx264', '-an', fixture])
+  const media = readFileSync(fixture)
+  await page.route('**/api/auth/me', r => r.fulfill({json:{...user,role:'admin'}}))
+  await page.route('**/api/cinematic/animation/preferences', r => r.fulfill({json:{
+    access:{studio:true,hosted:true,admin:true,plan:'studio'},models:{},frame_options:{},
+  }}))
+  await page.addInitScript(() => {
+    const shot = {action:'Walk', framing:'Wide', movement:'Hold', seconds:5, take:'take', frame:'frame', castIds:[], outfits:{}}
+    localStorage.setItem('cinematic:v1:studio-fixture', JSON.stringify([{
+      id:'film', title:'A little light', idea:'A fox and a light', look:'', continuity:'', format:'16:9', shots:[shot],
+    }]))
+  })
+  await page.route('**/api/channels', r => r.fulfill({json:{channels:[{slug:'film-channel',name:'Film channel'}]}}))
+  await page.route('**/api/cinematic/animation/exports', r => r.fulfill({json:{id:'job',status:'ready',progress:100}}))
+  await page.route('**/api/cinematic/animation/exports/job/video', r => r.fulfill({contentType:'video/mp4',body:media}))
+  await page.route('**/api/cinematic/animation/exports/job/library', r => r.fulfill({json:{asset:{public_id:'film-asset'},existing:false}}))
+  let cover = ''
+  let coverSaves = 0
+  let artRequests = 0
+  const publications: Record<string, unknown>[] = []
+  let published = false
+  const asset = {public_id:'film-asset',title:'A little light',description:'Original',tags:[],status:'ready',
+    channel_slug:'film-channel',updated_at:'2026-01-01',created_at:'2026-01-01',kind:'video'}
+  await page.route('**/api/studio/assets/film-asset**', r => {
+    const path = new URL(r.request().url()).pathname
+    const method = r.request().method()
+    const headers = {'access-control-allow-origin':'*'}
+    if (path.endsWith('/preview-url')) return r.fulfill({json:{url:'/api/studio/assets/film-asset/file?token=test',
+      ...(cover ? {thumbnail_url:'/api/studio/assets/film-asset/thumbnail?token=test'} : {})}, headers})
+    if (path.endsWith('/file')) return r.fulfill({body:media,contentType:'video/mp4',headers})
+    if (path.endsWith('/thumbnail') && method === 'PUT') {
+      cover = r.request().postDataJSON().image
+      coverSaves++
+      return r.fulfill({json:{ok:true,asset},headers})
+    }
+    if (path.endsWith('/thumbnail')) return r.fulfill({body:Buffer.from(cover.split(',')[1], 'base64'),contentType:'image/jpeg',headers})
+    if (path.endsWith('/publications')) {
+      publications.push(r.request().postDataJSON())
+      published = true
+      return r.fulfill({json:{ok:true,publication:{status:'publishing'}},headers})
+    }
+    return r.fulfill({json:{ok:true,asset,publications:published ? [{
+      status:'published',external_id:'video-id',last_error:'Video uploaded, but YouTube did not confirm the thumbnail.',
+    }] : []},headers})
+  })
+  await page.route('**/api/cinematic/frames/thumbnail/review', r =>
+    r.fulfill({json:{signature:'art-quote',credits:2,byok:false,quality:'high',takes:[]}}))
+  await page.route('**/api/cinematic/frames/thumbnail/generate', r => {
+    artRequests++
+    expect(r.request().postDataJSON()).toMatchObject({signature:'art-quote',direction:'Warm forest'})
+    return r.fulfill({json:{id:'art'}})
+  })
+  await page.route('**/api/cinematic/frames/art', r =>
+    r.fulfill({body:Buffer.from(cover.split(',')[1], 'base64'),contentType:'image/jpeg'}))
+
+  await page.goto('/app/cinematic')
+  await page.getByText('Edit timeline').click()
+  await page.getByRole('button',{name:'Preview film · No credits'}).click()
+  await page.getByText('Publish this film to YouTube or social').click()
+  await page.getByRole('checkbox',{name:/I hold the rights/}).check()
+  await page.getByRole('button',{name:'Add to library'}).click()
+  await page.getByRole('button',{name:'Create cover and review YouTube upload'}).click()
+  const drawer = page.getByRole('dialog')
+  await drawer.getByLabel('Description').fill('A fox follows a little light.')
+  await drawer.getByText('Create cover',{exact:true}).click()
+  await expect.poll(() => drawer.locator('video').evaluate((node:HTMLVideoElement) => node.readyState)).toBeGreaterThanOrEqual(2)
+  await drawer.getByRole('button',{name:'Use current frame'}).click()
+  await drawer.getByRole('button',{name:'Save cover for upload'}).click()
+  await expect(drawer.getByRole('button',{name:'Cover saved'})).toBeVisible()
+  expect(cover).toMatch(/^data:image\/jpeg;base64,/)
+  await drawer.getByLabel('Artwork direction (optional)').fill('Warm forest')
+  await drawer.getByRole('button',{name:'Review AI artwork cost'}).click()
+  await expect(drawer.getByText('One high-quality image · 2 credits.')).toBeVisible()
+  expect(artRequests).toBe(0)
+  await drawer.getByRole('button',{name:'Generate AI artwork · 2 credits'}).click()
+  await expect(drawer.getByRole('button',{name:'AI artwork',exact:true})).toBeVisible()
+  expect(coverSaves).toBe(1)
+  await drawer.getByRole('button',{name:'Save cover for upload'}).click()
+  await expect.poll(() => coverSaves).toBe(2)
+  await drawer.getByLabel('Upload your own cover (JPEG or PNG)').setInputFiles({
+    name:'cover.png',mimeType:'image/png',
+    buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64'),
+  })
+  await expect(page.getByText('Cover saved for upload',{exact:true})).toBeVisible()
+  await expect(drawer.getByLabel('Description')).toHaveValue('A fox follows a little light.')
+  await drawer.getByLabel('YouTube audience').selectOption('not-kids')
+  expect(publications).toHaveLength(0)
+  await drawer.getByRole('button',{name:'Publish now'}).click()
+  await expect.poll(() => publications.length).toBe(1)
+  expect(publications[0]).toMatchObject({description:'A fox follows a little light.',made_for_kids:false,channel_slug:'film-channel'})
+  await expect(drawer.getByText('Video uploaded, but YouTube did not confirm the thumbnail.')).toBeVisible()
+})
+
 test('mobile timeline saves audio and transitions and invalidates a changed mix',async({page})=>{
   await page.setViewportSize({width:390,height:844})
   await page.route('**/api/auth/me',r=>r.fulfill({json:{...user,role:'admin'}}))

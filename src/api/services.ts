@@ -2397,6 +2397,13 @@ export const studioApi = {
     return response.data
   },
 
+  saveThumbnail: async (publicId: string, image: string) => {
+    const response = await apiClient.put(
+      `/api/studio/assets/${encodeURIComponent(publicId)}/thumbnail`, { image },
+    )
+    return response.data
+  },
+
   // POST /api/studio/assets/{public_id}/publications → { ok, job_id, publication }
   // Durable: `publishing` → `published` (with external_id) or `failed` (with last_error). 409 when
   // the asset is already publishing or already published.
@@ -2409,6 +2416,7 @@ export const studioApi = {
       description?: string
       tags?: string[]
       privacy_status?: 'public' | 'unlisted' | 'private'
+      made_for_kids?: boolean
       scheduled_at?: string
     },
   ) => {

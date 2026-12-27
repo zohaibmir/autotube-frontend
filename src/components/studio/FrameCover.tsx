@@ -2,9 +2,12 @@ import { useState, type RefObject } from 'react'
 import { composeThumbnail, defaultOverlayForAspect, type OverlayPosition } from '@lib/thumbnailOverlay'
 import { apiErrorMessage } from '@lib/apiError'
 import { useAuthStore } from '@store/auth'
+import apiClient from '@api/client'
 
 type CoverStyling = {color: string; position: OverlayPosition | ''}
 type CoverCandidate = {image: string; label: string; styling?: CoverStyling}
+type ArtworkInput = {reference: string; direction: string; portrait: boolean}
+type ArtworkQuote = {signature: string; credits: number; byok: boolean; quality: string; takes: string[]; input: ArtworkInput}
 
 const suggestedFrames = [
   {label: 'Opening', fraction: 0.15}, {label: 'Middle', fraction: 0.5}, {label: 'Ending', fraction: 0.85},
@@ -29,11 +32,12 @@ function seekFrame(player: HTMLVideoElement, time: number) {
   })
 }
 
-export function FrameCover({ video, save, load, name }: {
+export function FrameCover({ video, save, load, name, aiArtwork = false }: {
   video: RefObject<HTMLVideoElement | null>
   load: () => Promise<string | null>
   save: (image: string) => Promise<void>
   name: string
+  aiArtwork?: boolean
 }) {
   const owner = useAuthStore(state => state.user?.id)
   const preferenceKey = owner ? `vidora.cover-styling.${owner}` : undefined
@@ -56,6 +60,8 @@ export function FrameCover({ video, save, load, name }: {
   const saved = !!preview && savedImage === preview
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [direction, setDirection] = useState('')
+  const [quote, setQuote] = useState<ArtworkQuote | null>(null)
 
   const [loaded, setLoaded] = useState(false)
   const [duration, setDuration] = useState(0)
@@ -154,6 +160,51 @@ export function FrameCover({ video, save, load, name }: {
     catch (e) { setError(apiErrorMessage(e, 'Could not save this cover.')) }
     finally { setBusy(false) }
   }
+  async function reviewArtwork() {
+    if (!preview) return
+    const player = video.current
+    const input = {reference: preview, direction, portrait: !!player && player.videoHeight > player.videoWidth}
+    setBusy(true)
+    setError('')
+    setQuote(null)
+    try {
+      const {data} = await apiClient.post<Omit<ArtworkQuote, 'input'>>('/api/cinematic/frames/thumbnail/review', input)
+      setQuote({...data, input})
+    } catch (e) { setError(apiErrorMessage(e, 'Could not review the image cost.')) }
+    finally { setBusy(false) }
+  }
+
+  async function useArtwork(id: string, input: ArtworkInput) {
+    const response = await apiClient.get<Blob>(`/api/cinematic/frames/${encodeURIComponent(id)}`, {responseType:'blob'})
+    const image = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Could not read the artwork.'))
+      reader.onerror = () => reject(new Error('Could not read the artwork.'))
+      reader.readAsDataURL(response.data)
+    })
+    const style = defaultOverlayForAspect(input.portrait, headline)
+    style.fontSize = input.portrait ? 72 : 80
+    if (titleColor) style.color = titleColor
+    if (titlePosition) style.position = titlePosition
+    const composed = await composeThumbnail(image, style, input.portrait ? {w:720,h:1280} : {w:1280,h:720})
+    const styling = headline.trim() ? {color:titleColor, position:titlePosition} : undefined
+    setCandidates(items => [...items, {image:composed, label:'AI artwork', styling}])
+    setPreview(composed)
+    setQuote(null)
+  }
+
+  async function generateArtwork() {
+    if (!quote || quote.input.reference !== preview || quote.input.direction !== direction) return
+    setBusy(true)
+    setError('')
+    try {
+      const {data} = await apiClient.post<{id:string}>('/api/cinematic/frames/thumbnail/generate',
+        {...quote.input, signature:quote.signature, attempt:crypto.randomUUID()}, {timeout:205000})
+      await useArtwork(data.id, quote.input)
+    } catch (e) {
+      setError(apiErrorMessage(e, 'Generation could not be confirmed. Review previous results and provider history before retrying.'))
+    } finally { setBusy(false) }
+  }
   return <details onToggle={event => { if (event.currentTarget.open) void open() }} className="rounded border bg-white p-2 text-xs">
     <summary>Create cover</summary>
     <p className="my-2">Pause on a frame in the player above.</p>
@@ -176,6 +227,27 @@ export function FrameCover({ video, save, load, name }: {
         {Number.isFinite(duration) && duration > 0 && <button type="button" className="underline"
           onClick={() => void compareSuggestedFrames()}>Compare suggested frames</button>}
       </div>
+      {aiArtwork && <div className="space-y-2 rounded border p-2">
+        <p className="font-medium">Create AI artwork from your selected cover</p>
+        <p>The selected image is sent to OpenAI as a reference. Check character consistency before saving.</p>
+        <label className="block">Artwork direction (optional)<textarea value={direction} maxLength={500}
+          onChange={event => {setDirection(event.target.value); setQuote(null)}} className="block w-full rounded border p-1"
+          placeholder="Describe the mood, action and composition" /></label>
+        <button type="button" className="underline" disabled={!preview} onClick={() => void reviewArtwork()}>
+          Review AI artwork cost
+        </button>
+        {quote && quote.input.reference === preview && quote.input.direction === direction && <div className="space-y-2">
+          <p>One {quote.quality}-quality image · {quote.credits} credits{quote.byok ? ' · your OpenAI account is billed separately' : ''}.</p>
+          <button type="button" className="block underline" onClick={() => void generateArtwork()}>
+            Generate AI artwork · {quote.credits} credits
+          </button>
+          {quote.takes.length > 0 && <button type="button" className="block underline" onClick={() => {
+            setBusy(true); setError('')
+            void useArtwork(quote.takes[0], quote.input).catch(e => setError(apiErrorMessage(e, 'Could not load previous artwork.')))
+              .finally(() => setBusy(false))
+          }}>Use latest previous artwork</button>}
+        </div>}
+      </div>}
       {candidates.length > 1 && <div aria-label="Cover candidates" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {candidates.map(item => <div key={item.image} className="min-w-0">
           <button type="button" aria-pressed={preview === item.image}
