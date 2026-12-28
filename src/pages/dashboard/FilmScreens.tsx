@@ -1,4 +1,4 @@
-import {useState} from 'react'
+import {useLayoutEffect,useRef,useState} from 'react'
 import {useQuery} from '@tanstack/react-query'
 import apiClient from '@api/client'
 import {studioApi} from '@api/services'
@@ -33,7 +33,8 @@ function ScreenEditor({film,edit,side}:Props & {side:keyof Pair}){
     put(card())
   }
   const vertical=(film.delivery_format||film.format)==='9:16'
-  const options=clips.data?.assets.filter(a=>a.user_id===owner&&a.duration_s&&a.duration_s>=1&&a.width&&a.height)??[]
+  const options=clips.data?.assets?.filter(a=>a.user_id===owner&&a.duration_s&&a.duration_s>=1&&a.width&&a.height)??[]
+  const selected=options.find(a=>a.public_id===screen?.asset)
   return <section className="min-w-0 space-y-2 rounded-xl border bg-neutral-50 p-3">
     <label className="block font-medium">{label} screen
       <select className={field} value={choosing?'library':screen?.kind??''} onChange={e=>choose(e.target.value)}>
@@ -51,6 +52,10 @@ function ScreenEditor({film,edit,side}:Props & {side:keyof Pair}){
         {options.map(a=><option key={a.public_id} value={a.public_id}>{a.title||a.public_id} · {Math.floor(a.duration_s!)}s</option>)}
       </select>
       <p className="text-xs">{clips.isError?'Could not load videos.':choosing?'Upload in Studio first. Your selection changes only after you choose a video.':'Uses the first '+screen?.seconds+' seconds, including the clip’s own audio.'}</p>
+      {screen?.kind==='library'&&selected&&<label className="block text-xs">Clip length · {screen.seconds}s
+        <input aria-label={label+' clip length'} className="w-full" type="range" min={1} max={Math.min(30,Math.floor(selected.duration_s!))}
+          value={screen.seconds} onChange={event=>put({...screen,seconds:Number(event.target.value)})}/>
+      </label>}
       {choosing&&<button className={button} onClick={()=>setChoosing(false)}>Cancel selection</button>}
     </>}
     {!choosing&&screen?.kind==='plotfinch'&&<p>Animated logo and plotfinch.com · {vertical?'Vertical':'Widescreen'} · Includes sound</p>}
@@ -74,6 +79,11 @@ export function FilmScreens({film,edit}:Props){
   const [status,setStatus]=useState('')
   const [busy,setBusy]=useState(false)
   const channel=film.cast?.channel||''
+  const active=useRef<Props|null>(null)
+  useLayoutEffect(()=>{
+    active.current={film,edit}
+    return ()=>{active.current=null}
+  },[film,edit])
   async function preset(save:boolean){
     setBusy(true)
     const path='/api/cinematic/films/screens/preset?channel='+encodeURIComponent(channel)
@@ -83,7 +93,16 @@ export function FilmScreens({film,edit}:Props){
         setStatus('Preset saved. Use it on another film in this channel.')
       }else{
         const {data}=await apiClient.get<Pair|null>(path)
-        if(data){edit({opening:data.opening,closing:data.closing});setStatus('Preset applied. Check the text before export.')}
+        const now=active.current
+        if(!now||now.film.id!==film.id)return
+        if(now.film.opening!==film.opening||now.film.closing!==film.closing){
+          setStatus('Screens changed while loading. Your edits were kept.')
+          return
+        }
+        if(data&&'opening' in data&&'closing' in data){
+          now.edit({opening:data.opening,closing:data.closing})
+          setStatus('Preset applied. Check the text before export.')
+        }
         else setStatus('No saved preset yet.')
       }
     }catch{setStatus('Could not access the preset. Try again.')}

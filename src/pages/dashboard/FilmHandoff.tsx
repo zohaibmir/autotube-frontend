@@ -1,3 +1,4 @@
+import {useFilmVoices} from './FilmVoices'
 import {useState} from 'react'
 import {useMutation} from '@tanstack/react-query'
 import apiClient from '@api/client'
@@ -30,7 +31,55 @@ export function FilmHandoff({film}:{film:Project}){
 }
 
 type Report={duration:number;width:number;height:number;has_audio:boolean;issues:{kind:string;start:number;end:number;message:string}[]}
-export function TechnicalReview({exportId,seek}:{exportId:string;seek:(seconds:number)=>void}){
+function timecode(seconds:number){
+  const tenths=Math.round(seconds*10)
+  return Math.floor(tenths/600)+':'+((tenths%600)/10).toFixed(1).padStart(4,'0')
+}
+
+export function TechnicalReview({exportId,seek,film,starts,storyEnd}:{
+  exportId:string;seek:(seconds:number)=>void;film:Project;starts:number[];storyEnd:number
+}){
   const scan=useMutation({mutationFn:async()=>(await apiClient.post<Report>('/api/cinematic/animation/exports/'+exportId+'/inspect',undefined,{timeout:240000})).data})
-  return <section className="rounded-lg border p-3 space-y-2"><div className="flex flex-wrap items-center justify-between gap-2"><strong>Technical quality check</strong><button className={btn} disabled={scan.isPending} onClick={()=>scan.mutate()}>{scan.isPending?'Checking film…':scan.data?'Check again':'Scan finished film'}</button></div><p className="text-xs text-neutral-600">Check for unexpectedly black or held frames, missing audio and quiet sections. Intentional fades and silence may be flagged.</p>{scan.data&&<><p>{scan.data.width} × {scan.data.height} · {Math.round(scan.data.duration)} seconds · {scan.data.has_audio?'Audio present':'Silent'}</p>{!scan.data.issues.length&&<p className="text-green-700">No technical concerns detected.</p>}{scan.data.issues.map((item,i)=><div className="rounded border p-2" key={i}><button className="underline" onClick={()=>seek(item.start)}>{item.start.toFixed(1)}–{item.end.toFixed(1)}s</button> · {item.message}</div>)}</>}{scan.isError&&<p role="alert">Could not inspect the finished film.</p>}</section>
+  const {speakers}=useFilmVoices(film)
+  const roles=new Map<number,number[]>()
+  film.shots.forEach((shot,index)=>{
+    for(const id of new Set((shot.lines??[]).filter(l=>l.text.trim()).map(l=>l.speaker))){
+      roles.set(id,[...(roles.get(id)??[]),index])
+    }
+  })
+  const repeated=[...roles].filter(([,indices])=>indices.length>1)
+  function section(at:number){
+    if(film.closing&&at>=storyEnd)return 'Closing screen'
+    if(at<starts[0])return 'Opening screen'
+    return 'Shot '+starts.filter(start=>start<=at).length
+  }
+  return <section className="rounded-lg border p-3 space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <strong>Technical quality check</strong>
+      <button className={btn} disabled={scan.isPending} onClick={()=>scan.mutate()}>{scan.isPending?'Checking film…':scan.data?'Check again':'Scan finished film'}</button>
+    </div>
+    <p className="text-xs text-neutral-600">Check for black or held frames, missing audio and quiet sections. Intentional fades and silence may be flagged. Play from one second before each finding. No credits used.</p>
+    {scan.data&&<>
+      <p>{scan.data.width} × {scan.data.height} · {Math.round(scan.data.duration)} seconds · {scan.data.has_audio?'Audio present':'Silent'}</p>
+      {!scan.data.issues.length&&<p className="text-green-700">No technical concerns detected.</p>}
+      {scan.data.issues.map((item,i)=>{
+        const first=section(item.start),last=section(Math.max(item.start,item.end-.001))
+        return <div className="rounded border p-2" key={i}>
+          <button className="underline" onClick={()=>seek(Math.max(0,item.start-1))}>
+            {first}{first!==last?' – '+last:''} · {timecode(item.start)}–{timecode(item.end)}
+          </button>
+          <p>{item.message}</p>
+        </div>
+      })}
+    </>}
+    {scan.isError&&<p role="alert">Could not inspect the finished film.</p>}
+    {!!repeated.length&&<details className="space-y-2 border-t pt-2">
+      <summary className="cursor-pointer font-medium">Compare voices across shots</summary>
+      <p className="text-xs">Play each shot with planned dialogue. Listen for changes in accent, pitch and pace. Speaker identity is checked by ear.</p>
+      {repeated.map(([id,indices])=><div key={id}>
+        <strong>{speakers.find(s=>s.id===id)?.name??'Character '+id}</strong>
+        <div className="flex flex-wrap gap-2">{indices.map(i=><button key={i} className={btn} onClick={()=>seek(starts[i])}>Play shot {i+1} · {timecode(starts[i])}</button>)}</div>
+      </div>)}
+    </details>}
+  </section>
 }

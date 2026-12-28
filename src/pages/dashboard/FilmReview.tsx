@@ -9,6 +9,29 @@ type Finding={shot:number;category:string;severity:'review'|'minor';observation:
 type Review={opening_line?:string;caption_ideas?:{shot:number;text:string}[];summary:string;findings:Finding[];images?:string[]}
 const button='rounded-lg border border-neutral-300 px-3 py-2 text-sm disabled:opacity-50'
 
+// Only planned content is available here. Never infer silence in generated or recorded audio.
+function DialogueGaps({film,select}:{film:Project;select:(index:number)=>void}){
+  const gaps:{first:number;last:number;seconds:number}[]=[]
+  film.shots.forEach((s,i)=>{
+    const start=s.trim_start??0
+    const end=s.seconds-(s.trim_end??0)
+    if(s.recording||s.lines?.some(line=>line.text.trim())||
+      s.captions?.some(c=>c.text.trim()&&c.start<end&&c.end>start))return
+    const gap=gaps[gaps.length-1]
+    if(gap&&gap.last===i-1){gap.last=i;gap.seconds+=end-start}
+    else gaps.push({first:i,last:i,seconds:end-start})
+  })
+  const long=gaps.filter(g=>g.seconds>=15)
+  if(!long.length)return null
+  return <details className="rounded-lg border p-3 text-sm">
+    <summary className="cursor-pointer">Story pacing · {long.length} {long.length===1?'stretch':'stretches'} without planned dialogue or captions</summary>
+    <p className="my-2 text-xs">These sections run at least 15 seconds. Keep the quiet if the action tells the story. This checks the plan, not the soundtrack.</p>
+    <div className="flex flex-wrap gap-2">{long.map(g=><button key={g.first} className={button} onClick={()=>select(g.first)}>
+      {g.first===g.last?'Shot '+(g.first+1):'Shots '+(g.first+1)+'–'+(g.last+1)} · {g.seconds}s
+    </button>)}</div>
+  </details>
+}
+
 export default function FilmReview({film,index,select,edit,visual=false}:{film:Project;edit?:(patch:Partial<Project>)=>void;index:number;select:(index:number)=>void;visual?:boolean}){
   const [dismissed,setDismissed]=useState<number[]>([])
   const [ideas,setIdeas]=useState<Record<number,string>>({})
@@ -29,11 +52,12 @@ export default function FilmReview({film,index,select,edit,visual=false}:{film:P
   return <section className="app-surface rounded-xl p-4 space-y-3" aria-label={visual?'Visual consistency review':'AI story review'}>
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div><h2 className="font-semibold">{visual?`Visual consistency · Shot ${index+1}`:'AI story review'}</h2>
-        <p className="text-xs text-neutral-600">{visual?'Compare selected artwork, references and sampled take frames for possible visual drift.':'Review story, pacing, action handoffs and the ending before rendering.'}</p></div>
+        <p className="text-xs text-neutral-600">{visual?'Compare the previous take’s ending with this shot, its references and sampled frames.':'Review story, pacing, action handoffs and the ending before rendering.'}</p></div>
       <button className={button} disabled={!ready||review.isPending} onClick={()=>{
         if(confirm('Run one AI review using your configured AI model? This uses utility credits or your own key.'))review.mutate(snapshot)
       }}>{review.isPending?'Reviewing…':data?'Review again':visual?'Review selected shot':'Review story'}</button>
     </div>
+    {!visual&&<DialogueGaps film={film} select={select}/>}
     {review.isError&&current&&<p role="alert" className="text-sm text-red-700">{typeof (review.error as any)?.response?.data?.detail==='string'?(review.error as any).response.data.detail:'Review failed. Check your AI model settings and selected assets.'}</p>}
     {review.data&&!current&&<p className="text-xs text-amber-800">The draft changed. Run a fresh review when ready.</p>}
     {data&&<div className="space-y-2">

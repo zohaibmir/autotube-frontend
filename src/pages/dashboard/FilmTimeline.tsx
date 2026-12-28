@@ -8,7 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import apiClient from '@api/client'
 import { musicApi } from '@api/services'
 import { useAuthStore } from '@store/auth'
-import { useLibrary } from './CinematicCast'
+import {useFilmVoices} from './FilmVoices'
 import { Picture } from './VisualBoard'
 import type { Project } from './CinematicPage'
 import {sameFilmContent} from './filmInputs'
@@ -273,7 +273,15 @@ function Mixer({film,index,select,edit,update}:Props){
       <video ref={player} src={url} controls playsInline className="max-h-96 w-full rounded-lg bg-black"
         onTimeUpdate={e=>setPlaying(e.currentTarget.currentTime>=seconds+(film.opening?.seconds??0)?-1:starts.filter(s=>s<=e.currentTarget.currentTime).length-1)} onEnded={()=>setPlaying(-1)}/>
       <a className="inline-block underline" href={url} download={(film.title||'Storyboard')+'.mp4'}>Download {audio?'final mix':film.native_audio===false?'silent cut':'film'}</a>
-      <TechnicalReview key={preview.data.id+'-technical'} exportId={preview.data.id} seek={seconds=>{if(player.current)player.current.currentTime=seconds}}/>
+      <TechnicalReview key={preview.data.id+'-technical'} exportId={preview.data.id}
+        film={film} starts={starts} storyEnd={seconds+(film.opening?.seconds??0)}
+        seek={seconds=>{
+          const video=player.current
+          if(!video)return
+          video.currentTime=seconds
+          video.scrollIntoView({block:'center'})
+          void video.play().catch(()=>video.focus())
+        }}/>
       <ReviewLinks key={preview.data.id} exportId={preview.data.id}/>
       <Publish key={preview.data.id} id={preview.data.id} film={film}/>
       {admin&&<Feature key={'sample-'+preview.data.id} id={preview.data.id} film={film}/>}
@@ -453,11 +461,10 @@ function SoundDirector({film,edit,seconds}:Pick<Props,'film'|'edit'>&{seconds:nu
 function DialogueEditor({film,index,update}:Pick<Props,'film'|'index'|'update'>){
   const owner=useAuthStore(s=>s.user?.id)
   const cache=useQueryClient()
-  const profiles=useLibrary(film.cast?.channel??'')
-  const cast=(profiles.data??[]).filter(p=>film.cast?.members.some(m=>m.id===p.id))
+  const {speakers:cast}=useFilmVoices(film)
   const lines=film.shots[index].lines??[]
   const seconds=film.shots[index].seconds
-  const dialogueKey=JSON.stringify([index,seconds,lines])
+  const dialogueKey=JSON.stringify([index,seconds,lines,film.reference_version,film.steady_dialogue,film.steady_dialogue&&film.shots.map(s=>s.lines)])
   let previous=0
   let first=0
   const invalidTiming=[...lines.map(l=>l.start),seconds].some((start,i)=>{
@@ -486,10 +493,10 @@ function DialogueEditor({film,index,update}:Pick<Props,'film'|'index'|'update'>)
         <div className="grid gap-2 sm:grid-cols-3">
           <label>Speaker {i+1}<select className={input} value={line.speaker} onChange={e=>change(i,{speaker:Number(e.target.value)})}>
             {!cast.some(p=>p.id===line.speaker)&&<option disabled value={line.speaker}>Missing speaker</option>}
-            {cast.map(p=><option key={p.id} value={p.id}>{p.profile_name}{!p.voice_assignments?.[p.profile_name]?' · Assign voice':''}</option>)}
+            {cast.map(p=><option key={p.id} value={p.id}>{p.name}{!p.elevenlabs?' · Assign voice':''}</option>)}
           </select></label>
-          <label>Delivery<select className={input} value={line.delivery} onChange={e=>change(i,{delivery:e.target.value})}>
-            {['natural','calm','animated','dramatic'].map(d=><option key={d}>{d}</option>)}</select></label>
+          {film.steady_dialogue?<p className="self-center text-xs">Steady delivery · Film setting</p>:<label>Delivery<select className={input} value={line.delivery} onChange={e=>change(i,{delivery:e.target.value})}>
+            {['natural','calm','animated','dramatic'].map(d=><option key={d}>{d}</option>)}</select></label>}
           <label>Speed · {line.speed}×<input className="block w-full" type="range" min={0.7} max={1.2} step={0.05} value={line.speed} onChange={e=>change(i,{speed:Number(e.target.value)})}/></label>
         </div>
         <label className="block">Line {i+1} start (seconds)

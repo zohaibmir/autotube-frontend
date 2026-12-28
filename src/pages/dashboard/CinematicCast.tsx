@@ -16,7 +16,7 @@ type Profile = {
   voice_assignments?:Record<string,string>
   kling_voice_id?:string
 }
-export type FilmCast = {channel:string; members:{id:number; outfit:string}[]}
+export type FilmCast = {channel:string; members:{id:number; outfit:string; voice_direction?:string}[]}
 const input = 'mt-1 block w-full rounded-lg border border-neutral-300 bg-white p-2 text-sm'
 const btn = 'rounded-lg border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50'
 

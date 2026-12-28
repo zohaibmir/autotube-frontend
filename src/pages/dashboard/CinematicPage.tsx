@@ -1,3 +1,4 @@
+import {FilmVoices,useFilmVoices} from './FilmVoices'
 import CameraControls, {type Blocking} from './CameraControls'
 import CinematicProps from './CinematicProps'
 import CharacterContinuity from './CharacterContinuity'
@@ -105,7 +106,7 @@ function project(template?:number) {
     format:'9:16', shots: starter ? starter.scenes.map(shot) : [shot()],
   }
 }
-export type Project = ReturnType<typeof project> & {opening?:import('./FilmScreens').Screen|null;closing?:import('./FilmScreens').Screen|null;cloud_revision?:number;delivery_format?:""|"9:16"|"16:9";reframe?:"fit"|"fill";burn_captions?:boolean;series_id?:string;series_title?:string;episode_number?:number;previous_episode?:string;reference_version?:string;props?:string;relationships?:string;cast?:FilmCast;location?:string;music?:string;ambience?:string;ambience_db?:number;score_prompt?:string;native_audio?:boolean;music_db?:number;voice_db?:number;grade?:string;letterbox?:boolean;resolution?:'720p'|'1080p';ending?:'cut'|'fade'}
+export type Project = ReturnType<typeof project> & {steady_dialogue?:boolean;opening?:import('./FilmScreens').Screen|null;closing?:import('./FilmScreens').Screen|null;cloud_revision?:number;delivery_format?:""|"9:16"|"16:9";reframe?:"fit"|"fill";burn_captions?:boolean;series_id?:string;series_title?:string;episode_number?:number;previous_episode?:string;reference_version?:string;props?:string;relationships?:string;cast?:FilmCast;location?:string;music?:string;ambience?:string;ambience_db?:number;score_prompt?:string;native_audio?:boolean;music_db?:number;voice_db?:number;grade?:string;letterbox?:boolean;resolution?:'720p'|'1080p';ending?:'cut'|'fade'}
 const field = 'mt-1 w-full rounded-lg border border-neutral-300 bg-white p-2 text-sm text-neutral-900'
 const button = 'rounded-lg border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-40'
 const time = (s:number) => [Math.floor(s/60),s%60].map(n=>String(n).padStart(2,'0')).join(':')
@@ -215,6 +216,7 @@ function Editor({storage}:{storage:string}) {
   }
   const cast = current.cast ?? {channel:'',members:[]}
   const library = useLibrary(cast.channel)
+  const {speakers:voiceProfiles}=useFilmVoices(current)
   const shots = current.shots
   const active = shots[index]
   const assigned = active.castIds ?? []
@@ -394,6 +396,7 @@ function Editor({storage}:{storage:string}) {
           return {...s,outfits,blocking,castIds:(s.castIds??[]).filter(n=>n!==id)}
         })})
     }}/>
+    {studio&&<FilmVoices film={current} edit={edit} openShot={i=>guide.go('action',i)}/>}
     {!locked&&<CinematicProps key={current.id+':'+index} film={current} index={index} update={update}/>}
     {!locked&&<CharacterContinuity film={current} index={index} select={select} edit={edit} update={update}/>}
     {!locked&&<FilmBible key={"FilmBible-"+current.id} film={current} apply={reference_version=>save(latest.current.map(p=>p.id===current.id?{...p,reference_version}:p))}/> }
@@ -489,7 +492,7 @@ function Editor({storage}:{storage:string}) {
         <CameraControls key={current.id+':'+index} shot={active} update={update} actors={cast.members.filter(m=>assigned.includes(m.id)).map(m=>({id:m.id,name:library.data?.find(p=>p.id===m.id)?.profile_name??'Character'}))}/>
         <label className="block">Sound direction<input className={field} value={active.sound} onChange={e=>update({sound:e.target.value})}/></label>
         <ShotDialogue shot={active} preferred={assigned} update={update}
-          speakers={cast.members.flatMap(m=>{const p=library.data?.find(item=>item.id===m.id);return p?[{id:p.id,name:p.profile_name,slow:slowVoice(p.continuity_notes)}]:[]})}/>
+          speakers={cast.members.flatMap(m=>{const p=voiceProfiles.find(v=>v.id===m.id);return p?[{id:p.id,name:p.name,slow:slowVoice('Voice direction: '+(m.voice_direction?.trim()||p.direction))}]:[]})}/>
         <label className="block">Shot length<select className={field} value={active.seconds} onChange={e=>update({seconds:Number(e.target.value)})}>{lengths.map(n=><option key={n} value={n}>{n} seconds{modelDurations&&!modelDurations.includes(n)?" · incompatible with default model":""}</option>)}</select></label>
       </section>
     </div>

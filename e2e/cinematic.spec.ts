@@ -824,7 +824,7 @@ test('mobile timeline saves audio and transitions and invalidates a changed mix'
   await page.route('**/api/auth/me',r=>r.fulfill({json:{...user,role:'admin'}}))
   await page.addInitScript(()=>{
     const key='cinematic:v1:studio-fixture'
-    const shot={action:'Walk',framing:'Wide',movement:'Hold',seconds:5,sound:'Wind',take:'selected',castIds:[],outfits:{}}
+    const shot={action:'Walk',framing:'Wide',movement:'Hold',seconds:5,sound:'Wind',take:'selected',lines:[{speaker:1,text:'Hello',delivery:'natural',speed:1}],castIds:[1],outfits:{}}
     if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify([{id:'mix',title:'Wind',idea:'',look:'',continuity:'',format:'9:16',shots:[shot,shot]}]))
   })
   await page.route('**/api/music/platform',r=>r.fulfill({json:{enabled:true,uploads_enabled:true,tracks:[{id:'m',title:'Blue sky',preview_url:'/api/music/platform/m/preview'}]}}))
@@ -897,6 +897,13 @@ test('mobile timeline saves audio and transitions and invalidates a changed mix'
   await page.getByText('Preview film · No credits').click()
   await expect(page.getByRole('link',{name:'Download final mix'})).toBeVisible()
   expect(modes).toEqual([true])
+  await page.route('**/api/cinematic/animation/exports/job/inspect',r=>r.fulfill({json:{
+    duration:10,width:1080,height:1920,has_audio:true,issues:[{kind:'quiet_audio',start:4,end:6,message:'Quiet audio interval.'}],
+  }}))
+  await page.getByText('Scan finished film').click()
+  await expect(page.getByText('Shot 1 – Shot 2 · 0:04.0–0:06.0')).toBeVisible()
+  await page.getByText('Compare voices across shots').click()
+  await expect(page.getByText('Play shot 2 · 0:05.0')).toBeVisible()
   await page.getByRole('button',{name:'Enable account autosave'}).click()
   await expect(page.getByText('All changes saved · account autosave')).toBeVisible()
   await expect(page.getByRole('link',{name:'Download final mix'})).toBeVisible()
@@ -1480,4 +1487,70 @@ test('film screens and editable story suggestions survive reload without renderi
   await page.getByText('Shot 1 captions',{exact:true}).click()
   await expect(page.getByRole('textbox',{name:'Caption 1',exact:true})).toHaveValue('The last bell fell silent.')
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(391)
+})
+
+test('film screens keep newer edits when a delayed preset arrives',async({page})=>{
+  let release!:()=>void
+  const wait=new Promise<void>(r=>{release=r})
+  await page.route('**/api/cinematic/films/screens/preset*',async route=>{
+    await wait
+    await route.fulfill({json:{opening:null,closing:null}})
+  })
+  await page.goto('/app/cinematic')
+  await page.getByText(/Story pacing ·/).click()
+  await expect(page.getByRole('button',{name:'Shots 1–6 · 30s'})).toBeVisible()
+  await page.getByText('Edit timeline').click()
+  await page.getByText('Opening & closing screens · 0s').click()
+  await page.getByRole('combobox',{name:'Opening screen'}).selectOption('card')
+  await page.getByRole('button',{name:'Apply preset',exact:true}).click()
+  await page.getByLabel('Opening title',{exact:true}).fill('Still writing')
+  release()
+  await expect(page.getByText('Screens changed while loading. Your edits were kept.')).toBeVisible()
+  await expect(page.getByLabel('Opening title',{exact:true})).toHaveValue('Still writing')
+})
+
+test('film screens use only owned Studio clips and preserve the chosen length',async({page})=>{
+  const clip={width:1280,height:720,duration_s:11.4,public_id:'mine',user_id:user.id,title:'Studio closer'}
+  await page.route('**/api/studio/assets?*',r=>r.fulfill({json:{ok:true,assets:[
+    clip,{...clip,public_id:'another',user_id:'other',title:'Another account'}
+  ]}}))
+  await page.goto('/app/cinematic')
+  await page.getByText('Edit timeline').click()
+  await page.getByText('Opening & closing screens · 0s').click()
+  await page.getByRole('combobox',{name:'Closing screen'}).selectOption('library')
+  const videos=page.getByLabel('Closing library video')
+  await expect(videos.locator('option')).toHaveCount(2)
+  await videos.selectOption('mine')
+  await expect(page.getByText('Opening & closing screens · 11s')).toBeVisible()
+  await page.getByLabel('Closing clip length').fill('6')
+  await page.reload()
+  await page.getByText('Edit timeline').click()
+  await page.getByText('Opening & closing screens · 6s').click()
+  await expect(page.getByLabel('Closing clip length')).toHaveValue('6')
+})
+
+test('film voices follow saved cast and retain film-specific direction across reloads',async({page})=>{
+  await page.setViewportSize({width:390,height:844})
+  await page.addInitScript(()=>{
+    const key='cinematic:v1:studio-fixture'
+    if(localStorage.getItem(key))return
+    const shot={action:'Walk',framing:'Wide',movement:'Hold',seconds:5,sound:'Wind',take:'',castIds:[1],outfits:{},lines:[{speaker:1,text:'Hello',delivery:'calm',speed:1}]}
+    localStorage.setItem(key,JSON.stringify([{id:'mix',title:'Wind',idea:'Walk home',look:'',continuity:'',format:'9:16',reference_version:'frozen',cast:{channel:'',members:[{id:1,outfit:''}]},shots:[shot,{...shot,recording:'upload:one'}]}]))
+  })
+  await page.route('**/api/character-profiles**',r=>r.fulfill({json:{profiles:[{id:1,profile_name:'Mage'}]}}))
+  await page.route('**/api/cinematic/animation/voice-plan',r=>r.fulfill({json:{speakers:[{id:1,name:'Aster',direction:'Low, calm',kling:true,elevenlabs:true}]}}))
+  await page.goto('/app/cinematic')
+  const panel=page.getByText(/Character voices · 1 speaking role/)
+  await panel.click()
+  const direction=page.getByLabel('Aster film voice direction')
+  await expect(direction).toHaveAttribute('placeholder','Low, calm')
+  await expect(page.getByText(/mixes recordings and native audio/)).toBeVisible()
+  await direction.fill('Warm and slow')
+  const steady=page.getByLabel(/Steady ElevenLabs delivery/)
+  await steady.check()
+  await expect.poll(()=>page.evaluate(()=>localStorage.getItem('cinematic:v1:studio-fixture'))).toContain('"steady_dialogue":true')
+  await page.reload()
+  await panel.click()
+  await expect(direction).toHaveValue('Warm and slow')
+  await expect(steady).toBeChecked()
 })
