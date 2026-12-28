@@ -13,6 +13,7 @@ import { apiErrorMessage } from '@lib/apiError'
 import { JobLifecycleBadge } from '@components/JobLifecycleBadge'
 import { JobPublicationPanel, useJobPublication } from '@components/JobPublicationPanel'
 import { JobSharePanel } from '@components/JobSharePanel'
+import AssetDrawer from '@components/studio/AssetDrawer'
 import type { CompanionShort, CompanionShortsSummary, JobLifecycle, YouTubeProcessingStatus } from '@/types/api'
 
 function useYouTubeStatus(jobId: string | undefined, videoId?: string | null, shortIndex?: number) {
@@ -374,7 +375,8 @@ export default function JobDetail() {
   const { jobId } = useParams<{ jobId: string }>()
   const { job: storedJob, isLoading, isError, refetch } = useJob(jobId)
   const isShort = /\[short\]/i.test(storedJob?.topic || '')
-  const showPublication = Boolean(storedJob && !isShort && (
+  const isCinematic = storedJob?.job_kind === 'cinematic'
+  const showPublication = Boolean(storedJob && !isShort && !isCinematic && (
     ['ready', 'done'].includes(storedJob.status)
       || (['error', 'interrupted'].includes(storedJob.status) && storedJob.progress >= 95)
   ))
@@ -384,9 +386,10 @@ export default function JobDetail() {
     ...storedJob, youtube_id: mainReceipt.youtube_id,
     youtube_url: `https://youtube.com/watch?v=${mainReceipt.youtube_id}`, upload_privacy: mainReceipt.privacy || storedJob.upload_privacy,
   } : storedJob
-  const youtubeStatus = useYouTubeStatus(jobId, job?.youtube_id)
+  const youtubeStatus = useYouTubeStatus(jobId, isCinematic ? undefined : job?.youtube_id)
   const { mutate: runAction, isPending: acting } = useJobAction()
   const [copied, setCopied] = useState(false)
+  const [filmDrawerOpen, setFilmDrawerOpen] = useState(false)
   const toast = useToast()
   const queryClient = useQueryClient()
   const { data: channels = [] } = useChannels()
@@ -553,6 +556,24 @@ export default function JobDetail() {
           <Link to="/app/jobs" className="bg-[#0A0A0A] text-white px-6 py-2 rounded-md text-sm font-medium">
             Back to Jobs
           </Link>
+        </div>
+      ) : isCinematic ? (
+        <div className="pb-12 space-y-5">
+          <section className="app-surface space-y-3 p-5">
+            <p className="text-xs uppercase text-[#737373]">Cinematic film</p>
+            <h2 className="text-lg font-semibold">{job.topic || 'Finished film'}</h2>
+            <JobLifecycleBadge job={job} />
+            {job.asset_public_id ? <button className="app-button app-button-primary" onClick={() => setFilmDrawerOpen(true)}>
+              Open cover and YouTube settings
+            </button> : <p role="alert">The saved film is unavailable. Check the Content Library before retrying.</p>}
+            {job.asset_public_id && filmDrawerOpen && <AssetDrawer publicId={job.asset_public_id} onClose={() => {
+              setFilmDrawerOpen(false)
+              void refetch()
+              void queryClient.invalidateQueries({queryKey: ['job-share', job.job_id]})
+              void queryClient.invalidateQueries({queryKey: ['jobs']})
+            }}/>}
+          </section>
+          <JobSharePanel jobId={job.job_id} manualOnly />
         </div>
       ) : (
         <div className="pb-12 grid grid-cols-1 lg:grid-cols-3 gap-5">

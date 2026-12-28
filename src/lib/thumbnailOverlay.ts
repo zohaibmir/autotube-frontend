@@ -80,6 +80,28 @@ export const THUMB_H = 720
 export const THUMB_PADDING = 60
 const MAX_LINES = 3
 
+export async function prepareThumbnailImage(file: File): Promise<string> {
+  if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 10_000_000) {
+    throw new Error('Choose a JPEG or PNG under 10 MB.')
+  }
+  const url = URL.createObjectURL(file)
+  try {
+    const image = new Image()
+    image.src = url
+    await image.decode()
+    const scale = Math.min(1, 1280 / Math.max(image.naturalWidth, image.naturalHeight))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('Could not prepare the image in this browser.')
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    return canvas.toDataURL('image/jpeg', 0.9)
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
 export function defaultOverlayForAspect(vertical: boolean, text: string): OverlayStyle {
   return {
     ...DEFAULT_OVERLAY_STYLE,

@@ -33,8 +33,13 @@ export interface BlogPost {
     title: string
     durationSeconds: number
   }
-  // Paragraphs to render. A paragraph starting with "## " renders as an <h2> subheading.
-  body: string[]
+  // A string starting with "## " renders as an <h2> subheading.
+  body: (string | {
+    type: 'table'
+    caption: string
+    columns: string[]
+    rows: string[][]
+  })[]
 }
 
 export const CATEGORIES: BlogCategory[] = [
@@ -233,6 +238,65 @@ const FEATURE_VIDEO_POSTS: BlogPost[] = [
 ]
 
 export const BLOG_POSTS: BlogPost[] = [
+  {
+    slug: 'cinematic-studio-ai-video-cost-2026',
+    title: 'How Much Does a 1-Minute AI Video Cost? 2026 Model Comparison',
+    category: 'AI Content Creation',
+    excerpt: 'Compare estimated provider costs for one- and two-minute AI films, from LTX and Kling to Seedance, and learn why usable footage costs more than a rate card suggests.',
+    date: '2026-12-27',
+    readMins: 6,
+    sources: [
+      {label: 'LTX API pricing', url: 'https://docs.ltx.io/pricing'},
+      {label: 'Alibaba Cloud Wan 2.6 Flash pricing', url: 'https://www.alibabacloud.com/help/en/model-studio/wan2-6-i2v-flash'},
+      {label: 'MiniMax API pricing', url: 'https://platform.minimax.io/docs/pricing/overview'},
+      {label: 'Runway API model pricing', url: 'https://dev.runwayml.com/pricing.md'},
+      {label: 'ByteDance Seedance API pricing and token formula', url: 'https://seed.bytedance.com/en/seedance-enterprise/api'},
+      {label: 'See Plotfinch plans and credit costs', url: '/pricing#credit-costs'},
+    ],
+    body: [
+      'A minute of AI-generated video can cost a few dollars or much more in model charges. The difference depends on the model, resolution, provider, audio, references and how many takes survive review. A polished one-minute film usually requires several shorter clips rather than one minute-long generation.',
+      'This comparison uses published API prices checked on December 27, 2026. Amounts are estimates in US dollars for 60 or 120 generated seconds at 720p, except where 768p is noted. They assume every second is usable, no input video and no extra charges or per-request rounding. Prices, regions and model availability can change.',
+      'These are provider generation costs, not Plotfinch subscription prices or credit quotes. They exclude retries, unused footage, reference artwork, separate audio, storage, taxes and other production costs. A creator using a personal key pays the provider separately; hosted generations use the applicable Plotfinch quote and plan.',
+      '## Quick price comparison',
+      'Scroll horizontally on a small screen to see all prices. Seedance and LTX 2.5 are comparison candidates, not a promise of availability in Plotfinch.',
+      {
+        type: 'table',
+        caption: 'Estimated provider generation costs in US dollars',
+        columns: ['Model and provider', 'Per second', '1 minute', '2 minutes'],
+        rows: [
+          ['LTX 2.3 Fast (LTX)', '$0.03', '$1.80', '$3.60'],
+          ['LTX 2.3 Pro (LTX)', '$0.04', '$2.40', '$4.80'],
+          ['Wan 2.6 Flash (Alibaba Singapore, with audio)', '$0.05', '$3.00', '$6.00'],
+          ['MiniMax H3 (MiniMax, 768p)', '$0.08', '$4.80', '$9.60'],
+          ['LTX 2.5 Fast (LTX)', '$0.09', '$5.40', '$10.80'],
+          ['Kling 4.0 Flash (Runway)', '~$0.094', '$5.64', '$11.28'],
+          ['LTX 2.5 Pro (LTX)', '$0.12', '$7.20', '$14.40'],
+          ['Seedance 2.6 Flash (Runway)', '$0.13', '$7.80', '$15.60'],
+          ['Seedance 2.0 Mini (Runway)', '$0.15', '$9.00', '$18.00'],
+          ['Kling 4.0 (Runway)', '~$0.157', '$9.42', '$18.84'],
+          ['Seedance 2.0 (ByteDance, calculated)', '~$0.18144', '~$10.89', '~$21.77'],
+          ['Seedance 2.0 (Runway)', '$0.30', '$18.00', '$36.00'],
+        ],
+      },
+      '## Models available in Cinematic Studio',
+      'LTX 2.3 Fast: $0.03 per second, or about $1.80 for one minute and $3.60 for two. LTX 2.3 Pro: $0.04 per second, or $2.40 and $4.80. These are LTX image-to-video rates; audio-driven video and editing have different rates.',
+      'Wan 2.6 Flash through Alibaba Singapore: $0.05 per second with audio, or $3.00 for one minute and $6.00 for two. MiniMax H3 at 768p: $0.08 per second, or $4.80 and $9.60. Availability depends on the configured provider and account.',
+      'Kling 4.0 Flash: approximately $0.094 per second, or $5.64 for one minute and $11.28 for two. Kling 4.0: approximately $0.157 per second, or $9.42 and $18.84. These examples use Runway published rates; another provider or contract can charge differently.',
+      '## Seedance and other models to compare',
+      'Seedance 2.0 Mini through Runway: $0.15 per second, or $9.00 for one minute and $18.00 for two. Seedance 2.0 through Runway: $0.30 per second, or $18.00 and $36.00. Seedance 2.6 Flash through Runway: $0.13 per second, or $7.80 and $15.60.',
+      'These are comparisons, not a claim that Seedance is available in Plotfinch. A rate card alone does not establish which model preserves faces, follows a camera move or produces the best usable footage.',
+      'Other published 720p examples include LTX 2.5 Fast at $0.09 per second ($5.40 for one minute; $10.80 for two) and LTX 2.5 Pro at $0.12 ($7.20; $14.40). These newer models are comparison candidates, not a promise of availability in the Studio.',
+      '## Why the same model can have different prices',
+      'ByteDance lists Seedance 2.0 at $8.40 per million tokens for 720p without an input video. Using its published formula for 1280 by 720 at 24 frames per second gives 21,600 tokens per second, or approximately $10.89 for one minute and $21.77 for two. This is a calculation from a rate card, not a verified invoice or a guarantee of access.',
+      'Runway lists a different per-second price. Check the actual provider, region, account terms, resolution and request before ordering. Video references may be billed differently from image-only requests; input duration, minimums, rounding and moderation charges can matter.',
+      '## Budget for the footage you discard',
+      'Suppose a two-minute film uses Seedance 2.0 through Runway at 720p. Two minutes of generated output costs an estimated $36.00. Generating 50% more footage for retries and trims would make that $54.00 before artwork, sound, tax and other costs. This is an example, not a measured acceptance rate.',
+      'A useful measure is cost per usable second: divide total generation spend, including rejected takes, by the seconds you actually keep. A cheaper model that requires many retries can cost more per accepted scene than a more expensive model that succeeds sooner.',
+      '## Plan the film before spending',
+      'Break the story into short shots. Approve an opening frame, test a difficult character or movement, and watch the entire take before ordering the rest. Use an inexpensive model for shots it handles well and reserve a premium model for moments where it earns the extra cost.',
+      'In Plotfinch, planning a storyboard is free. AI-generated frames and animation require eligible paid access and applicable credits or provider credentials. Review the current per-shot or batch quote before approving a render; the estimates above are not your final Plotfinch charge.',
+    ],
+  },
   {
     slug: 'cinematic-studio-last-dragon-mage-ai-short-film',
     title: 'The Last Dragon Mage: How We Made a Cinematic AI Film in Plotfinch',
@@ -1584,7 +1648,7 @@ export function getRelatedPosts(current: BlogPost, count = 3): BlogPost[] {
 export const CONTENT_CLUSTERS = [
   {
     pillar: 'cinematic-studio-create-your-first-ai-film',
-    slugs: ['cinematic-studio-create-your-first-ai-film', 'cinematic-studio-last-dragon-mage-ai-short-film'],
+    slugs: ['cinematic-studio-create-your-first-ai-film', 'cinematic-studio-last-dragon-mage-ai-short-film', 'cinematic-studio-ai-video-cost-2026'],
   },
   {
     pillar: 'what-you-can-make-on-free',

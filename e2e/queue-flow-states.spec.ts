@@ -15,7 +15,7 @@ test.describe('Queue workflow states', () => {
       route.fulfill({ json: { ok: true, channels: [{ slug: 'wild', name: 'WildFacts' }] } }),
     )
     await page.route('**/api/queue/pending**', (route) =>
-      route.fulfill({ json: { ok: true, items: [queueItem] } }),
+      route.fulfill({ json: { ok: true, items: [queueItem], total: 1 } }),
     )
     await page.route('**/api/queue/history**', (route) =>
       route.fulfill({ json: {
@@ -34,6 +34,48 @@ test.describe('Queue workflow states', () => {
     await expect(row.getByTitle('Run now')).toBeVisible()
     await expect(row.getByTitle('Remove from queue')).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  })
+
+  test('all-channel queue paginates and searches beyond the first page', async ({ page }) => {
+    const topics = Array.from({ length: 205 }, (_, i) => ({
+      ...queueItem, id: i + 1, topic: i === 204 ? 'Rare second-channel topic' : `Topic ${i + 1}`,
+      channel_slug: i < 150 ? 'wild' : 'another',
+    }))
+    await page.route('**/api/channels**', route => route.fulfill({ json: { ok: true, channels: [
+      { slug: 'wild', name: 'WildFacts' }, { slug: 'another', name: 'Another channel' },
+    ] } }))
+    await page.route('**/api/queue/pending**', route => {
+      const params = new URL(route.request().url()).searchParams
+      const q = (params.get('q') || '').toLowerCase()
+      const channel = params.get('channel_slug')
+      const filtered = topics.filter(item => (!channel || item.channel_slug === channel) && item.topic.toLowerCase().includes(q))
+      const offset = Number(params.get('offset') || 0)
+      const limit = Number(params.get('limit') || 300)
+      return route.fulfill({ json: { ok: true, total: filtered.length, items: filtered.slice(offset, offset + limit) } })
+    })
+    let reorder: { ordered_ids: number[]; preserve_positions: boolean } | undefined
+    await page.route('**/api/queue/reorder', route => {
+      reorder = route.request().postDataJSON()
+      return route.fulfill({ json: { ok: true } })
+    })
+    await page.reload()
+    await expect(page.getByText('Showing 1–100 of 205')).toBeVisible()
+    const handles = page.getByRole('button', { name: 'Drag to reorder' })
+    await handles.nth(0).dragTo(handles.nth(1), { steps: 10 })
+    await expect.poll(() => reorder?.ordered_ids.slice(0, 3)).toEqual([2, 1, 3])
+    expect(reorder?.preserve_positions).toBe(true)
+    await page.getByRole('button', { name: 'Next', exact: true }).click()
+    await expect(page.getByText('Showing 101–200 of 205')).toBeVisible()
+    await page.getByRole('button', { name: 'Next', exact: true }).click()
+    await expect(page.getByText('Rare second-channel topic').first()).toBeVisible()
+    await page.getByLabel('Search queue topics').fill('Rare')
+    await page.getByRole('button', { name: 'Search', exact: true }).click()
+    await expect(page.getByText('Showing 1–1 of 1')).toBeVisible()
+    await expect(page.getByText('Rare second-channel topic').first()).toBeVisible()
+    await page.getByLabel('Filter queue by channel').selectOption('wild')
+    await expect(page.getByText('No matching topics')).toBeVisible()
+    await page.getByRole('button', { name: 'Clear search' }).click()
+    await expect(page.getByText('Showing 1–100 of 150')).toBeVisible()
   })
 
   test('Bulk Add opens, labels controls, and closes with Escape', async ({ page }) => {

@@ -4,6 +4,7 @@ import { Loader, AlertTriangle, CheckCircle2 } from 'lucide-react'
 import Logo from '@components/Logo'
 import { useAuthStore } from '@store/auth'
 import { purchaseIntent, purchaseUrl } from '@lib/purchaseIntent'
+import { consumeReviewInvitation } from '@lib/reviewInvitation'
 
 /** The token from the emailed link: `/verify-email?upgrade=..&interval=..#token=...`. */
 function readLink() {
@@ -37,7 +38,11 @@ export default function VerifyEmailPage() {
     if (!link.token || started.current) return
     started.current = true
     verifyEmail(link.token)
-      .then(() => navigate(link.purchase ? purchaseUrl('/app/billing', link.purchase) : '/app', { replace: true }))
+      .then(() => {
+        const destination = link.purchase ? purchaseUrl('/app/billing', link.purchase)
+          : consumeReviewInvitation(useAuthStore.getState().user?.email) ?? '/app'
+        navigate(destination, { replace: true })
+      })
       .catch((err: any) => {
         const detail = err?.response?.data?.detail
         setError(typeof detail === 'string' ? detail : 'This link is invalid or has expired.')

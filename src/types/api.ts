@@ -71,6 +71,8 @@ export interface YouTubeProcessingStatus {
 
 export interface Job {
   job_id: string
+  job_kind?: string
+  asset_public_id?: string
   topic?: string
   /** `running` / `done` / `error` are written by the pipeline. `interrupted` is set on startup for a
    *  job whose process is gone, `stale` is added by `list_jobs()` at read time for a `running` record

@@ -433,6 +433,21 @@ export const settingsApi = {
 
 // ── Topic Queue ──────────────────────────────────────────────────────────────
 export const queueApi = {
+  page: async (params: { channelSlug?: string; q?: string; limit: number; offset: number }) => {
+    const response = await apiClient.get<{ ok: boolean; items: any[]; total: number }>('/api/queue/pending', {
+      params: {
+        ...(params.channelSlug ? { channel_slug: params.channelSlug } : {}),
+        ...(params.q ? { q: params.q } : {}),
+        limit: params.limit,
+        offset: params.offset,
+      },
+    })
+    if (!Array.isArray(response.data.items) || !Number.isInteger(response.data.total) || response.data.total < 0) {
+      throw new Error('Queue pagination is unavailable. Restart or update the API and try again.')
+    }
+    return response.data
+  },
+
   // GET /api/queue/pending?channel_slug=
   list: async (channelSlug?: string) => {
     const response = await apiClient.get<{ ok: boolean; items: any[] }>('/api/queue/pending', {
@@ -496,8 +511,8 @@ export const queueApi = {
   },
 
   // POST /api/queue/reorder  { ordered_ids: number[] }
-  reorder: async (ids: number[]) => {
-    const response = await apiClient.post('/api/queue/reorder', { ordered_ids: ids })
+  reorder: async (ids: number[], preservePositions = false) => {
+    const response = await apiClient.post('/api/queue/reorder', { ordered_ids: ids, preserve_positions: preservePositions })
     return response.data
   },
 
@@ -1364,6 +1379,7 @@ export interface JobShareVideo {
   title: string
   youtube_id: string | null
   youtube_url: string
+  youtube_upload_privacy?: string | null
   available: boolean
   reason: string | null
 }

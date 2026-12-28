@@ -16,7 +16,7 @@ import {
   GripVertical, Play, Trash2, Plus, X, Loader2, ListOrdered,
   Clapperboard, Film, AlignLeft, CalendarClock, Sparkles, History, Check, ListChecks, Settings2,
 } from 'lucide-react'
-import { useQueue, useQueueAdd, useQueueRemove, useQueueReorder } from '@hooks/useJobs'
+import { useQueueAdd, useQueueRemove, useQueueReorder } from '@hooks/useJobs'
 import { useChannels } from '@hooks/useJobs'
 import { calendarApi, queueApi, schedulerApi, channelProfilesApi } from '@api/services'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -606,6 +606,7 @@ function BulkAddModal({
 // `useEffect(..., [rawQueue])` further down, that caused an infinite
 // render loop ("Maximum update depth exceeded") on this page.
 const EMPTY_QUEUE: QueueItem[] = []
+const PAGE_SIZE = 100
 
 export default function QueuePage() {
   const navigate = useNavigate()
@@ -616,8 +617,16 @@ export default function QueuePage() {
 
   // Per-channel filter - '' means all channels
   const [filterSlug, setFilterSlug] = useState<string>('')
-
-  const { data: rawQueue = EMPTY_QUEUE, isLoading, isError, refetch } = useQueue(filterSlug || undefined)
+  const [page, setPage] = useState(0)
+  const [searchInput, setSearchInput] = useState('')
+  const [search, setSearch] = useState('')
+  const { data: queuePage, isLoading, isError, error, refetch } = useQuery({
+    queryKey: ['queue', 'page', filterSlug, search, page],
+    queryFn: () => queueApi.page({ channelSlug: filterSlug || undefined, q: search || undefined, limit: PAGE_SIZE, offset: page * PAGE_SIZE }),
+    staleTime: 15_000,
+  })
+  const rawQueue = queuePage?.items ?? EMPTY_QUEUE
+  const total = queuePage?.total ?? 0
   const addMutation    = useQueueAdd()
   const removeMutation = useQueueRemove()
   const reorderMutation = useQueueReorder()
@@ -637,7 +646,7 @@ export default function QueuePage() {
     setShowBulkModal(false)
     window.setTimeout(() => bulkButtonRef.current?.focus(), 0)
   }
-  const emptyStateOpen = !isLoading && items.length === 0 && !showAddForm && view === 'queue'
+  const emptyStateOpen = !isLoading && items.length === 0 && !showAddForm && view === 'queue' && !search && page === 0
   const [flashing, setFlashing] = useState<Set<number>>(new Set())
   const prevCountRef = useRef(0)
   const [removingId, setRemovingId]     = useState<number | null>(null)
@@ -651,6 +660,20 @@ export default function QueuePage() {
   useEffect(() => {
     setItems(rawQueue as QueueItem[])
   }, [rawQueue])
+
+  useEffect(() => {
+    if (queuePage && page > 0 && page * PAGE_SIZE >= total) {
+      setPage(Math.max(0, Math.ceil(total / PAGE_SIZE) - 1))
+    }
+  }, [queuePage, page, total])
+
+  const changePage = (next: number) => {
+    setSelectedIds(new Set())
+    setSelectionMode(false)
+    prevCountRef.current = 0
+    setFlashing(new Set())
+    setPage(next)
+  }
 
   // Flash rows that were just appended so the creator sees where they landed (at the end),
   // and scroll the last one into view.
@@ -681,7 +704,13 @@ export default function QueuePage() {
     const newIdx = items.findIndex((i) => i.id === over.id)
     const reordered = arrayMove(items, oldIdx, newIdx)
     setItems(reordered) // optimistic
-    reorderMutation.mutate(reordered.map((i) => i.id))
+    reorderMutation.mutate(
+      { ids: reordered.map((i) => i.id), preservePositions: true },
+      { onError: (error) => {
+        toast.error(apiErrorMessage(error, 'Could not reorder queue'))
+        queryClient.invalidateQueries({ queryKey: ['queue'], exact: false })
+      } },
+    )
   }
 
   const handleRemove = async (id: number) => {
@@ -861,7 +890,7 @@ export default function QueuePage() {
         <div className="border border-[#E5E5E5] rounded-lg bg-white py-16 flex flex-col items-center gap-3">
           <ListOrdered size={28} strokeWidth={1} className="text-[#DC2626]" />
           <p className="text-[14px] font-medium text-[#525252]">Couldn't load the queue</p>
-          <p className="text-[12px] text-[#A3A3A3]">The server didn't respond in time. Check your connection and try again.</p>
+          <p className="text-[12px] text-[#A3A3A3]">{apiErrorMessage(error, "Check your connection and try again.")}</p>
           <button
             onClick={() => refetch()}
             className="mt-2 text-[12px] font-medium text-[#0A0A0A] underline underline-offset-2 hover:text-[#525252] transition-colors"
@@ -887,7 +916,7 @@ export default function QueuePage() {
               <select
                 aria-label="Filter queue by channel"
                 value={filterSlug}
-                onChange={(e) => setFilterSlug(e.target.value)}
+                onChange={(e) => { setFilterSlug(e.target.value); changePage(0) }}
                 className="h-8 pl-3 pr-7 text-[12px] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors text-[#525252] appearance-none"
               >
                 <option value="">All channels</option>
@@ -1003,6 +1032,7 @@ export default function QueuePage() {
         <div>
           <h1 className="app-page-title">Queue</h1>
           <p className="app-page-description">
+            <span>{total} topic{total !== 1 ? 's' : ''} · This page: </span>
             {videoCount > 0 && <span>{videoCount} video{videoCount !== 1 ? 's' : ''}</span>}
             {videoCount > 0 && shortsCount > 0 && <span className="mx-1 text-[#D4D4D4]">·</span>}
             {shortsCount > 0 && <span>{shortsCount} short{shortsCount !== 1 ? 's' : ''}</span>}
@@ -1014,7 +1044,7 @@ export default function QueuePage() {
               <select
                 aria-label="Filter queue by channel"
                 value={filterSlug}
-                onChange={(e) => setFilterSlug(e.target.value)}
+                onChange={(e) => { setFilterSlug(e.target.value); changePage(0) }}
                 className="h-8 pl-3 pr-7 text-[12px] bg-white border border-[#E5E5E5] rounded focus:outline-none focus:border-[#0A0A0A] transition-colors text-[#525252] appearance-none"
               >
                 <option value="">All channels</option>
@@ -1058,6 +1088,21 @@ export default function QueuePage() {
           </div>
         </div>
 
+        {view === 'queue' && (
+          <form className="flex gap-2 mb-4" onSubmit={(event) => {
+            event.preventDefault()
+            setSearch(searchInput.trim())
+            changePage(0)
+          }}>
+            <input aria-label="Search queue topics" value={searchInput} onChange={(event) => setSearchInput(event.target.value)}
+              maxLength={200} placeholder="Search queue topics" className="h-8 px-3 text-xs border border-[#E5E5E5] rounded" />
+            <button type="submit" className="h-8 px-3 text-xs border border-[#E5E5E5] rounded">Search</button>
+            {search && <button type="button" className="h-8 px-3 text-xs" onClick={() => {
+              setSearchInput(''); setSearch(''); changePage(0)
+            }}>Clear search</button>}
+          </form>
+        )}
+
       {/* Queue / History tabs */}
       <div className="flex items-center gap-1 p-1 bg-[#ECECEA] rounded-lg w-fit mb-4">
         <button
@@ -1083,7 +1128,7 @@ export default function QueuePage() {
               onClick={selectAll}
               className="h-7 px-2.5 text-[11px] font-medium text-white/80 hover:text-white transition-colors"
             >
-              Select all
+              Select all on page
             </button>
             <button
               onClick={toggleSelectionMode}
@@ -1104,7 +1149,7 @@ export default function QueuePage() {
       )}
 
       {/* Run Next banner */}
-      {view === 'queue' && !selectionMode && items.length > 0 && (
+      {view === 'queue' && !selectionMode && !search && page === 0 && items.length > 0 && (
         <div className="flex items-center gap-3 px-4 py-2.5 mb-4 bg-[#0A0A0A] text-white rounded-lg">
           <button
             onClick={handleRunNext}
@@ -1135,7 +1180,7 @@ export default function QueuePage() {
               <React.Fragment key={item.id}>
                 <QueueRow
                   item={item}
-                  index={index}
+                  index={page * PAGE_SIZE + index}
                   channels={channels}
                   onRemove={handleRemove}
                   onRunNow={handleRunNow}
@@ -1210,6 +1255,14 @@ export default function QueuePage() {
       </div>
       )}
 
+      {view === 'queue' && (
+        <div className="flex items-center gap-3 mt-3 text-xs">
+          <span>{total === 0 ? 'No matching topics' : `Showing ${page * PAGE_SIZE + 1}–${Math.min(page * PAGE_SIZE + items.length, total)} of ${total}`}</span>
+          <button disabled={page === 0} onClick={() => changePage(page - 1)} className="border rounded px-2 py-1 disabled:opacity-40">Previous</button>
+          <button disabled={(page + 1) * PAGE_SIZE >= total} onClick={() => changePage(page + 1)} className="border rounded px-2 py-1 disabled:opacity-40">Next</button>
+        </div>
+      )}
+
       {/* History tab */}
       {view === 'history' && (
         <HistoryPanel channels={channels} defaultChannelSlug={filterSlug || undefined} />
@@ -1218,7 +1271,7 @@ export default function QueuePage() {
       {/* Hint */}
       {view === 'queue' && (
         <p className="text-[11px] text-[#A3A3A3] mt-3">
-          New topics are added to the end of the queue · Drag rows to reorder · Run to start now
+          New topics are added to the end of the queue · Drag rows to reorder within this page · Run to start now
         </p>
       )}
 

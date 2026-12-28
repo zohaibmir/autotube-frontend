@@ -60,8 +60,10 @@ function Example({preset:p}:{preset:Preset}){
   </svg>
 }
 
-type Values=Record<Kind,string>
-export default function CameraControls({shot,update}:{shot:Values;update:(value:Partial<Values>)=>void}){
+export type Blocking={position:'left'|'center'|'right';depth:'foreground'|'middle'|'background';gaze:'left'|'right'|'camera'|'away'|''}
+type Values=Record<Kind,string> & {lens?:string;lighting?:string;focus?:string;blocking?:Record<number,Blocking>}
+type Actor={id:number;name:string}
+export default function CameraControls({shot,update,actors=[]}:{shot:Values;update:(value:Partial<Values>)=>void;actors?:Actor[]}){
   const [open,setOpen]=useState<Kind|null>(null)
   const [query,setQuery]=useState('')
   const panel=useId()
@@ -85,8 +87,33 @@ export default function CameraControls({shot,update}:{shot:Values;update:(value:
         </div>
         <input id={panel+kind} className="mt-1 w-full rounded-lg border border-neutral-300 bg-white p-2 text-sm"
           placeholder="Write custom instructions" maxLength={500} value={shot[kind]} onChange={e=>update({[kind]:e.target.value})}/>
+        {presets[kind].find(p=>p.name===shot[kind])&&<div className="mt-1 flex items-center gap-2 text-xs text-neutral-600"><Example preset={presets[kind].find(p=>p.name===shot[kind])!}/>{presets[kind].find(p=>p.name===shot[kind])?.hint}</div>}
       </div>)}
     </div>
+    <details className="rounded-lg border border-neutral-200 p-3">
+      <summary className="cursor-pointer font-medium">Lens, lighting and focus</summary>
+      <p className="mt-2 text-xs text-neutral-600">These settings guide the artwork and video prompts.</p>
+      <div className="grid gap-2 sm:grid-cols-3 mt-2">
+        {([
+          ['lens','Lens feel',['Wide 24mm · expansive geometry','35mm · cinematic natural perspective','50mm · natural portrait','85mm · compressed portrait','Anamorphic · oval bokeh']],
+          ['lighting','Lighting',['Soft window light','Golden hour backlight','Moonlight and practical lights','High contrast silhouettes','Overcast diffuse light','Warm candlelight']],
+          ['focus','Focus',['Deep focus · scene and subject clear','Shallow focus · isolate subject','Rack focus · foreground to background']],
+        ] as const).map(([field,label,options])=><label key={field} className="block min-w-0 text-xs">{label}
+          <select className="mt-1 w-full rounded-lg border border-neutral-300 bg-white p-2 text-sm" value={shot[field]??''} onChange={e=>update({[field]:e.target.value})}>
+            <option value="">Follow film look</option>
+            {shot[field]&&!options.some(option=>option===shot[field])&&<option value={shot[field]}>{shot[field]}</option>}
+            {options.map(option=><option key={option} value={option}>{option}</option>)}
+          </select>
+        </label>)}
+      </div>
+    </details>
+    {actors.length>0&&<details className="rounded-lg border p-3 space-y-3"><summary className="cursor-pointer font-medium">Character blocking & screen direction</summary>
+      <p className="text-xs text-neutral-600">Plan where visible characters stand and look. The composition is sent as prompt direction.</p>
+      <div className="grid grid-cols-3 gap-1 rounded-xl border-2 border-slate-700 bg-slate-50 p-2" aria-label="Composition diagram">
+        {(['background','middle','foreground'] as const).flatMap(depth=>(['left','center','right'] as const).map(position=><div key={depth+position} className="min-h-14 rounded border border-dashed flex flex-col gap-1 p-1"><span className="text-[10px] text-neutral-500">{depth} · {position}</span>{actors.filter(a=>shot.blocking?.[a.id]?.position===position&&shot.blocking?.[a.id]?.depth===depth).map(a=><span key={a.id} className="rounded bg-indigo-100 px-1 text-xs">{a.name} {shot.blocking?.[a.id]?.gaze==='left'?'←':shot.blocking?.[a.id]?.gaze==='right'?'→':''}</span>)}</div>))}
+      </div>
+      {actors.map(actor=>{const value=shot.blocking?.[actor.id];return <div key={actor.id} className="rounded border p-2 space-y-2"><div className="flex justify-between"><strong>{actor.name}</strong>{value?<button className="underline text-xs" onClick={()=>{const next={...shot.blocking};delete next[actor.id];update({blocking:next})}}>Clear blocking</button>:<button className="underline" onClick={()=>update({blocking:{...shot.blocking,[actor.id]:{position:'center',depth:'middle',gaze:''}}})}>Place character</button>}</div>{value&&<div className="grid gap-2 sm:grid-cols-3">{([['position','Screen position',['left','center','right']],['depth','Depth',['foreground','middle','background']],['gaze','Gaze',['','left','right','camera','away']]] as const).map(([field,label,choices])=><label key={field} className="text-xs">{actor.name} · {label}<select className="block w-full rounded border p-1" value={value[field]} onChange={e=>update({blocking:{...shot.blocking,[actor.id]:{...value,[field]:e.target.value}}})}>{choices.map(choice=><option key={choice} value={choice}>{choice||'Natural'}</option>)}</select></label>)}</div>}</div>})}
+    </details>}
     {open&&<div id={panel} key={open} className="space-y-2 rounded-xl border bg-slate-50 p-3">
       <div className="flex items-center gap-2">
         <Search size={16} aria-hidden="true"/>

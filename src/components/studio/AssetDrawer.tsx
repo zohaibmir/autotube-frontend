@@ -14,6 +14,7 @@ import {
 import { studioApi } from '@api/services'
 import { apiClient } from '@api/client'
 import { apiErrorMessage } from '@lib/apiError'
+import { prepareThumbnailImage } from '@lib/thumbnailOverlay'
 import { useToast } from '@components/Toast'
 import { useChannels } from '@hooks/useJobs'
 import StatusChip from '@components/studio/StatusChip'
@@ -56,6 +57,8 @@ export default function AssetDrawer({
   const [saving, setSaving] = useState(false)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [previewError, setPreviewError] = useState('')
+  const [previewAttempt, setPreviewAttempt] = useState(0)
   const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null)
   const [generatingThumb, setGeneratingThumb] = useState(false)
   const [coverVersion, setCoverVersion] = useState(0)
@@ -76,27 +79,34 @@ export default function AssetDrawer({
   const [analyticsLoading, setAnalyticsLoading] = useState(false)
 
   const publication = data?.publications?.[0]
+  const parsedTags = tags.split(',').map((tag) => tag.trim()).filter(Boolean)
+  const tagCharacters = parsedTags.reduce(
+    (total, tag, index) => total + Array.from(tag).length + (tag.includes(' ') ? 2 : 0) + (index ? 1 : 0), 0,
+  )
+  const descriptionBytes = new TextEncoder().encode(description).length
 
   // A <video> cannot send the bearer header, so ask the server for a short-lived signed URL.
   useEffect(() => {
     let cancelled = false
     setPreviewUrl(null)
     setThumbnailUrl(null)
+    setPreviewError('')
     studioApi
       .previewUrl(publicId)
       .then((res) => {
-        if (cancelled || !res?.url) return
+        if (cancelled) return
+        if (!res?.url) throw new Error('The server did not return a video preview URL.')
         const base = (apiClient.defaults.baseURL || '').replace(/\/$/, '')
         setPreviewUrl(`${base}${res.url}`)
         if (res?.thumbnail_url) setThumbnailUrl(`${base}${res.thumbnail_url}`)
       })
-      .catch(() => {
-        // Preview is a convenience; the facts grid below carries the same information.
+      .catch((err) => {
+        if (!cancelled) setPreviewError(apiErrorMessage(err, 'Could not load the video preview.'))
       })
     return () => {
       cancelled = true
     }
-  }, [publicId])
+  }, [publicId, previewAttempt])
 
   // While a publish runs, the publication row is the source of truth: poll it, do not guess.
   useEffect(() => {
@@ -104,6 +114,10 @@ export default function AssetDrawer({
     const timer = window.setInterval(() => void refetch(), 3000)
     return () => window.clearInterval(timer)
   }, [publication?.status, refetch])
+
+  useEffect(() => {
+    void queryClient.invalidateQueries({ queryKey: ['job-share'] })
+  }, [publication?.status, queryClient])
 
   // Thumbnail-only updates must not discard unsaved metadata.
   useEffect(() => {
@@ -120,7 +134,11 @@ export default function AssetDrawer({
   // so the creator can edit or clear a scheduled time, and clear it when nothing is scheduled.
   useEffect(() => {
     if (publication?.status === 'scheduled' && publication?.scheduled_at) {
-      setScheduleInput(publication.scheduled_at)
+      const time = new Date(publication.scheduled_at)
+      if (!Number.isNaN(time.getTime())) {
+        const local = new Date(time.getTime() - time.getTimezoneOffset() * 60_000)
+        setScheduleInput(local.toISOString().slice(0, 16))
+      }
     } else if (publication?.status !== 'scheduled') {
       setScheduleInput('')
     }
@@ -131,25 +149,18 @@ export default function AssetDrawer({
   useEffect(() => {
     if (!publication || publication.status !== 'published' || !publication.external_id) {
       setAnalytics(null)
+      setAnalyticsLoading(false)
       return
     }
-    // Don't refetch if we already have fresh cached data.
-    if (
-      analytics &&
-      analytics.available &&
-      publication.analytics_fetched_at &&
-      analytics.analytics_fetched_at === publication.analytics_fetched_at
-    ) {
-      return
-    }
+    let cancelled = false
     setAnalyticsLoading(true)
     studioApi
       .publicationAnalytics(publication.id)
       .then((data) => {
-        setAnalytics(data)
+        if (!cancelled) setAnalytics(data)
       })
       .catch((err) => {
-        setAnalytics({
+        if (!cancelled) setAnalytics({
           available: false,
           reason: apiErrorMessage(err, 'Could not load analytics'),
           views: null,
@@ -158,8 +169,9 @@ export default function AssetDrawer({
           analytics_fetched_at: null,
         })
       })
-      .finally(() => setAnalyticsLoading(false))
-  }, [publication?.id, publication?.status, publication?.external_id, publication?.analytics_fetched_at, analytics])
+      .finally(() => { if (!cancelled) setAnalyticsLoading(false) })
+    return () => { cancelled = true }
+  }, [publication?.id, publication?.status, publication?.external_id, publication?.analytics_fetched_at])
 
   useEffect(() => {
     previouslyFocused.current = document.activeElement as HTMLElement | null
@@ -214,7 +226,7 @@ export default function AssetDrawer({
       if (title !== (asset.title ?? '')) payload.title = title.trim()
       if (description !== (asset.description ?? '')) payload.description = description.trim()
       if (tags !== (asset.tags ?? []).join(', ')) {
-        payload.tags = tags.split(',').map((t) => t.trim()).filter(Boolean).slice(0, 30)
+        payload.tags = parsedTags
       }
       if (channelSlug !== (asset.channel_slug ?? '')) payload.channel_slug = channelSlug || null
 
@@ -229,6 +241,7 @@ export default function AssetDrawer({
         )
       }
       await queryClient.invalidateQueries({ queryKey: ['studio-assets'] })
+      await queryClient.invalidateQueries({ queryKey: ['job-share'] })
       toast.success('Video saved')
       setConfirmDiscard(false)
     } catch (err) {
@@ -321,26 +334,8 @@ export default function AssetDrawer({
   const uploadCover = async (file: File) => {
     setGeneratingThumb(true)
     try {
-      if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 10_000_000) {
-        throw new Error('Choose a JPEG or PNG under 10 MB.')
-      }
-      const url = URL.createObjectURL(file)
-      try {
-        const image = new Image()
-        image.src = url
-        await image.decode()
-        const scale = Math.min(1, 1280 / Math.max(image.naturalWidth, image.naturalHeight))
-        const canvas = document.createElement('canvas')
-        canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
-        canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
-        const context = canvas.getContext('2d')
-        if (!context) throw new Error('Could not prepare the cover in this browser.')
-        context.drawImage(image, 0, 0, canvas.width, canvas.height)
-        await saveCover(canvas.toDataURL('image/jpeg', 0.9))
-        setCoverVersion(version => version + 1)
-      } finally {
-        URL.revokeObjectURL(url)
-      }
+      await saveCover(await prepareThumbnailImage(file))
+      setCoverVersion(version => version + 1)
       toast.success('Cover saved for upload')
     } catch (err) {
       toast.error(apiErrorMessage(err, 'Could not save this cover'))
@@ -359,6 +354,13 @@ export default function AssetDrawer({
   if (!asset) publishBlockers.push('loading the video')
   else {
     if (!title.trim()) publishBlockers.push('add a title')
+    if (Array.from(title).length > 100) publishBlockers.push('use a title of at most 100 characters')
+    if (descriptionBytes > 5000) publishBlockers.push('use a description of at most 5,000 UTF-8 bytes')
+    if (parsedTags.length > 30) publishBlockers.push('use at most 30 tags')
+    if (tagCharacters > 500) publishBlockers.push('shorten tags to 500 characters including separators')
+    if (/[<>]/.test(title) || /[<>]/.test(description) || parsedTags.some((tag) => /[<>]/.test(tag))) {
+      publishBlockers.push('remove < and > from metadata')
+    }
     if (!channelSlug) publishBlockers.push('choose a channel')
     if (asset.status === 'archived') publishBlockers.push('this video is archived')
   }
@@ -373,12 +375,12 @@ export default function AssetDrawer({
       try {
         await studioApi.publishAsset(asset.public_id, {
           channel_slug: channelSlug || undefined,
-          title: title.trim() || undefined,
-          description: description.trim(),
-          tags: tags.split(',').map((t) => t.trim()).filter(Boolean).slice(0, 30),
+          title,
+          description,
+          tags: parsedTags,
           privacy_status: privacy,
           made_for_kids: audience ? audience === 'kids' : undefined,
-          scheduled_at: scheduledAt,
+          scheduled_at: new Date(scheduledAt).toISOString(),
         })
         toast.success('Scheduled to publish')
         await refetch()
@@ -395,9 +397,9 @@ export default function AssetDrawer({
       // unsaved edits, and the backend takes them as per-publication overrides.
       await studioApi.publishAsset(asset.public_id, {
         channel_slug: channelSlug || undefined,
-        title: title.trim() || undefined,
-        description: description.trim(),
-        tags: tags.split(',').map((t) => t.trim()).filter(Boolean).slice(0, 30),
+        title,
+        description,
+        tags: parsedTags,
         privacy_status: privacy,
         made_for_kids: audience ? audience === 'kids' : undefined,
       })
@@ -474,9 +476,13 @@ export default function AssetDrawer({
                   crossOrigin="anonymous"
                   controls
                   preload="metadata"
+                  onError={() => setPreviewError('Could not play the video preview. Try loading it again.')}
                   className="aspect-video w-full rounded-md border border-[#E5E5E5] bg-black"
                 />
               ) : null}
+              {previewError && <p role="alert" className="text-[12px] text-[#BE123C]">
+                {previewError} <button type="button" className="underline" onClick={() => setPreviewAttempt(n => n + 1)}>Retry preview</button>
+              </p>}
 
               {/* Facts: always shown, and the fallback when the preview cannot be minted. */}
               <div className="grid grid-cols-2 gap-2 rounded-md border border-[#E5E5E5] bg-[#FAFAFA] px-3 py-2.5">
@@ -493,7 +499,7 @@ export default function AssetDrawer({
                 ))}
               </div>
 
-              {previewUrl && <FrameCover key={coverVersion} video={playerRef} load={loadCover} save={saveCover} name={publicId} aiArtwork/>}
+              {previewUrl && <FrameCover key={coverVersion} video={playerRef} load={loadCover} save={saveCover} name={publicId} aiArtwork posterTitle={title}/>}
 
               {/* Thumbnail: the cover image YouTube shows. Generate a frame; regenerate to re-pick. */}
               <div>
@@ -547,7 +553,7 @@ export default function AssetDrawer({
                   ref={titleRef}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  maxLength={200}
+                  maxLength={100}
                   className={fieldClass}
                   placeholder="Video title"
                 />
@@ -559,7 +565,7 @@ export default function AssetDrawer({
                     Description
                   </label>
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] text-[#A3A3A3]">{description.length}/5000</span>
+                    <span className="text-[10px] text-[#A3A3A3]">{descriptionBytes}/5000 bytes</span>
                     <button
                       type="button"
                       onClick={regenerateMetadata}
@@ -594,7 +600,7 @@ export default function AssetDrawer({
                     Tags
                   </label>
                   <span className="text-[10px] text-[#A3A3A3]">
-                    {tags.split(',').filter((t) => t.trim()).length}/30
+                    {parsedTags.length}/30 · {tagCharacters}/500 characters
                   </span>
                 </div>
                 <input
@@ -604,6 +610,10 @@ export default function AssetDrawer({
                   className={fieldClass}
                   placeholder="comma separated, e.g. antarctica, lakes, science"
                 />
+                <p className="mt-1 text-[11px] text-[#737373]">
+                  Your title, description and tags are sent as reviewed; tag whitespace is trimmed.
+                </p>
+                {parsedTags.length > 30 && <p role="alert" className="text-[11px] text-[#BE123C]">Use no more than 30 tags.</p>}
               </div>
 
               <div>
@@ -643,7 +653,7 @@ export default function AssetDrawer({
                     <div className="flex items-center justify-between gap-2">
                       <span className="flex items-center gap-1.5 text-[12px] text-[#16A34A]">
                         <CheckCircle2 size={13} strokeWidth={1.8} />
-                        Live on YouTube
+                        Uploaded to YouTube
                       </span>
                       <a
                         href={`https://youtu.be/${publication.external_id}`}
@@ -728,6 +738,7 @@ export default function AssetDrawer({
                   </div>
                 ) : (
                   <div className="mt-2 space-y-2">
+                    <p className="text-[11px] text-[#737373]">Already uploaded this video outside Plotfinch? Check YouTube Studio instead of uploading another copy.</p>
                     <div className="flex items-center justify-between gap-3">
                       <label htmlFor="asset-privacy" className="text-[12px] text-[#525252]">
                         Visibility
@@ -808,7 +819,7 @@ export default function AssetDrawer({
             <div className="flex items-center justify-between gap-3">
               <p className="text-[11px] text-[#A3A3A3]">
                 {published
-                  ? 'Published — details stay editable'
+                  ? 'Changes here do not update YouTube. Edit the published video in YouTube Studio.'
                   : dirty
                     ? 'Unsaved changes'
                     : 'Details are up to date'}
@@ -816,7 +827,7 @@ export default function AssetDrawer({
               <div className="flex items-center gap-2">
                 <button
                   onClick={save}
-                  disabled={!dirty || saving || !asset}
+                  disabled={!dirty || saving || !asset || parsedTags.length > 30}
                   className="rounded-md border border-[#E5E5E5] px-3 py-2 text-[12px] text-[#525252] transition-colors hover:bg-[#F5F5F5] disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {saving ? 'Saving…' : 'Save'}

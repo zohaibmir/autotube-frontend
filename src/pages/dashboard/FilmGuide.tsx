@@ -72,7 +72,7 @@ export function FilmGuide({film,guide}:{film:Project;guide:ReturnType<typeof use
   const review=rows?.findIndex(r=>r.approved&&!r.selected&&r.available)??-1
   const cast=film.cast?.members.length??0
   const story=!!film.idea.trim()
-  const audio=!!film.music||shots.some(s=>s.recording||s.effects?.length)
+  const audio=!!film.music||!!film.ambience||shots.some(s=>s.recording||s.effects?.length)
   const next=(!story?'story':blank>=0?'action':artwork>=0?'board':!pilot||selection>=0?'animation':'export') as Step
   const target=next==='action'?blank:next==='board'?artwork:next==='animation'?(review>=0?review:selection):-1
   const prompt=!story?'Describe your story':blank>=0?'Write the action':artwork>=0?'Review opening frame':
@@ -84,7 +84,7 @@ export function FilmGuide({film,guide}:{film:Project;guide:ReturnType<typeof use
     ['board','Storyboard',approved+'/'+shots.length+' frames'],
     ['animation','Animation',pilot?picked+'/'+shots.length+' takes':'Compare'],
   ]
-  if(pilot)steps.push(['audio','Audio',audio?'Mix added':film.native_audio===false?'Muted':'Take audio'],['export','Export',film.format])
+  if(pilot)steps.push(['audio','Audio',audio?'Mix added':film.native_audio===false?'Muted':'Take audio'],['export','Export',film.delivery_format||film.format])
   return <nav aria-label="Film workflow" className="app-surface space-y-3 p-3">
     <div className={'grid grid-cols-2 gap-2 '+(pilot?'sm:grid-cols-3 lg:grid-cols-6':'sm:grid-cols-4')}>
       {steps.map(([step,name,status],i)=>{

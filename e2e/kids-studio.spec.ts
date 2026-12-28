@@ -1130,6 +1130,7 @@ test('review, reopen and publish a saved portrait with recoverable attachments',
     r.fulfill({json:{signature:'kids-art',credits:3,byok:false,quality:'medium',takes:[]}}))
   await page.route('**/api/cinematic/frames/thumbnail/generate', r => {
     artworkCalls++
+    expect(r.request().postDataJSON()).toMatchObject({poster:true,poster_title:'School'})
     return r.fulfill({json:{id:'kids-artwork'}})
   })
   await page.route('**/api/cinematic/frames/kids-artwork', r =>
@@ -1191,6 +1192,8 @@ test('review, reopen and publish a saved portrait with recoverable attachments',
   await page.getByRole('button', {name: 'Save cover for upload'}).click()
   await expect(page.getByRole('button', {name: 'Cover saved'})).toBeVisible()
   expect(cover).toBe(firstCover)
+  await page.getByRole('button', {name:'Use cinematic poster style'}).click()
+  await expect(page.getByLabel('Optional cover text')).toHaveValue('School')
   await page.getByRole('button', {name:'Review AI artwork cost'}).click()
   await expect(page.getByText('One medium-quality image · 3 credits.')).toBeVisible()
   expect(artworkCalls).toBe(0)

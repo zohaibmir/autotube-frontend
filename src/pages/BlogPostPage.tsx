@@ -154,7 +154,24 @@ export default function BlogPostPage() {
               paragraphs instead of sitting 4px above them. */}
           <div style={{ display: 'grid', gap: 20 }}>
             {post.body.map((para, i) =>
-              para.startsWith('## ') ? (
+              typeof para !== 'string' ? (
+                <div key={i} className="min-w-0 overflow-x-auto rounded-lg border border-gray-200" role="region" aria-label={para.caption} tabIndex={0}>
+                  <table className="w-full min-w-[560px] text-left text-sm">
+                    <caption className="bg-gray-50 px-4 py-3 text-left font-semibold text-navy-600">{para.caption}</caption>
+                    <thead className="bg-gray-50 text-navy-600">
+                      <tr>{para.columns.map((column) => <th key={column} scope="col" className="px-4 py-3">{column}</th>)}</tr>
+                    </thead>
+                    <tbody className="text-gray-600">
+                      {para.rows.map((row) => (
+                        <tr key={row[0]} className="border-t border-gray-200">
+                          <th scope="row" className="px-4 py-3 font-medium text-navy-600">{row[0]}</th>
+                          {row.slice(1).map((cell, cellIndex) => <td key={cellIndex} className="whitespace-nowrap px-4 py-3">{cell}</td>)}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : para.startsWith('## ') ? (
                 <h2
                   key={i}
                   className="font-bold text-navy-600"

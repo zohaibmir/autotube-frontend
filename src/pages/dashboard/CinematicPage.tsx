@@ -1,16 +1,24 @@
-import CameraControls from './CameraControls'
+import CameraControls, {type Blocking} from './CameraControls'
+import CinematicProps from './CinematicProps'
+import CharacterContinuity from './CharacterContinuity'
+import {SeriesCover} from './SeriesCover'
+import {ReviewPage} from './CinematicReviewLinks'
 import ShotDialogue, {slowVoice} from './ShotDialogue'
 import ShotSuggestion from './ShotSuggestion'
 import { FilmGuide, GuideContext, useFilmGuide } from './FilmGuide'
 import FilmTimeline from './FilmTimeline'
+import FilmReview from './FilmReview'
 import SampleFilms from './SampleFilms'
-import AnimationPanel, { useCinematicAccess } from './AnimationPanel'
+import AnimationPanel, { useCinematicAccess, useCinematicDurations } from './AnimationPanel'
 import VisualBoard from './VisualBoard'
-import { Checkpoints, Director } from './FilmTools'
+import StoryGrid from './StoryGrid'
+import { Checkpoints, Director, FilmBible, AccountDraft } from './FilmTools'
+import {needsTimingAdjustment,resizeShot} from './shotTiming'
+import {sameFilmContent} from './filmInputs'
 import { LocationLibrary, ShotLocation } from './CinematicLocations'
 import CinematicCast, { useLibrary, type FilmCast } from './CinematicCast'
 import { useState, useRef } from 'react'
-import { Link } from 'react-router-dom'
+import { Link,useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, Clapperboard, Plus, Trash2 } from 'lucide-react'
 import apiClient from '@api/client'
@@ -27,7 +35,7 @@ const demo = [
 ]
 export type AudioEdit={start:number;trim:number;length?:number|null}
 function shot([action='', framing='Wide', movement='Hold', sound='']:string[] = []) {
-  return {action, framing, movement, sound, motion:'', seconds:5, effects:[] as (AudioEdit & {asset:string;db:number})[], recording_edit:{start:0,trim:0} as AudioEdit, lines:[] as {speaker:number;text:string;delivery:string;speed:number;start?:number|null}[], recording:'', transition:'cut', take:"", frame:"", location:"", castIds:[] as number[], outfits:{} as Record<number,string>}
+  return {scene:'', start_state:'', end_state:'', relationship_state:'', prop_ids:[] as string[], prop_states:{} as Record<string,string>, blocking:{} as Record<number,Blocking>, lens:'', lighting:'', focus:'', action, framing, movement, sound, motion:'', seconds:5, trim_start:0, trim_end:0, reframe_x:50, reframe_y:50, captions:null as {start:number;end:number;text:string}[]|null, effects:[] as (AudioEdit & {asset:string;db:number})[], recording_edit:{start:0,trim:0} as AudioEdit, lines:[] as {speaker:number;text:string;delivery:string;speed:number;start?:number|null}[], audio_driven:false, kling_refs:false, recording:'', transition:'cut', take:"", frame:"", location:"", castIds:[] as number[], outfits:{} as Record<number,string>}
 }
 const starters = [
   {
@@ -97,7 +105,7 @@ function project(template?:number) {
     format:'9:16', shots: starter ? starter.scenes.map(shot) : [shot()],
   }
 }
-export type Project = ReturnType<typeof project> & {cast?:FilmCast;location?:string;music?:string;score_prompt?:string;native_audio?:boolean;music_db?:number;voice_db?:number;grade?:string;letterbox?:boolean;resolution?:'720p'|'1080p';ending?:'cut'|'fade'}
+export type Project = ReturnType<typeof project> & {opening?:import('./FilmScreens').Screen|null;closing?:import('./FilmScreens').Screen|null;cloud_revision?:number;delivery_format?:""|"9:16"|"16:9";reframe?:"fit"|"fill";burn_captions?:boolean;series_id?:string;series_title?:string;episode_number?:number;previous_episode?:string;reference_version?:string;props?:string;relationships?:string;cast?:FilmCast;location?:string;music?:string;ambience?:string;ambience_db?:number;score_prompt?:string;native_audio?:boolean;music_db?:number;voice_db?:number;grade?:string;letterbox?:boolean;resolution?:'720p'|'1080p';ending?:'cut'|'fade'}
 const field = 'mt-1 w-full rounded-lg border border-neutral-300 bg-white p-2 text-sm text-neutral-900'
 const button = 'rounded-lg border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-40'
 const time = (s:number) => [Math.floor(s/60),s%60].map(n=>String(n).padStart(2,'0')).join(':')
@@ -169,8 +177,10 @@ function PlanCard(){
 }
 
 export default function CinematicPage() {
+  const {hash}=useLocation()
+  const review=new URLSearchParams(hash.replace(/^#/,'')).get('review')
   const owner = useAuthStore(s=>s.user?.id)
-  return owner ? <Editor key={owner} storage={'cinematic:v1:'+owner}/> : null
+  return owner ? review?<ReviewPage key={owner+':'+review} token={review}/>:<Editor key={owner} storage={'cinematic:v1:'+owner}/> : null
 }
 
 function Editor({storage}:{storage:string}) {
@@ -185,15 +195,32 @@ function Editor({storage}:{storage:string}) {
     return [project(0)]
   })
   const [index,select] = useState(0)
+  const [storyView,setStoryView] = useState<'timeline'|'grid'>('timeline')
+  const [gridUndo,setGridUndo] = useState<{draft:string;before:Project['shots'];after:Project['shots'];index:number}>()
   const [failed,setFailed] = useState(false)
+  const [showSavedSeries,setShowSavedSeries]=useState(false)
+  const [openingEpisode,setOpeningEpisode]=useState(false)
+  const [continuing,setContinuing]=useState(false)
+  const saveEpisodeRef=useRef<((film:Project)=>Promise<boolean>)|null>(null)
+  const [seriesError,setSeriesError]=useState('')
+  const owner=useAuthStore(s=>s.user?.id)
+  const accountSeries=useQuery({queryKey:['cinematic-account-drafts',owner],enabled:showSavedSeries&&!locked,retry:false,
+    queryFn:async()=>(await apiClient.get<{id:Project['id'];title:string;series_id?:string;series_title?:string;episode_number?:number}[]>('/api/cinematic/films/drafts')).data})
   const latest = useRef(projects)
   const current = projects[0]
+  const savedSeries=(Array.isArray(accountSeries.data)?accountSeries.data:[]).filter(p=>p.series_id)
+  const seriesGroups=new Map<string,Project[]>()
+  for(const item of projects){
+    if(item.series_id)seriesGroups.set(item.series_id,[...(seriesGroups.get(item.series_id)??[]),item])
+  }
   const cast = current.cast ?? {channel:'',members:[]}
   const library = useLibrary(cast.channel)
   const shots = current.shots
   const active = shots[index]
   const assigned = active.castIds ?? []
   const duration = shots.reduce((n,s)=>n+s.seconds,0)
+  const modelDurations=useCinematicDurations()
+  const lengths=Array.from(new Set([active.seconds,...[5,6,8,10,12,14,15,16,18,20],...(modelDurations??[])])).sort((a,b)=>a-b)
   function save(next:Project[]) {
     latest.current=next
     setProjects(next)
@@ -202,7 +229,16 @@ function Editor({storage}:{storage:string}) {
   }
   function edit(changes:Partial<Project>) {save([{...current,...changes},...projects.slice(1)])}
   function update(changes:Partial<typeof active>) {
-    edit({shots:shots.map((s,i)=>i===index?{...s,...changes}:s)})
+    if(changes.seconds!==undefined&&changes.seconds!==active.seconds){
+      if(needsTimingAdjustment(active,changes.seconds)&&!confirm('The shorter source needs adjusted trims or caption timings. Fit those timings while keeping all caption text, or cancel?'))return
+      edit({shots:shots.map((s,i)=>i===index?{...resizeShot(s,changes.seconds!),...changes}:s)})
+    }else edit({shots:shots.map((s,i)=>i===index?{...s,...changes}:s)})
+  }
+  function fitShots(durations:number[]){
+    const lengths=shots.map(s=>durations.includes(s.seconds)?s.seconds:durations.reduce((a,b)=>Math.abs(b-s.seconds)<Math.abs(a-s.seconds)||(Math.abs(b-s.seconds)===Math.abs(a-s.seconds)&&b>a)?b:a))
+    const affected=shots.filter((s,i)=>needsTimingAdjustment(s,lengths[i])).length
+    if(affected&&!confirm(`${affected} shot${affected===1?' needs':'s need'} adjusted trims or caption timings. Fit the timings and preserve all caption text?`))return
+    edit({shots:shots.map((s,i)=>resizeShot(s,lengths[i]))})
   }
   function move(to:number) {
     const next = shots.slice()
@@ -210,6 +246,11 @@ function Editor({storage}:{storage:string}) {
     next.splice(to,0,active)
     edit({shots:next})
     select(to)
+  }
+  function gridChange(next:Project['shots'], selected:number) {
+    setGridUndo({draft:current.id,before:shots,after:next,index})
+    edit({shots:next})
+    select(selected)
   }
   function start(template:number) {
     const next = project(template)
@@ -220,10 +261,51 @@ function Editor({storage}:{storage:string}) {
   }
   function openCopy(copy:Project) {
     const projects=latest.current
-    const next={...copy,id:crypto.randomUUID()}
+    const next={...copy,id:crypto.randomUUID(),cloud_revision:undefined}
     let n=2
     while(projects.some(p=>p.title===next.title))next.title=copy.title+' ('+(n++)+')'
     save([next,...projects]);select(0)
+  }
+  async function openSavedEpisode(id:Project['id']){
+    const before=current
+    if(!confirm('Open the saved account episode? Save any local edits you want to keep first.'))return
+    setOpeningEpisode(true);setSeriesError('')
+    try{
+      const {data}=await apiClient.get<{id:Project['id'];film:Project;revision:number}>('/api/cinematic/films/drafts/'+id)
+      if(latest.current[0]!==before){setSeriesError('The local draft changed while opening. Save it before opening the account episode.');return}
+      const restored={...data.film,id:data.id,cloud_revision:data.revision}
+      save([restored,...latest.current.filter(p=>p.id!==data.id)]);select(0)
+    }catch{setSeriesError('Could not open this account episode. Try again.')}
+    finally{setOpeningEpisode(false)}
+  }
+  async function continueEpisode(){
+    if(continuing)return
+    const last=shots[shots.length-1]
+    const series_id=current.series_id||crypto.randomUUID()
+    const series_title=current.series_title||current.title||'Untitled series'
+    const episode_number=Math.max(current.episode_number??1,...(seriesGroups.get(series_id)??[]).map(p=>p.episode_number??1),...savedSeries.filter(p=>p.series_id===series_id).map(p=>p.episode_number??1))+1
+    if(episode_number>9999)return
+    const source={...current,series_id,series_title,episode_number:current.episode_number??1}
+    const suffix=' · Episode '+episode_number
+    const ending='\nContinue from the ending: '+(last.end_state||last.action)
+    const next={...source,previous_episode:current.id,episode_number,title:series_title.slice(0,200-suffix.length)+suffix,
+      idea:'Previous story: '+current.idea.slice(0,Math.max(0,6000-16-ending.length))+ending,
+      location:last.location||current.location,
+      shots:[{...shot(),seconds:last.seconds,scene:'Opening',start_state:last.end_state??'',castIds:last.castIds??[],
+        outfits:last.outfits??{},prop_ids:last.prop_ids??[],prop_states:last.prop_states??{},blocking:last.blocking??{},relationship_state:last.relationship_state??'',location:last.location??''}]}
+    setSeriesError('')
+    if(saveEpisodeRef.current){
+      setContinuing(true)
+      save([source,...latest.current.slice(1)])
+      try{
+        const saved=await saveEpisodeRef.current?.(source)
+        if(!saved){setSeriesError('The original episode could not be saved to your account. Resolve the save error and continue again.');return}
+        if(!sameFilmContent(latest.current[0],source)){setSeriesError('The original episode was edited while saving. Continue again from the latest draft.');return}
+      }finally{setContinuing(false)}
+    }
+    const persisted=latest.current.find(p=>p.id===source.id)
+    save([{...next,id:crypto.randomUUID(),cloud_revision:undefined},{...source,cloud_revision:persisted?.cloud_revision??source.cloud_revision},...latest.current.filter(p=>p.id!==source.id)])
+    select(0)
   }
   const guide=useFilmGuide(current,select,studio,locked)
   let elapsed=0
@@ -237,11 +319,36 @@ function Editor({storage}:{storage:string}) {
           save([chosen,...projects.filter(p=>p!==chosen)]); select(0)
         }}>{projects.map(p=><option key={p.id} value={p.id}>{p.title || 'Untitled film'}</option>)}</select>
         <button className={button} onClick={()=>{save([project(),...projects]);select(0)}}>+ New film</button>
+        <button className={button} disabled={continuing||!shots.some(s=>s.action.trim())||(current.episode_number??1)>=9999} onClick={()=>void continueEpisode()}>{continuing?'Saving previous episode…':'Continue as next episode'}</button>
       </div>
     </header>
     <FilmGuide film={current} guide={guide}/>
     {locked&&<PlanCard/>}
-    {!locked&&<Checkpoints key={"Checkpoints-"+current.id} film={current} open={openCopy}/>}
+    {!locked&&<>
+      <Checkpoints key={"Checkpoints-"+current.id} film={current} open={openCopy}/>
+      <section className="app-surface rounded-xl p-3 space-y-2" aria-label="Series library">
+        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Series library</h2>{!current.series_id&&<button className={button} onClick={()=>edit({series_id:crypto.randomUUID(),series_title:current.title||'Untitled series',episode_number:1})}>Create series from this film</button>}</div>
+        {current.series_id&&<div className="grid gap-2 sm:grid-cols-2"><label>Series name<input className={field} value={current.series_title??''} maxLength={200} onChange={e=>save(projects.map(p=>p.series_id===current.series_id?{...p,series_title:e.target.value}:p))}/></label><label>Episode number<input className={field} type="number" min={1} max={9999} value={current.episode_number??1} onChange={e=>edit({episode_number:Math.max(1,Math.min(9999,Math.trunc(Number(e.target.value))||1))})}/></label></div>}
+        {current.series_id&&<SeriesCover key={current.series_id} series={current.series_id} frame={active.frame}/>}
+        {[...seriesGroups].map(([id,episodes])=><details key={id} open={id===current.series_id} className="rounded-lg border p-3">
+          <summary className="cursor-pointer font-medium">{episodes[0].series_title||'Untitled series'} <span className="text-xs font-normal text-neutral-500">· {episodes.length} {episodes.length===1?'episode':'episodes'}</span></summary>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">{[...episodes].sort((a,b)=>(a.episode_number??1)-(b.episode_number??1)).map(p=><button key={p.id} className={button+' text-left'} disabled={p.id===current.id} onClick={()=>{save([p,...projects.filter(item=>item.id!==p.id)]);select(0)}}><strong>Episode {p.episode_number??1} · {p.title}</strong><span className="block text-xs text-neutral-500">{p.shots.length} shots · {p.cloud_revision!=null?'Account draft':'Local draft'}</span></button>)}</div>
+        </details>)}
+        <div className="flex flex-wrap gap-2">{current.series_id&&<button className={button} onClick={()=>openCopy({...current,title:(current.title||'Untitled episode')+' · Alternate cut'})}>Create alternate cut</button>}<button className={button} aria-expanded={showSavedSeries} onClick={()=>setShowSavedSeries(!showSavedSeries)}>Saved series</button></div>
+        {showSavedSeries&&<div className="rounded-lg border p-3 space-y-2">
+          {accountSeries.isError?<button className={button} onClick={()=>accountSeries.refetch()}>Retry saved series</button>:accountSeries.isLoading?<p>Loading saved series…</p>:savedSeries.length===0?<p className="text-xs">Save an episode to your account to access it here.</p>:[...new Set(savedSeries.map(p=>p.series_id))].map(id=>{
+            const episodes=savedSeries.filter(p=>p.series_id===id).sort((a,b)=>(a.episode_number??1)-(b.episode_number??1))
+            return <div key={id} className="space-y-1"><h3 className="font-medium">{episodes[0].series_title||'Untitled series'}</h3>{episodes.map(p=><button key={p.id} className={button+' block w-full text-left'} disabled={openingEpisode} onClick={()=>openSavedEpisode(p.id)}>Open saved episode {p.episode_number??1} · {p.title}</button>)}</div>
+          })}
+          </div>}
+        {seriesError&&<p role="alert" className="text-red-700">{seriesError}</p>}
+        <p className="text-xs text-neutral-600">Save each episode to your account to reopen the series on other devices.</p>
+      </section>
+      <AccountDraft key={"AccountDraft-"+current.id} film={current} flushRef={saveEpisodeRef}
+        revision={cloud_revision=>save(latest.current.map(p=>p.id===current.id?{...p,cloud_revision}:p))}
+        open={copy=>{save([copy,...latest.current.filter(p=>p.id!==copy.id)]);select(0)}}
+        duplicate={()=>openCopy(current)}/>
+    </>}
     {failed && <p role="alert">Browser storage unavailable. Changes will be lost on reload.</p>}
     <SampleFilms open={openCopy} studio={studio} locked={locked} first={projects.length===1 && current.title===starters[0].title}/>
     <details open={projects.length===1 && current.title===starters[0].title}>
@@ -269,9 +376,11 @@ function Editor({storage}:{storage:string}) {
       <details><summary className="cursor-pointer text-slate-200">Look notes and continuity</summary>
       <div className="mt-3 grid gap-3 md:grid-cols-2">
         <label>Look notes<textarea className={field} placeholder="Lenses, lighting and palette" value={current.look} onChange={e=>edit({look:e.target.value})}/></label>
+        <label>Recurring props<textarea className={field} maxLength={2000} placeholder="Describe important objects, colours, scale and condition" value={current.props??''} onChange={e=>edit({props:e.target.value})}/></label>
         <label>Keep consistent<textarea className={field} placeholder="Cast, creatures, costumes, locations and props" value={current.continuity} onChange={e=>edit({continuity:e.target.value})}/></label>
       </div></details>
     </section>
+    {!locked&&<FilmReview edit={edit} key={"story-review-"+current.id} film={current} index={index} select={i=>guide.go('action',i)}/>}
     {!locked&&<Director key={"Director-"+current.id} film={current} open={openCopy}/>}
     <LocationLibrary key={'places-'+current.id} value={current.location??''} choose={location=>edit({location})} style={current.style??''} look={current.look??''}/>
     <CinematicCast key={"CinematicCast-"+current.id} cast={cast} change={next=>edit({cast:next})} remove={id=>{
@@ -279,27 +388,50 @@ function Editor({storage}:{storage:string}) {
       edit({cast:{...cast,members:cast.members.filter(m=>m.id!==id)},
         shots:shots.map(s=>{
           const outfits={...s.outfits}
+          const blocking={...s.blocking}
           delete outfits[id]
-          return {...s,outfits,castIds:(s.castIds??[]).filter(n=>n!==id)}
+          delete blocking[id]
+          return {...s,outfits,blocking,castIds:(s.castIds??[]).filter(n=>n!==id)}
         })})
     }}/>
+    {!locked&&<CinematicProps key={current.id+':'+index} film={current} index={index} update={update}/>}
+    {!locked&&<CharacterContinuity film={current} index={index} select={select} edit={edit} update={update}/>}
+    {!locked&&<FilmBible key={"FilmBible-"+current.id} film={current} apply={reference_version=>save(latest.current.map(p=>p.id===current.id?{...p,reference_version}:p))}/> }
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-base font-semibold">Storyboard · {shots.length} {shots.length===1?'shot':'shots'} · {time(duration)}</h2>
-      <button className={button+' flex items-center gap-1'} title="Adds a shot after the selected shot"
-        onClick={()=>{edit({shots:[...shots.slice(0,index+1),{...shot(),seconds:active.seconds},...shots.slice(index+1)]}); select(index+1)}}><Plus size={16}/>Add shot</button>
+      <button className={button+' flex items-center gap-1'} title="Adds a shot after the selected shot" disabled={duration+active.seconds>180||shots.length>=180}
+        onClick={()=>{edit({shots:[...shots.slice(0,index+1),{...shot(),seconds:active.seconds,scene:active.scene??''},...shots.slice(index+1)]}); select(index+1)}}><Plus size={16}/>Add shot</button>
     </div>
-    {!locked&&<ShotSuggestion film={current} mode="next" index={shots.length-1}
+    {duration>180&&<p role="alert" className="rounded-lg bg-amber-50 p-3 text-amber-900">This draft is over the three minute export limit. Shorten it before generating video.</p>}
+    {!locked&&duration<180&&<ShotSuggestion film={current} mode="next" index={shots.length-1}
       apply={next=>{edit({shots:[...shots,{...shot(),...next}]});select(shots.length)}}/>}
+    <div role="group" aria-label="Storyboard view" className="flex flex-wrap gap-2">
+      <button className={button} aria-pressed={storyView==='timeline'} onClick={()=>setStoryView('timeline')}>Timeline</button>
+      <button className={button} aria-pressed={storyView==='grid'} onClick={()=>setStoryView('grid')}>Story grid</button>
+    </div>
+    {storyView==='grid'&&<StoryGrid film={current} index={index} rows={guide.rows} checking={guide.checking}
+      statusError={guide.error} select={select} locked={locked}
+      update={(i,changes)=>edit({shots:shots.map((s,n)=>n===i?{...s,...changes}:s)})}
+      move={(i,to)=>{const next=shots.slice();const [item]=next.splice(i,1);next.splice(to,0,item);gridChange(next,to)}}
+      insert={i=>gridChange([...shots.slice(0,i+1),{...shot(),seconds:shots[i].seconds,scene:shots[i].scene??''},...shots.slice(i+1)],i+1)}
+      duplicate={i=>gridChange([...shots.slice(0,i+1),structuredClone(shots[i]),...shots.slice(i+1)],i+1)}
+      remove={i=>{if(confirm('Delete shot '+(i+1)+' from this draft? Its saved artwork and takes will not be deleted.'))gridChange(shots.filter((_,n)=>n!==i),Math.min(i,shots.length-2))}}
+      review={(step,i)=>guide.go(step,i)}
+      canUndo={gridUndo?.draft===current.id&&gridUndo.after===shots}
+      undo={()=>{if(gridUndo?.draft===current.id&&gridUndo.after===shots){edit({shots:gridUndo.before});select(gridUndo.index);setGridUndo(undefined)}}}/>}
+    {storyView==='timeline'&&
     <div className="flex gap-1 overflow-auto rounded-lg bg-neutral-100 p-1" aria-label="Shot timeline">
       {shots.map((s,i)=><button key={i} style={{flexGrow:s.seconds}} onClick={()=>select(i)}
         aria-label={'Jump to shot '+(i+1)} aria-pressed={i===index}
         className={'min-w-16 basis-0 rounded-md py-2 text-xs '+(i===index?'bg-slate-900 text-white':'bg-white hover:bg-amber-50')}>
         {i+1} · {s.seconds}s</button>)}
     </div>
+    }
+    {studio&&<FilmReview key={"visual-review-"+current.id} visual film={current} index={index} select={i=>guide.go('action',i)}/>}
     {studio&&<FilmTimeline key={'mix-'+current.id} film={current} index={index} select={select} edit={edit} update={update}/>}
     {!locked&&<VisualBoard key={'visual-'+current.id} film={current} index={index} select={select} approve={frame=>update({frame})}/>}
-    {!locked&&<AnimationPanel update={update} edit={edit} key={current.id} film={current} index={index} select={select} choose={take=>update({take})}
-      fit={durations=>edit({shots:shots.map(s=>durations.includes(s.seconds)?s:{...s,seconds:durations.reduce((a,b)=>Math.abs(b-s.seconds)<Math.abs(a-s.seconds)||(Math.abs(b-s.seconds)===Math.abs(a-s.seconds)&&b>a)?b:a)})})}/>}
+    {!locked&&<AnimationPanel update={update} edit={edit} key={current.id} film={current} index={index} select={select} choose={(take,seconds)=>update(seconds==null?{take}:{take,seconds})}
+      fit={fitShots}/>}
     <div className="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       <div className="hidden md:block space-y-2 max-h-96 overflow-auto">
         {shots.map((s,i)=>{
@@ -349,11 +481,16 @@ function Editor({storage}:{storage:string}) {
           {index>0 && <button className="text-xs underline" onClick={()=>update({castIds:shots[index-1].castIds??[],outfits:shots[index-1].outfits??{}})}>Copy previous shot’s cast</button>}
         </fieldset>}
         <label className="block">Action<textarea aria-label="Action" className={field} value={active.action} onChange={e=>update({action:e.target.value})}/></label>
-        <CameraControls key={current.id+':'+index} shot={active} update={update}/>
+        <details className="rounded-lg border border-neutral-200 p-3"><summary className="cursor-pointer font-medium">Action continuity · start and end</summary>
+          <label className="block mt-2">Opening state<textarea className={field} maxLength={400} value={active.start_state??''} onChange={e=>update({start_state:e.target.value})}/></label>
+          {index>0&&shots[index-1].end_state&&<button className={button} onClick={()=>update({start_state:shots[index-1].end_state})}>Copy previous ending</button>}
+          <label className="block mt-2">Ending state<textarea className={field} maxLength={400} value={active.end_state??''} onChange={e=>update({end_state:e.target.value})}/></label>
+        </details>
+        <CameraControls key={current.id+':'+index} shot={active} update={update} actors={cast.members.filter(m=>assigned.includes(m.id)).map(m=>({id:m.id,name:library.data?.find(p=>p.id===m.id)?.profile_name??'Character'}))}/>
         <label className="block">Sound direction<input className={field} value={active.sound} onChange={e=>update({sound:e.target.value})}/></label>
         <ShotDialogue shot={active} preferred={assigned} update={update}
           speakers={cast.members.flatMap(m=>{const p=library.data?.find(item=>item.id===m.id);return p?[{id:p.id,name:p.profile_name,slow:slowVoice(p.continuity_notes)}]:[]})}/>
-        <label className="block">Shot length<select className={field} value={active.seconds} onChange={e=>update({seconds:Number(e.target.value)})}>{[5,6,8,10,12,14,15,16,18,20].map(n=><option key={n} value={n}>{n} seconds</option>)}</select></label>
+        <label className="block">Shot length<select className={field} value={active.seconds} onChange={e=>update({seconds:Number(e.target.value)})}>{lengths.map(n=><option key={n} value={n}>{n} seconds{modelDurations&&!modelDurations.includes(n)?" · incompatible with default model":""}</option>)}</select></label>
       </section>
     </div>
     <p className="text-neutral-600">Storyboard editing is free. AI requests may use credits.</p>

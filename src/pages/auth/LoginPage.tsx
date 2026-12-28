@@ -5,11 +5,13 @@ import Logo from '@components/Logo'
 import { useAuthStore } from '@store/auth'
 import { entraAuthEnabled, startEntraLogin } from '@lib/entraAuth'
 import { purchaseIntent, purchaseSummary, purchaseUrl } from '@lib/purchaseIntent'
+import { consumeReviewInvitation, reviewDestination } from '@lib/reviewInvitation'
 
 export default function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const returnLocation = (location.state as {from?: {pathname: string; search?: string; hash?: string}} | null)?.from
+  const invitation = reviewDestination(location.state)
   const purchase = purchaseIntent(new URLSearchParams(returnLocation?.pathname === '/app/billing' ? returnLocation.search : location.search))
   const from = returnLocation
     ? returnLocation.pathname + (returnLocation.search ?? '') + (returnLocation.hash ?? '')
@@ -26,11 +28,14 @@ export default function LoginPage() {
   const [resend, setResend] = useState<'idle' | 'sending' | 'sent'>('idle')
   const entraEnabled = entraAuthEnabled()
 
-  // An old email link may include a token fragment. Keep only the validated
-  // plan choice; sign-in still goes through the normal authentication flow.
+  // Keep the validated review destination in router state when session expiry
+  // required a full-page redirect. Discard old email authentication fragments.
   useLayoutEffect(() => {
     if (location.hash || new URLSearchParams(location.search).has('access_token')) {
-      navigate(purchaseUrl('/login', purchaseIntent(new URLSearchParams(location.search))), { replace: true, state: location.state })
+      const reviewState = { from: { pathname: '/app/cinematic', hash: location.hash } }
+      navigate(purchaseUrl('/login', purchaseIntent(new URLSearchParams(location.search))), {
+        replace: true, state: reviewDestination(reviewState) ? reviewState : location.state,
+      })
     }
   }, [location.hash, location.search, location.state, navigate])
 
@@ -45,7 +50,9 @@ export default function LoginPage() {
         return
       }
       await login(email.trim(), password)
-      navigate(from, { replace: true })
+      const pending = !purchase && (!returnLocation || invitation)
+        ? consumeReviewInvitation(useAuthStore.getState().user?.email) : undefined
+      navigate(invitation ?? pending ?? from, { replace: true })
     } catch (err: any) {
       // Prefer the backend's actual error detail; never show the raw axios
       // message ("Request failed with status code 401") to the user.
@@ -72,7 +79,7 @@ export default function LoginPage() {
         </Link>
         <p className="text-sm text-right text-[#525252]">
           <span className="hidden sm:inline">No account? </span>
-          <Link to={purchaseUrl('/signup', purchase)} className="text-[#0A0A0A] font-medium hover:underline">{purchase ? 'Sign up' : 'Sign up free'}</Link>
+          <Link to={purchaseUrl('/signup', purchase)} state={location.state} className="text-[#0A0A0A] font-medium hover:underline">{purchase ? 'Sign up' : 'Sign up free'}</Link>
         </p>
       </header>
 
@@ -80,7 +87,7 @@ export default function LoginPage() {
         <div className="w-full max-w-sm">
           <div className="mb-[16px]">
             <h1 className="text-2xl font-semibold text-[#0A0A0A] tracking-tight">Sign in</h1>
-            <p className="text-sm text-[#525252] mt-1">{purchase ? `Review ${purchaseSummary(purchase)} after sign-in.` : 'Welcome back.'}</p>
+            <p className="text-sm text-[#525252] mt-1">{invitation ? 'Sign in to open your film review invitation.' : purchase ? `Review ${purchaseSummary(purchase)} after sign-in.` : 'Welcome back.'}</p>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-[16px]">

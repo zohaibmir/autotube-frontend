@@ -55,6 +55,28 @@ const MOBILE_APP_ROUTES = [
   '/app/create/submit',
 ] as const
 
+test('cinematic pricing article is discoverable and distinguishes provider estimates', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/blog')
+  await page.getByRole('link', { name: /How Much Does a 1-Minute AI Video Cost/ }).click()
+  await expect(page).toHaveURL(/\/blog\/cinematic-studio-ai-video-cost-2026$/)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('How Much Does a 1-Minute AI Video Cost? 2026 Model Comparison')
+  await expect(page.locator('article')).toContainText('not Plotfinch subscription prices or credit quotes')
+  await expect(page.locator('article')).toContainText('$10.89 for one minute and $21.77 for two')
+  const table = page.getByRole('table', { name: 'Estimated provider generation costs in US dollars' })
+  await expect(table).toBeVisible()
+  await expect(table.getByRole('row')).toHaveCount(13)
+  await expect(table.getByRole('row', { name: /Seedance 2\.0 \(ByteDance, calculated\)/ })).toContainText('~$10.89')
+  await expect(table.getByRole('row', { name: /Seedance 2\.0 \(Runway\)/ })).toContainText('$36.00')
+  expect(await table.evaluate((element) => {
+    const laterHeading = Array.from(document.querySelectorAll('h2')).find((heading) => heading.textContent === 'Models available in Cinematic Studio')
+    return !!laterHeading && !!(element.compareDocumentPosition(laterHeading) & Node.DOCUMENT_POSITION_FOLLOWING)
+  })).toBe(true)
+  await expect(page.getByRole('link', { name: 'ByteDance Seedance API pricing and token formula' })).toHaveAttribute('href', 'https://seed.bytedance.com/en/seedance-enterprise/api')
+  await expect(page.getByRole('link', { name: 'How to Create Your First Cinematic AI Film in Plotfinch' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
 test.describe('Navigation smoke tests', () => {
   // Auth once for the whole suite
   test.beforeEach(async ({ page }) => {

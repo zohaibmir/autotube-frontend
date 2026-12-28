@@ -285,7 +285,7 @@ export function useQueueRemove() {
 export function useQueueReorder() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (ids: number[]) => queueApi.reorder(ids),
+    mutationFn: ({ ids, preservePositions }: { ids: number[]; preservePositions?: boolean }) => queueApi.reorder(ids, preservePositions),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['queue'], exact: false }),
   })
 }

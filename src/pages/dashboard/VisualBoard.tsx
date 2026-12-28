@@ -8,8 +8,50 @@ import type { Project } from './CinematicPage'
 const path='/api/cinematic/frames'
 const btn='rounded-lg border border-neutral-300 px-3 py-2 text-sm disabled:opacity-50 hover:bg-neutral-100'
 const main='rounded-lg bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-50'
-type Row={signature:string; takes:string[]; labels:string[]; approved:boolean; error?:string}
+type Reference={label:string;position:number|null}
+type Row={signature:string; takes:string[]; labels:string[]; references?:Reference[]; approved:boolean; error?:string}
 type Review={credits:number;byok:boolean;shots:Row[]}
+
+function ReferencePreview({film,index,signature,reference,close}:{film:Project;index:number;signature:string;reference:Reference;close:()=>void}){
+  const owner=useAuthStore(s=>s.user?.id)
+  const [url,setUrl]=useState('')
+  const [badImage,setBadImage]=useState(false)
+  const image=useQuery({queryKey:['cinematic-reference',owner,signature,index,reference.position],retry:false,gcTime:0,
+    refetchOnWindowFocus:false,
+    queryFn:async({signal})=>(await apiClient.post<Blob>(path+'/references/preview',
+      {film,index,signature,position:reference.position},{responseType:'blob',signal})).data})
+  useEffect(()=>{
+    if(!image.data)return
+    const src=URL.createObjectURL(image.data)
+    setUrl(src)
+    setBadImage(false)
+    return ()=>URL.revokeObjectURL(src)
+  },[image.data])
+  return <div className="space-y-2 rounded-lg border p-2">
+    <div className="flex items-center justify-between gap-2"><strong className="break-words">{reference.label}</strong>
+      <button className={btn} onClick={close}>Close reference</button></div>
+    {image.isError||badImage?<p role="alert">Could not load this reference. Refresh artwork review and try again.</p>:
+      url?<img className="max-h-64 w-full object-contain" src={url} alt={reference.label+' reference image'} onError={()=>setBadImage(true)}/>:<p role="status">Loading reference…</p>}
+    {(image.isError||badImage)&&<button className={btn} onClick={()=>{setBadImage(false);void image.refetch()}}>Retry reference</button>}
+  </div>
+}
+
+function ReferenceList({film,index,row}:{film:Project;index:number;row:Row}){
+  const [selected,setSelected]=useState<Reference>()
+  if(!row.references)return <p className="text-xs">Detailed reference review requires an API update.</p>
+  return <div className="space-y-2 rounded-lg bg-neutral-50 p-3 text-xs">
+    <h4 className="font-semibold">Images for this shot</h4>
+    <p>These are the current inputs for a new still, not proof of what an older frame used. Missing images are optional; text guidance may still apply.</p>
+    {row.references.length?<ul className="space-y-1">
+      {row.references.map((reference,i)=><li key={i} className="flex flex-wrap items-center justify-between gap-2">
+        <span className="break-words">{reference.label} · {reference.position===null?'Not attached':'Image '+(reference.position+1)}</span>
+        {reference.position!==null&&<button className={btn} onClick={()=>setSelected(reference)}>View {reference.label}</button>}
+      </li>)}
+    </ul>:<p>No character or location images are selected.</p>}
+    {selected&&<ReferencePreview key={selected.position} film={film} index={index} signature={row.signature} reference={selected} close={()=>setSelected(undefined)}/>}
+    <p>Inspect references for crop and quality. Reuse helps guide the model but does not guarantee consistency.</p>
+  </div>
+}
 
 export function Picture({id,label}:{id:string;label:string}){
   const owner=useAuthStore(s=>s.user?.id)
@@ -71,7 +113,10 @@ function ReviewBoard({film,index,select,approve}:Props){
     return ()=>clearTimeout(timer)
   },[playing,index,film,select,shot.seconds])
   useEffect(()=>{setTake('');setError('')},[index])
-  if(review.isError)return <button className={btn} onClick={()=>review.refetch()}>Retry artwork review</button>
+  if(review.isError){
+    const detail=(review.error as {response?:{data?:{detail?:unknown}}})?.response?.data?.detail
+    return <div className="space-y-2"><p role="alert">{typeof detail==='string'?detail:'Artwork review is unavailable.'}</p><button className={btn} onClick={()=>review.refetch()}>Retry artwork review</button></div>
+  }
   if(!data||!row||ready!==film)return <p role="status">Checking storyboard references…</p>
   async function generate(){
     if(!data||!row||busy)return
@@ -150,6 +195,7 @@ function ReviewBoard({film,index,select,approve}:Props){
         <p className="text-xs">{shot.framing} · {shot.movement}</p>
         {row.error?<p role="alert">{row.error}</p>:<>
           <p className="text-xs">{row.labels.length?'Reference images · '+row.labels.join(', '):'Text only · No reference images attached'}</p>
+          <ReferenceList key={row.signature+':'+index} film={film} index={index} row={row}/>
           {shot.frame&&!row.approved&&<p className="text-amber-900">The saved frame no longer matches. Review the current references.</p>}
           {row.takes.length>1&&<select aria-label="Artwork take" className={btn} value={chosen} onChange={e=>setTake(e.target.value)}>
             {row.takes.map((id,i)=><option value={id} key={id}>Take {row.takes.length-i}{id===shot.frame?' · approved':''}</option>)}

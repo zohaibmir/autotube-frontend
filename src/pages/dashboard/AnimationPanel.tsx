@@ -1,4 +1,5 @@
 import ShotSuggestion from './ShotSuggestion'
+import RetakeControls,{ExtendControls} from './RetakeControls'
 import { exportFilm } from './filmExport'
 import { useGuidePanel } from './FilmGuide'
 import { useEffect, useState } from 'react'
@@ -7,12 +8,13 @@ import { Link } from 'react-router-dom'
 import apiClient from '@api/client'
 import { useAuthStore } from '@store/auth'
 import type { Project } from './CinematicPage'
+import {sameFilmContent} from './filmInputs'
 
 const path='/api/cinematic/animation'
 const root='cinematic-animation'
 const button='rounded-lg border border-neutral-300 px-3 py-2 hover:bg-neutral-100 disabled:opacity-50'
-type Model={native_audio?:boolean;resolution_supported:boolean;label:string;durations:number[];usd:number;total:number;conflicts:number[]}
-type Quote={model:string;models:Record<string,Model>;disabled?:string[];signature:string;credits:number;byok:boolean;issues:string[];approved:number;prompt:string}
+type Model={native_audio?:boolean;audio_driven?:boolean;visual_refs?:boolean;reference_conflicts?:number[];resolution_supported:boolean;label:string;durations:number[];usd:number;total:number;conflicts:number[]}
+type Quote={visual_refs?:{name:string;role:string}[];voice_refs?:{name:string;kling_voice_id:string}[];voice_binding?:string;voice_unbound?:string[];frame_estimate?:{missing:number;credits:number;byok:boolean};model:string;models:Record<string,Model>;disabled?:string[];signature:string;credits:number;byok:boolean;issues:string[];approved:number;prompt:string}
 export type CinematicAccess={plan:string;admin:boolean;studio:boolean;hosted:boolean}
 type Choice={label:string;provider:string;durations:number[];rate:number;own_key:boolean;credits_5s:number;native_audio:boolean}
 type Preferences={model:string;default:string;models:Record<string,Choice>;frame_quality:string;
@@ -38,6 +40,12 @@ function usePreferences(){
 /** What this account may do in Cinematic Studio, from the server's plan check. Undefined while loading. */
 export function useCinematicAccess(){
   return usePreferences().data?.access
+}
+
+export function useCinematicDurations(){
+  const {data}=usePreferences()
+  if(!data)return undefined
+  return data.models[data.model==='current'?data.default:data.model]?.durations
 }
 
 function span(d:number[]){return d.length>3?d[0]+'–'+d[d.length-1]+'s':d.join(', ')+'s'}
@@ -118,7 +126,7 @@ function Preview({id}:{id:string}){
   return src?<video controls className="max-h-96 w-full bg-black" src={src}/>:<p role="status">Test shot · {status.data??'checking'}…</p>
 }
 
-type Props={update:(patch:Partial<Project['shots'][number]>)=>void;edit:(patch:Partial<Project>)=>void;film:Project;index:number;select:(index:number)=>void;choose:(id:string)=>void;fit?:(durations:number[])=>void}
+type Props={update:(patch:Partial<Project['shots'][number]>)=>void;edit:(patch:Partial<Project>)=>void;film:Project;index:number;select:(index:number)=>void;choose:(id:string,seconds?:number)=>void;fit?:(durations:number[])=>void}
 export default function AnimationPanel({film,index,select,choose,update,edit,fit}:Props){
   const owner=useAuthStore(s=>s.user?.id)
   const studio=!!useCinematicAccess()?.studio
@@ -128,6 +136,7 @@ export default function AnimationPanel({film,index,select,choose,update,edit,fit
   const [endOnNext,setEndOnNext]=useState(false)
   useEffect(()=>{setEndOnNext(false)},[index])
   const direction=film.shots[index].motion??''
+  const driven=!!film.shots[index].audio_driven
   const spoken=(film.shots[index].lines??[]).filter(l=>l.text.trim()).length
   const [ready,setReady]=useState('')
   const storage='cinematic-test:'+owner+':'+film.id
@@ -145,7 +154,7 @@ export default function AnimationPanel({film,index,select,choose,update,edit,fit
     queryFn:async()=>(await apiClient.post<Quote>(path+'/quote',request)).data})
   const data=quote.data
   const selected=data?.models?.[data.model]
-  const submit=useMutation({mutationFn:async(signature:string)=>(await apiClient.post(path+'/sample',{...request,signature,attempt:crypto.randomUUID()})).data.id as string,
+  const submit=useMutation({mutationFn:async(signature:string)=>(await apiClient.post(path+'/sample',{...request,signature,attempt:crypto.randomUUID(),audio_rights_confirmed:driven})).data.id as string,
     onSuccess(id){
       setTest(id)
       cache.invalidateQueries({queryKey:[root,owner,'takes']});cache.invalidateQueries({queryKey:[root,owner,'progress']})
@@ -181,19 +190,37 @@ export default function AnimationPanel({film,index,select,choose,update,edit,fit
             {m.resolution_supported&&<span className="block text-xs">{m.conflicts.length?m.conflicts.length+' incompatible shot lengths':'$'+m.total.toFixed(2)+' full film'}</span>}
           </button>)}
         </div>
+        {selected?.resolution_supported&&selected.conflicts.length===0&&!selected.reference_conflicts?.length&&<div className="rounded-lg border border-neutral-200 bg-neutral-50 p-3 space-y-2">
+          <h3 className="font-semibold">Film generation estimate</h3>
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <div><p className="text-neutral-600">One take per shot</p><p className="text-base font-semibold">${selected.total.toFixed(2)}</p></div>
+            <div><p className="text-neutral-600">With 50% retry allowance</p><p className="text-base font-semibold">${(selected.total*1.5).toFixed(2)}</p></div>
+          </div>
+          {data.frame_estimate&&<p className="text-xs">{data.frame_estimate.missing} opening frames remaining · {data.frame_estimate.credits} credits{data.frame_estimate.byok?' plus your OpenAI provider costs':''}</p>}
+          <p className="text-xs text-neutral-600">Estimated provider video cost for the full film. Artwork, sound and platform credits are quoted separately before generation; the retry allowance is a planning estimate.</p>
+        </div>}
         {data.disabled?.length?<p className="text-xs text-neutral-600">{data.disabled.join(', ')} disabled. Enable Admin pilot in Admin → Video generation and configure the provider key.</p>:null}
         {selected&&fit&&selected.conflicts.length>0&&<p className="rounded-lg bg-amber-50 p-3">{selected.conflicts.length} shot lengths don’t fit {selected.label}.
           <button className="ml-2 underline" onClick={()=>fit(selected.durations)}>Fit all shots to {span(selected.durations)}</button></p>}
-        {selected&&<p className="rounded-lg bg-neutral-50 p-3">{film.native_audio===false
+        {(selected?.audio_driven||driven)&&<div className="rounded-lg border border-neutral-200 p-3 space-y-1">
+          <label className="flex gap-2 items-start"><input type="checkbox" checked={driven} onChange={e=>update({audio_driven:e.target.checked})}/> Animate to selected recording · LTX Pro</label>
+          <p className="text-xs text-neutral-600">Uses the edited shot recording to guide mouth movement and action timing. Choose or generate a recording in Timeline & audio first. Quoted separately from native audio.</p>
+        </div>}
+        {selected&&<p className="rounded-lg bg-neutral-50 p-3">{driven?'Recording-driven video · the selected voice recording will be sent to LTX.':film.native_audio===false
           ?'Original audio muted for export. Change this in Timeline & audio.'
           :selected.native_audio===false?'This model uses separate audio. Add recordings, music or effects in Timeline & audio.'
           :selected.native_audio?'Native audio requested · '+(film.shots[index].sound||'Natural scene sounds')+(spoken?' · '+spoken+' spoken line'+(spoken>1?'s':'')+' with lip sync':''):'Check audio support before generating.'}</p>}
-        {(endOnNext||(data.model.startsWith('ltx-')&&index+1<film.shots.length))&&
+        {!!data.voice_refs?.length&&<p className="rounded-lg border border-teal-200 bg-teal-50 p-3 text-xs">Native Kling voice profiles will be sent for {data.voice_refs.map(v=>v.name).join(', ')}.</p>}
+        {!!data.voice_unbound?.length&&<p className="text-xs text-amber-800">No Kling profile assigned for {data.voice_unbound.join(', ')}. Their spoken voice follows prompt direction.</p>}
+        {spoken>0&&selected?.native_audio&&!data.voice_refs?.length&&<p className="text-xs text-neutral-600">Voice direction guides native speech. For a fixed voice use assigned Kling profiles or an approved recording with LTX Pro.</p>}
+        {(selected?.visual_refs||film.shots[index].kling_refs)&&<div className="space-y-2 rounded-lg border p-3"><label className="flex gap-2"><input type="checkbox" checked={!!film.shots[index].kling_refs} onChange={e=>update({kling_refs:e.target.checked})}/> Use Film Bible motion references · Kling 4.0</label><p className="text-xs text-neutral-600">Send the selected cast, prop and location images alongside the approved opening frame. Requires a saved Film Bible version.</p>{!!data.visual_refs?.length&&<p className="text-xs">References: {data.visual_refs.map(ref=>ref.name+' ('+ref.role+')').join(', ')}</p>}</div>}
+        {selected?.reference_conflicts?.length?<p className="text-xs text-amber-900">{selected.reference_conflicts.length} shots use Kling motion references. Select Kling 4.0 or review those shots individually.</p>:null}
+        {(endOnNext||((data.model.startsWith('ltx-')||data.model==='kling-4.0')&&index+1<film.shots.length))&&
           <label className="block"><input type="checkbox" checked={endOnNext} onChange={e=>setEndOnNext(e.target.checked)}/> End on shot {index+2}’s approved frame · use for continuous action</label>}
         <details><summary className="cursor-pointer">Review motion instructions</summary><p className="mt-2 whitespace-pre-wrap break-words">{data.prompt}</p></details>
         {data.issues.map(issue=><p key={issue} className="text-amber-900">{issue}</p>)}
         {selected&&<button className="rounded-lg bg-black px-4 py-2 text-white disabled:opacity-50" disabled={!!data.issues.length||quote.isFetching||submit.isPending||ready!==fingerprint}
-          onClick={()=>{if(confirm('Generate only shot '+(index+1)+' with '+selected.label+' for '+data.credits+' credits'+(data.byok?' plus personal provider costs':'')+'?'))submit.mutate(data.signature)}}>
+          onClick={()=>{if(confirm('Generate only shot '+(index+1)+' with '+selected.label+' for '+data.credits+' credits'+(data.byok?' plus personal provider costs':'')+'?'+(driven?' Confirm that you have permission to send the edited recording to LTX.':'')+(data.visual_refs?.length||data.voice_refs?.length?' The selected Film Bible images or voice profiles will be sent to Kling.':'')))submit.mutate(data.signature)}}>
           Test shot {index+1} · {data.credits} credits{data.byok?' + personal key':''}</button>}
         {submit.isError&&<p role="alert">Could not confirm submission. Check provider history before retrying.</p>}
       </>}
@@ -208,7 +235,7 @@ export default function AnimationPanel({film,index,select,choose,update,edit,fit
   </section>
 }
 
-type Take={id:string;model:string;created:string;seconds:number;status:string;usable:boolean;direction:string;end:string;cuts?:number[]|null}
+type Take={can_extend?:boolean;extension?:{length:number;source_seconds:number};synced?:boolean;opening_difference?:number|null;issues?:string[];legacy_inputs?:boolean;id:string;model:string;created:string;seconds:number;status:string;usable:boolean;direction:string;end:string;cuts?:number[]|null}
 
 function TakeReview({film,index,select,choose,latest}:Omit<Props,'update'|'edit'> & {latest:string}){
   const owner=useAuthStore(s=>s.user?.id)
@@ -225,7 +252,7 @@ function TakeReview({film,index,select,choose,latest}:Omit<Props,'update'|'edit'
   const history=useQuery({queryKey:[root,owner,'takes',film],retry:false,
     queryFn:async()=>(await apiClient.post<Take[][]>(path+'/takes',film)).data,
     refetchInterval:q=>q.state.data?.flat().some(t=>!['failed','ready'].includes(t.status))?5000:false})
-  const mixed=!!film.music||film.shots.some(s=>s.recording||s.effects?.length)
+  const mixed=!!film.music||!!film.ambience||film.shots.some(s=>s.recording||s.effects?.length)
   const [cutStatus,setCutStatus]=useState('')
   const cut=useMutation({mutationFn:async()=>{
     const result=await exportFilm(film,setCutStatus)
@@ -260,9 +287,11 @@ function TakeReview({film,index,select,choose,latest}:Omit<Props,'update'|'edit'
         {options.map((t,i)=><button key={t.id} aria-pressed={t.id===active.id} onClick={()=>setWatch(t.id)}
           className={button+' shrink-0 text-left '+(t.id===active.id?'border-slate-900 bg-slate-100':'')}>
           <strong>Take {options.length-i} · {t.model}</strong>
-          <span className="block text-xs">{t.seconds}s · {t.status!=='ready'?t.status:!t.usable?'Out of date':t.id===shot.take?'Selected':'Ready'}{t.cuts?.length?' · Check jump':''}</span>
+          <span className="block text-xs">{t.seconds}s · {t.status!=='ready'?t.status:!t.usable?'Out of date':t.id===shot.take?'Selected':'Ready'}{t.cuts?.length?' · Check jump':''}{(t.opening_difference??0)>0.24?' · Check opening':''}</span>
         </button>)}
       </div>
+      {active.legacy_inputs&&active.status==='ready'&&<p className="text-xs text-neutral-600">Older take: motion and dialogue history may be incomplete. Review playback before choosing it.</p>}
+      {(active.opening_difference??0)>0.24&&<p role="note" className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">The take opens with a substantially different image from the approved frame. Review its identity, composition and lighting before choosing it.</p>}
       {!!active.cuts?.length&&<p role="note" className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">
         The picture jumps to a different shot at {active.cuts.map(c=>c.toFixed(1)+' s').join(', ')}. The model may have left your opening frame, so faces or the creature can change. Watch that moment; if it breaks continuity, make another take or choose a different one.</p>}
       <p className="break-words text-xs">{new Date(active.created).toLocaleString()} · {active.direction||'Storyboard motion'}{active.end?' · Linked ending':''}</p>
@@ -275,9 +304,11 @@ function TakeReview({film,index,select,choose,latest}:Omit<Props,'update'|'edit'
         }}>Cancel waiting take</button>
       </div>:active.status==='ready'?<Preview key={active.id} id={active.id}/>:active.status==='failed'?
         <p>Check provider history before starting another paid test.</p>:<p role="status">Preparing this take… You can leave and return later.</p>}
+      {shot.take===active.id&&active.usable&&!active.synced&&!shot.audio_driven&&!shot.kling_refs&&shot.seconds>=4&&<><RetakeControls key={active.id+":"+index} film={film} index={index} onCreated={setWatch}/>{!shot.recording&&!active.end&&<ExtendControls key={active.id+":extend:"+index} film={film} index={index} onCreated={setWatch}/>}</>}
+      {active.can_extend&&<button className={button} onClick={()=>{if(confirm(`Use this ${active.seconds}-second extension and preserve the existing caption and trim edits?`))choose(active.id,active.seconds)}}>Use extended take · {active.seconds}s</button>}
       {active.usable?<button className={button} onClick={()=>choose(active.id===shot.take?'':active.id)}>
-        {active.id===shot.take?'Remove from cut':'Use this take'}</button>:active.status==='ready'&&
-        <p>Check the approved frame, shot length or linked ending before using this take.</p>}
+        {active.id===shot.take?'Remove from cut':'Use this take'}</button>:active.status==='ready'&&!active.can_extend&&
+        <p role="status">{active.issues?.join(" · ") || "Check the approved frame, shot length or linked ending before using this take."} Review the shot before generating a replacement.</p>}
     </>}
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-neutral-50 p-3">
       <p>{mixed?'Mixed':film.native_audio===false?'Silent':'Take audio if available ·'} MP4 · {film.format} · No generation credits</p>
@@ -291,7 +322,7 @@ function TakeReview({film,index,select,choose,latest}:Omit<Props,'update'|'edit'
 
 type BatchQuote={
   signature:string;credits:number;usd:number
-  items:{shot:number;model:string;credits:number;byok:boolean}[]
+  items:{shot:number;model:string;credits:number;byok:boolean;visual_refs?:number;voice_refs?:number}[]
   skipped:{shot:number;reason:string}[]
 }
 
@@ -310,7 +341,7 @@ function BatchReview({film,model}:{film:Project;model:string}){
   const done=progress.data?.filter(s=>s==='ready').length??0
   const failed=progress.data?.filter(s=>s==='failed').length??0
   const cancelled=progress.data?.filter(s=>s==='cancelled').length??0
-  const plan=quote.variables?.film===film&&quote.variables.model===model?quote.data:undefined
+  const plan=sameFilmContent(quote.variables?.film,film)&&quote.variables?.model===model?quote.data:undefined
   return <details className="rounded-lg border p-3">
     <summary className="cursor-pointer font-semibold">Generate remaining shots</summary>
     <div className="mt-3 space-y-3">
@@ -321,7 +352,7 @@ function BatchReview({film,model}:{film:Project;model:string}){
         <ul className="max-h-48 overflow-auto">{plan.items.map(t=><li key={t.shot}>Shot {t.shot} · {t.credits} credits</li>)}
           {plan.skipped.map(t=><li key={t.shot} className="text-neutral-600">Skip shot {t.shot} · {t.reason}</li>)}</ul>
         {!!plan.items.length&&<button className="rounded-lg bg-slate-900 px-4 py-2 text-white disabled:opacity-50" disabled={submit.isPending}
-          onClick={()=>{if(confirm('Generate '+plan.items.length+' shots for '+plan.credits+' credits'+(plan.items.some(t=>t.byok)?' plus provider charges':'')+'?'))submit.mutate(plan.signature)}}>
+          onClick={()=>{if(confirm('Generate '+plan.items.length+' shots for '+plan.credits+' credits'+(plan.items.some(t=>t.byok)?' plus provider charges':'')+'?'+(plan.items.some(t=>t.visual_refs||t.voice_refs)?' The selected Film Bible images or voice profiles will be sent to Kling.':'')))submit.mutate(plan.signature)}}>
           Approve batch · {plan.credits} credits</button>}
       </>}
       {submit.isSuccess&&<div role="status">

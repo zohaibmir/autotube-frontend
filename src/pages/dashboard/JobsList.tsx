@@ -383,7 +383,7 @@ export default function JobsList() {
                       />
                     </td>
                     <td className="px-4 py-3 text-sm font-medium text-[#0A0A0A] max-w-[240px] truncate" title={label}>{label}</td>
-                    <td className="px-4 py-3 text-xs text-[#525252]">{isShort ? 'Short' : 'Long-form'}</td>
+                    <td className="px-4 py-3 text-xs text-[#525252]">{job.job_kind === 'cinematic' ? 'Cinematic' : isShort ? 'Short' : 'Long-form'}</td>
                     <td className="px-4 py-3">
                       <JobLifecycleBadge job={job} />
                     </td>

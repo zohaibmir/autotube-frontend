@@ -272,7 +272,7 @@ test.describe('Creator Studio — Content library', () => {
     await gotoAuthed(page, '/app/studio')
     await expect(page.getByRole('heading', { name: 'Your videos' })).toBeVisible({ timeout: 20_000 })
 
-    const create = page.getByRole('button', { name: 'Create', exact: true })
+    const create = page.locator('#main-content').getByRole('button', { name: 'Create', exact: true })
     await expect(create).toBeVisible()
     await create.click()
 
@@ -301,7 +301,7 @@ test.describe('Creator Studio — Content library', () => {
     await mockAssets(page, { assets: () => [READY] })
 
     // A pipeline job still rendering is not an asset yet — it is shown as a row above the list.
-    await page.route('**/api/pipeline/jobs', async (route: Route) => {
+    await page.route('**/api/pipeline/jobs?*', async (route: Route) => {
       return route.fulfill({
         json: {
           ok: true,
@@ -466,7 +466,7 @@ test.describe('Creator Studio — publishing', () => {
       external_id: 'YT1',
       published_at: new Date().toISOString(),
     }
-    await expect(drawer.getByText('Live on YouTube')).toBeVisible({ timeout: 15_000 })
+    await expect(drawer.getByText('Uploaded to YouTube')).toBeVisible({ timeout: 15_000 })
     await expect(drawer.getByRole('link', { name: /view on youtube/i })).toHaveAttribute(
       'href',
       'https://youtu.be/YT1',

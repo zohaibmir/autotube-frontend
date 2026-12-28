@@ -1,18 +1,21 @@
 import React, { useState } from 'react'
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Eye, EyeOff, Loader, CheckCircle2 } from 'lucide-react'
 import Logo from '@components/Logo'
 import { useAuthStore } from '@store/auth'
 import { purchaseIntent, purchaseSummary, purchaseUrl } from '@lib/purchaseIntent'
 import { tokenStore } from '@lib/tokenStore'
 import { stockOutputs } from '@lib/creditCosts'
+import { consumeReviewInvitation, rememberReviewInvitation, reviewDestination } from '@lib/reviewInvitation'
 
 export default function SignupPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [params] = useSearchParams()
   const purchase = purchaseIntent(params)
+  const invitation = reviewDestination(location.state)
   const signIn = purchaseUrl('/login', purchase)
-  const destination = purchase ? purchaseUrl('/app/billing', purchase) : '/app'
+  const destination = invitation ?? (purchase ? purchaseUrl('/app/billing', purchase) : '/app')
   const [alreadySignedIn] = useState(() => tokenStore.hasToken())
   const signup = useAuthStore((s) => s.signup)
   const resendVerification = useAuthStore((s) => s.resendVerification)
@@ -39,8 +42,10 @@ export default function SignupPage() {
     try {
       const result = await signup(email.trim(), password, name.trim() || undefined, purchase)
       if (result.confirmEmail) {
+        if (invitation) rememberReviewInvitation(email, invitation)
         setConfirmEmail(true)
       } else {
+        if (invitation) consumeReviewInvitation(useAuthStore.getState().user?.email)
         navigate(destination, { replace: true })
       }
     } catch (err: any) {
@@ -57,7 +62,7 @@ export default function SignupPage() {
         </Link>
         <p className="text-sm text-right text-[#525252]">
           <span className="hidden sm:inline">Have an account? </span>
-          <Link to={signIn} className="text-[#0A0A0A] font-medium hover:underline">Sign in</Link>
+          <Link to={signIn} state={location.state} className="text-[#0A0A0A] font-medium hover:underline">Sign in</Link>
         </p>
       </header>
 
@@ -79,7 +84,7 @@ export default function SignupPage() {
               <p className="text-sm text-[#525252] mb-2">We sent a confirmation link to</p>
               <p className="text-sm font-medium text-[#0A0A0A] break-words mb-6">{email}</p>
               <p className="text-xs text-[#525252] mb-4">
-                Click the link to activate your account. It signs you straight in{purchase ? ' and takes you to checkout' : ''}.
+                Click the link to activate your account. It signs you straight in{invitation ? ' and opens your film review in this browser' : purchase ? ' and takes you to checkout' : ''}.
                 The link works for 3 days.
               </p>
               <p className="text-xs text-[#525252] mb-8">
@@ -95,6 +100,7 @@ export default function SignupPage() {
               </p>
               <Link
                 to={signIn}
+                state={location.state}
                 className="bg-[#0A0A0A] hover:bg-[#262626] text-white px-6 py-2.5 rounded-md text-sm font-medium transition-colors"
               >
                 Go to sign in
@@ -104,7 +110,7 @@ export default function SignupPage() {
             <>
               <div className="mb-[16px]">
                 <h1 className="text-2xl font-semibold text-[#0A0A0A] tracking-tight">Create account</h1>
-                {!purchase && <p className="text-sm text-[#525252] mt-1">{stockOutputs('free')} every 30 days. No credit card required.</p>}
+                {invitation ? <p className="text-sm text-[#525252] mt-1">Create a free account to open your film review invitation.</p> : !purchase && <p className="text-sm text-[#525252] mt-1">{stockOutputs('free')} every 30 days. No credit card required.</p>}
               </div>
 
               <form onSubmit={handleSubmit} className="space-y-[16px]">

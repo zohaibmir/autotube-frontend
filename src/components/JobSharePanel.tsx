@@ -108,7 +108,7 @@ function ShareYourself({ video }: { video: JobShareVideo }) {
   )
 }
 
-export function JobSharePanel({ jobId }: { jobId: string }) {
+export function JobSharePanel({ jobId, manualOnly = false }: { jobId: string; manualOnly?: boolean }) {
   const toast = useToast()
   const qc = useQueryClient()
   const [videoKey, setVideoKey] = useState<string>()
@@ -211,7 +211,10 @@ export function JobSharePanel({ jobId }: { jobId: string }) {
   }
 
   if (share.isLoading) return null
-  if (share.isError || !data?.ready) return null
+  if (share.isError) return <p role="alert" className="text-sm text-red-700">
+    {apiErrorMessage(share.error, 'Could not load social sharing.')} <button className="underline" onClick={() => void share.refetch()}>Retry</button>
+  </p>
+  if (!data?.ready) return null
 
   const channelHref = channel ? `/app/channels/${channel}/distribution` : '/app/settings'
   const ready = selected.filter((p) => !busy(p))
@@ -225,10 +228,17 @@ export function JobSharePanel({ jobId }: { jobId: string }) {
           <p className="text-[13px] font-semibold text-[#0A0A0A] mb-0.5">Share to social</p>
           <p className="text-[12px] text-[#525252]">
             Post this video to your channel&apos;s social accounts — now or at a time you pick — with a caption
-            written for each platform. Want it hands-off? <Link to={channelHref} className="underline">Turn on auto-post</Link> and
-            every new video is queued for you.
+            written for each platform. {!manualOnly && <>Want it hands-off? <Link to={channelHref} className="underline">Turn on auto-post</Link> and
+            every new video is queued for you.</>}
           </p>
         </div>
+        {manualOnly && !channel && <p className="text-[12px] text-[#B45309]">
+          Choose and save a channel in the film&apos;s YouTube settings before sharing.
+        </p>}
+        {manualOnly && <p className="text-[12px] text-[#525252]">
+          Portrait films can be sent to compatible video destinations. Landscape films are shared as YouTube links after upload.
+          Review each destination&apos;s format and duration requirements.
+        </p>}
       </div>
 
       {videos.length > 1 && (
@@ -246,6 +256,11 @@ export function JobSharePanel({ jobId }: { jobId: string }) {
       )}
       {video && !video.available && <p className="text-[12px] text-[#B45309]">{video.reason}</p>}
       {!video && videos.length > 0 && <p className="text-[12px] text-[#B45309]">{videos[0].reason}</p>}
+      {video?.youtube_url && video.youtube_upload_privacy === 'private' && (
+        <p role="status" className="text-[12px] text-[#B45309]">
+          This video was uploaded as private. Most recipients cannot watch its link; check its current visibility on YouTube before sharing.
+        </p>
+      )}
 
       {video && (
         <ul className="divide-y divide-[#F5F5F5] border border-[#F5F5F5] rounded">

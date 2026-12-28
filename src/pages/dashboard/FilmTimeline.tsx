@@ -1,3 +1,4 @@
+import {FilmScreens,extraTime} from './FilmScreens'
 import {AudioTrim} from './AudioTrim'
 import { exportFilm } from './filmExport'
 import { GuideContext, useGuidePanel } from './FilmGuide'
@@ -10,7 +11,12 @@ import { useAuthStore } from '@store/auth'
 import { useLibrary } from './CinematicCast'
 import { Picture } from './VisualBoard'
 import type { Project } from './CinematicPage'
+import {sameFilmContent} from './filmInputs'
+import {ApplySeriesCover} from './SeriesCover'
+import {ReviewLinks} from './CinematicReviewLinks'
+import {FilmHandoff,TechnicalReview} from './FilmHandoff'
 import AssetDrawer from '@components/studio/AssetDrawer'
+import { JobSharePanel } from '@components/JobSharePanel'
 
 type Props = {
   film: Project
@@ -21,6 +27,7 @@ type Props = {
 }
 const input='mt-1 block w-full min-w-0 rounded-lg border bg-white p-2 text-sm'
 const btn='rounded-lg border border-neutral-300 px-3 py-2 disabled:opacity-50'
+const cutSeconds=(shot:Project['shots'][number])=>shot.seconds-(shot.trim_start??0)-(shot.trim_end??0)
 const clock=(s:number)=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0')
 
 export default function FilmTimeline(props:Props){
@@ -28,7 +35,7 @@ export default function FilmTimeline(props:Props){
   const {shots}=props.film
   return <section id="film-audio" tabIndex={-1} className="scroll-mt-24 app-surface space-y-3 p-4 text-sm">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="font-semibold">Timeline & audio · {clock(shots.reduce((n,s)=>n+s.seconds,0))}</h2>
+      <h2 className="font-semibold">Timeline & audio · {clock(extraTime(props.film)+shots.reduce((n,s)=>n+cutSeconds(s),0))}</h2>
       <button className={btn} aria-expanded={open} onClick={()=>setOpen(!open)}>{open?'Close timeline':'Edit timeline'}</button>
     </div>
     {open&&<Mixer {...props}/>}
@@ -85,7 +92,10 @@ function Mixer({film,index,select,edit,update}:Props){
       }
     }
   })
-  const current=preview.variables===film
+  const exportInputs=({cloud_revision:_revision,...project}:Project)=>JSON.stringify({
+    ...project,shots:project.shots.map(({scene:_scene,...shot})=>shot),
+  })
+  const current=!!preview.variables&&(preview.variables===film||exportInputs(preview.variables)===exportInputs(film))
   useEffect(()=>{
     setPlaying(-1)
     if(!current||!preview.data){setUrl('');return}
@@ -96,7 +106,8 @@ function Mixer({film,index,select,edit,update}:Props){
   const shot=film.shots[index]
   const starts:number[]=[]
   let seconds=0
-  film.shots.forEach(s=>{starts.push(seconds);seconds+=s.seconds})
+  film.shots.forEach(s=>{starts.push(seconds+(film.opening?.seconds??0));seconds+=cutSeconds(s)})
+  const total=seconds+extraTime(film)
   const guide=useContext(GuideContext)
   const missing=film.shots.findIndex((s,i)=>!s.take||(guide.rows&&!guide.rows[i].selected))
   const tracks=catalogue.data?.enabled?catalogue.data.tracks:[]
@@ -104,21 +115,34 @@ function Mixer({film,index,select,edit,update}:Props){
   const music=tracks.find(t=>'platform:'+t.id===film.music)
   const score=music??assets.find(a=>'upload:'+a.id===film.music)
   const effects=shot.effects??[]
+  const ambience=assets.find(a=>'upload:'+a.id===film.ambience)
   const recording=assets.find(a=>'upload:'+a.id===shot.recording)
-  const audio=!!film.music||film.shots.some(s=>s.recording||s.effects?.length)
+  const audio=!!film.music||!!film.ambience||film.shots.some(s=>s.recording||s.effects?.length)
   const options=assets.map(t=><option key={t.id} value={'upload:'+t.id}>{t.title} · {clock(Math.round(t.duration_seconds))}</option>)
   return <>
     <div className="flex gap-2 overflow-auto pb-2" aria-label="Film timeline">
       {film.shots.map((s,i)=><button key={i} aria-label={'Edit timeline shot '+(i+1)} aria-pressed={i===index}
         onClick={()=>{select(i);if(player.current)player.current.currentTime=starts[i]}}
-        style={{width:Math.max(108,s.seconds*18)}} className={'shrink-0 rounded-lg border-2 p-1 text-left '+(i===index?'border-slate-900':'border-neutral-200')}>
+        style={{width:Math.max(108,cutSeconds(s)*18)}} className={'shrink-0 rounded-lg border-2 p-1 text-left '+(i===index?'border-slate-900':'border-neutral-200')}>
         <div className="flex h-16 items-center justify-center overflow-hidden rounded bg-slate-900 text-xs text-white">
           {s.frame?<Picture key={s.frame} id={s.frame} label={'Opening frame '+(i+1)}/>:s.framing}
         </div>
-        <div className="mt-1 flex justify-between text-xs"><strong>{i+1} · {clock(starts[i])}</strong>{s.seconds}s</div>
+        <div className="mt-1 flex justify-between text-xs"><strong>{i+1} · {clock(starts[i])}</strong>{cutSeconds(s)}s</div>
         <div className="text-xs">{playing===i?'Playing':guide.rows?.[i].active?'Rendering':guide.rows&&!guide.rows[i].approved?'Needs frame':(guide.rows?guide.rows[i].selected:s.take)?'Selected':'Needs take'}{s.recording?' · Voice':''}</div>
       </button>)}
     </div>
+    <StillAnimatic film={film}/>
+    <fieldset className="space-y-2 rounded-lg border p-3">
+      <legend className="px-1 font-semibold">Shot {index+1} · Picture edit</legend>
+      <div className="flex justify-between gap-2 text-xs"><span>{shot.seconds}s source</span><strong>{cutSeconds(shot)}s in final cut</strong></div>
+      <div className="h-3 rounded bg-neutral-200 overflow-hidden flex"><div className="bg-neutral-400" style={{width:`${(shot.trim_start??0)/shot.seconds*100}%`}}/><div className="bg-indigo-600" style={{width:`${cutSeconds(shot)/shot.seconds*100}%`}}/></div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label>Trim opening · {shot.trim_start??0}s<input className="block w-full" type="range" min={0} max={shot.seconds-1-(shot.trim_end??0)} value={shot.trim_start??0} onChange={e=>update({trim_start:Number(e.target.value)})}/></label>
+        <label>Trim ending · {shot.trim_end??0}s<input className="block w-full" type="range" min={0} max={shot.seconds-1-(shot.trim_start??0)} value={shot.trim_end??0} onChange={e=>update({trim_end:Number(e.target.value)})}/></label>
+      </div>
+      <button className={btn} onClick={()=>update({trim_start:0,trim_end:0})}>Reset picture trim</button>
+      <p className="text-xs text-neutral-600">Trim the final cut without regenerating the take. Shot audio and draft captions follow the retained source interval.</p>
+    </fieldset>
     <fieldset className="space-y-2 rounded-lg border p-3">
       <legend className="px-1 font-semibold">Film audio</legend>
       <label className="flex items-center gap-2">
@@ -173,6 +197,16 @@ function Mixer({film,index,select,edit,update}:Props){
       </div>
     </div>
     {catalogue.data?.enabled&&catalogue.data.uploads_enabled&&<>
+      <fieldset className="space-y-2 rounded-lg border p-3">
+        <legend className="px-1 font-semibold">Continuous ambience</legend>
+        <label className="block">Ambience track<select className={input} value={film.ambience??''} onChange={e=>edit({ambience:e.target.value})}>
+          <option value="">No ambience bed</option>
+          {film.ambience&&!ambience&&<option disabled value={film.ambience}>Check saved ambience</option>}{options}
+        </select></label>
+        {ambience?.preview_url&&<Listen key={ambience.preview_url} path={ambience.preview_url} label="ambience"/>}
+        {film.ambience&&<label className="block">Ambience level · {film.ambience_db??-24} dB<input className="block w-full" type="range" min={-40} max={0} value={film.ambience_db??-24} onChange={e=>edit({ambience_db:Number(e.target.value)})}/></label>}
+        <p className="text-xs text-neutral-600">Loop a quiet environmental recording across the cut, with independent volume and fades.</p>
+      </fieldset>
       <details className="space-y-3 rounded-lg border p-3">
         <summary className="cursor-pointer font-semibold">Shot {index+1} sound effects · {effects.length}/3</summary>
         <p>Layer sounds from My audio. Each effect ends at the shot boundary.</p>
@@ -207,8 +241,10 @@ function Mixer({film,index,select,edit,update}:Props){
       <p role="status">{upload.isPending?'Uploading…':upload.isError?'Upload failed. Check the file format and 25 MB limit.':upload.isSuccess?'Added to My audio. Select it above.':''}</p>
     </details>}
     <div id="film-export" tabIndex={-1} className="scroll-mt-24 space-y-2 border-t pt-3">
-    <h3 className="font-semibold">Export · {film.format} · 1080p · {clock(seconds)} · {audio?'Audio mix':film.native_audio===false?'Silent':'Take audio if available'}</h3>
+    <h3 className="font-semibold">Export · {film.delivery_format||film.format} · 1080p · {clock(total)} · {audio?'Audio mix':film.native_audio===false?'Silent':'Take audio if available'}</h3>
     <div className="flex flex-wrap items-end gap-3">
+      <label>Delivery format<select className={input} value={film.delivery_format??''} onChange={e=>edit({delivery_format:e.target.value as Project['delivery_format']})}><option value="">Original ({film.format})</option><option value="16:9">16:9 · Widescreen</option><option value="9:16">9:16 · Portrait</option></select></label>
+      <label>Framing<select className={input} value={film.reframe??'fit'} onChange={e=>edit({reframe:e.target.value as Project['reframe']})}><option value="fit">Fit entire picture</option><option value="fill">Fill frame (crop)</option></select></label>
       <label>Colour grade
         <select className={input} value={film.grade??'none'} onChange={e=>edit({grade:e.target.value})}>
           {GRADES.map(([id,name])=><option key={id} value={id}>{name}</option>)}
@@ -220,45 +256,134 @@ function Mixer({film,index,select,edit,update}:Props){
           <option value="fade">Fade picture and sound to black</option>
         </select>
       </label>
-      {film.format==='16:9'&&<label className="pb-2"><input type="checkbox" checked={!!film.letterbox} onChange={e=>edit({letterbox:e.target.checked})}/> Cinema bars · 2.39:1</label>}
+      {(film.delivery_format||film.format)==='16:9'&&<label className="pb-2"><input type="checkbox" checked={!!film.letterbox} onChange={e=>edit({letterbox:e.target.checked})}/> Cinema bars · 2.39:1</label>}
     </div>
+    {film.reframe==='fill'&&<fieldset className="rounded-lg border p-3 space-y-2"><legend>Reframe shot {index+1}</legend><label>Horizontal position<input type="range" className="block w-full" min={0} max={100} value={shot.reframe_x??50} onChange={e=>update({reframe_x:Number(e.target.value)})}/></label><label>Vertical position<input type="range" className="block w-full" min={0} max={100} value={shot.reframe_y??50} onChange={e=>update({reframe_y:Number(e.target.value)})}/></label></fieldset>}
+    <FilmScreens key={film.cast?.channel} film={film} edit={edit}/>
+    <CaptionEditor key={index} film={film} index={index} update={update}/>
+    <label className="flex gap-2 items-center"><input type="checkbox" checked={!!film.burn_captions} onChange={e=>edit({burn_captions:e.target.checked})}/> Burn reviewed captions into the exported video</label>
+    <CaptionDownload film={film}/>
+    <FilmHandoff film={film}/>
     {missing>=0?<button className={btn} onClick={()=>guide.go(guide.rows?.[missing]?.approved===false?'board':'animation',missing)}>Review shot {missing+1} before export</button>:
-      seconds>180?<p>Keep this cut within three minutes.</p>:<button className="rounded-lg bg-slate-900 px-4 py-2 text-white disabled:opacity-50" disabled={preview.isPending}
+      total>180?<p>Shorten the cut by {total-180}s including screens to fit three minutes.</p>:<button className="rounded-lg bg-slate-900 px-4 py-2 text-white disabled:opacity-50" disabled={preview.isPending}
         onClick={()=>preview.mutate(film)}>{preview.isPending?previewStatus:'Preview film · No credits'}</button>}
     </div>
     {current&&preview.isError&&<p role="alert">{preview.error.message}</p>}
     {current&&url&&preview.data&&<>
       <video ref={player} src={url} controls playsInline className="max-h-96 w-full rounded-lg bg-black"
-        onTimeUpdate={e=>setPlaying(starts.filter(s=>s<=e.currentTarget.currentTime).length-1)} onEnded={()=>setPlaying(-1)}/>
+        onTimeUpdate={e=>setPlaying(e.currentTarget.currentTime>=seconds+(film.opening?.seconds??0)?-1:starts.filter(s=>s<=e.currentTarget.currentTime).length-1)} onEnded={()=>setPlaying(-1)}/>
       <a className="inline-block underline" href={url} download={(film.title||'Storyboard')+'.mp4'}>Download {audio?'final mix':film.native_audio===false?'silent cut':'film'}</a>
+      <TechnicalReview key={preview.data.id+'-technical'} exportId={preview.data.id} seek={seconds=>{if(player.current)player.current.currentTime=seconds}}/>
+      <ReviewLinks key={preview.data.id} exportId={preview.data.id}/>
       <Publish key={preview.data.id} id={preview.data.id} film={film}/>
       {admin&&<Feature key={'sample-'+preview.data.id} id={preview.data.id} film={film}/>}
     </>}
   </>
 }
 
+function StillAnimatic({film}:{film:Project}){
+  const [open,setOpen]=useState(false)
+  const [playing,setPlaying]=useState(false)
+  const [position,setPosition]=useState(0)
+  const length=film.shots.reduce((sum,shot)=>sum+cutSeconds(shot),0)
+  const current=Math.min(position,Math.max(0,length-0.01))
+  let elapsed=0
+  const index=Math.max(0,film.shots.findIndex(shot=>{elapsed+=cutSeconds(shot);return current<elapsed}))
+  const shot=film.shots[index]
+  useEffect(()=>{
+    if(!playing||!open)return
+    const started=performance.now()-current*1000
+    const timer=setInterval(()=>{
+      const next=Math.min(length,(performance.now()-started)/1000)
+      setPosition(next)
+      if(next>=length)setPlaying(false)
+    },100)
+    return ()=>clearInterval(timer)
+  },[playing,open,length])
+  return <section className="rounded-lg border p-3 space-y-2">
+    <div className="flex justify-between items-center gap-2"><h3 className="font-medium">Still animatic</h3><button className={btn} aria-expanded={open} onClick={()=>{setOpen(!open);setPlaying(false)}}>{open?'Close animatic':'Preview storyboard timing'}</button></div>
+    {open&&<><div className="mx-auto flex h-48 w-full items-center justify-center overflow-hidden rounded-lg bg-slate-950 text-white">{shot.frame?<Picture key={shot.frame} id={shot.frame} label={'Animatic shot '+(index+1)}/>:<p className="p-4 text-center">No artwork for shot {index+1}</p>}</div>
+      <p className="text-xs">Shot {index+1} · {shot.action||'Describe this shot'} · {clock(Math.floor(current))} / {clock(length)}</p>
+      <input type="range" aria-label="Animatic playhead" className="w-full" min={0} max={length} step={0.1} value={Math.min(position,length)} onChange={e=>{setPlaying(false);setPosition(Number(e.target.value))}}/>
+      <button className={btn} onClick={()=>{if(position>=length)setPosition(0);setPlaying(!playing)}}>{playing?'Pause animatic':'Play animatic'}</button>
+      <p className="text-xs text-neutral-600">A silent storyboard preview using the retained shot lengths. No generation credits.</p>
+    </>}
+  </section>
+}
+
+function CaptionEditor({film,index,update}:Pick<Props,'film'|'index'|'update'>){
+  const shot=film.shots[index]
+  const cues=shot.captions
+  const valid=(cues??[]).every((c,i)=>c.start>=0&&c.end>c.start&&c.end<=shot.seconds&&(!i||c.start>=(cues??[])[i-1].end))
+  function patch(i:number,change:Partial<NonNullable<typeof cues>[number]>){
+    update({captions:(cues??[]).map((cue,n)=>n===i?{...cue,...change}:cue)})
+  }
+  return <details className="rounded-lg border p-3 space-y-2">
+    <summary className="cursor-pointer font-semibold">Shot {index+1} captions</summary>
+    <p className="text-xs text-neutral-600">Edit captions independently from recorded speech. Times refer to the untrimmed source shot.</p>
+    {cues==null?<button className={btn} onClick={()=>update({captions:[]})}>Create custom captions</button>:<>
+      {cues.map((cue,i)=><div className="rounded-lg border p-2 space-y-2" key={i}>
+        <label>Caption {i+1}<textarea className={input} maxLength={400} value={cue.text} onChange={e=>patch(i,{text:e.target.value})}/></label>
+        <div className="grid grid-cols-2 gap-2"><label>Start<input className={input} type="number" min={i?cues[i-1].end:0} max={cue.end-0.01} step={0.01} value={cue.start} onChange={e=>patch(i,{start:Math.round(Math.max(i?cues[i-1].end:0,Math.min(cue.end-0.01,Number(e.target.value)))*100)/100})}/></label><label>End<input className={input} type="number" min={cue.start+0.01} max={cues[i+1]?.start??shot.seconds} step={0.01} value={cue.end} onChange={e=>patch(i,{end:Math.round(Math.max(cue.start+0.01,Math.min(cues[i+1]?.start??shot.seconds,Number(e.target.value)))*100)/100})}/></label></div>
+        <button className={btn} onClick={()=>update({captions:cues.filter((_,n)=>n!==i)})}>Remove caption {i+1}</button>
+      </div>)}
+      {!valid&&<p role="alert" className="text-red-700">Caption times must be ordered and remain within the shot.</p>}
+      <div className="flex flex-wrap gap-2"><button className={btn} disabled={cues.length>=20||(cues[cues.length-1]?.end??0)>=shot.seconds} onClick={()=>{const start=cues[cues.length-1]?.end??0;update({captions:[...cues,{start,end:Math.min(start+2,shot.seconds),text:''}]})}}>Add caption</button><button className={btn} onClick={()=>update({captions:null})}>Use dialogue cues</button></div>
+    </>}
+  </details>
+}
+
+function CaptionDownload({film}:{film:Project}){
+  const draft=useMutation({mutationFn:async()=>{
+    const {data}=await apiClient.post<Blob>('/api/cinematic/animation/captions',film,{responseType:'blob'})
+    const url=URL.createObjectURL(data)
+    const link=document.createElement('a')
+    link.href=url;link.download=(film.title||'Storyboard')+' - draft.srt';link.click()
+    setTimeout(()=>URL.revokeObjectURL(url),60000)
+  }})
+  if(!film.shots.some(s=>s.captions==null?s.lines?.some(line=>line.text.trim()):s.captions.some(c=>c.text.trim())))return null
+  return <div className="space-y-1 rounded-lg border p-3">
+    <h4 className="font-medium">Dialogue captions</h4>
+    <p className="text-xs text-neutral-600">Download a draft SRT using planned dialogue and cue times. Check timing against the finished audio before publishing.</p>
+    <button className={btn} disabled={draft.isPending} onClick={()=>draft.mutate()}>{draft.isPending?'Preparing captions…':'Download draft SRT'}</button>
+    {draft.isError&&<p role="alert" className="text-xs text-amber-900">Could not prepare captions. Check the dialogue cue times.</p>}
+  </div>
+}
+
 const GRADES:[string,string][]=[['none','Natural'],['warm','Warm golden hour'],['teal_orange','Teal & orange blockbuster'],['noir','Noir black & white'],['bleach','Bleach bypass · gritty']]
 
 function Publish({id,film}:{id:string;film:Project}){
+  const cache=useQueryClient()
   const [title,setTitle]=useState(film.title||'')
   const [description,setDescription]=useState(film.idea||'')
   const [rights,setRights]=useState(false)
   const [drawer,setDrawer]=useState(false)
-  const send=useMutation({mutationFn:async()=>(await apiClient.post<{asset:{public_id:string};existing:boolean}>(
-    '/api/cinematic/animation/exports/'+id+'/library',{title:title.trim(),description,rights_confirmed:rights})).data})
+  const send=useMutation({mutationFn:async()=>(await apiClient.post<{asset:{public_id:string};existing:boolean;job_id:string}>(
+    '/api/cinematic/animation/exports/'+id+'/library',{title:title.trim(),description,rights_confirmed:rights,
+      channel_slug:film.cast?.channel || ''})).data,
+    onSuccess:()=>{setDrawer(true);void cache.invalidateQueries({queryKey:['jobs']})}})
   if(send.data)return <div className="space-y-2 rounded-lg bg-emerald-50 p-3 text-emerald-900">
-    <p role="status">{send.data.existing?'Already in your library.':'Added to your library.'}</p>
-    <button className="font-semibold underline" onClick={()=>setDrawer(true)}>Create cover and review YouTube upload</button>
+    <p role="status">Your film is ready to finish and publish.</p>
+    {film.series_id&&<ApplySeriesCover series={film.series_id} asset={send.data.asset.public_id}/>}
+    <button className="font-semibold underline" onClick={()=>setDrawer(true)}>Open cover and YouTube settings</button>
+    <Link className="block underline" to={'/app/jobs/'+encodeURIComponent(send.data.job_id)}>View film in Jobs →</Link>
     <Link className="block underline" to={'/app/studio?asset='+send.data.asset.public_id}>Open in Studio library →</Link>
-    {drawer&&<AssetDrawer publicId={send.data.asset.public_id} onClose={()=>setDrawer(false)}/>}
+    {drawer&&<AssetDrawer publicId={send.data.asset.public_id} onClose={()=>{
+      setDrawer(false)
+      void cache.invalidateQueries({queryKey:['job-share',send.data.job_id]})
+      void cache.invalidateQueries({queryKey:['job',send.data.job_id]})
+      void cache.invalidateQueries({queryKey:['jobs']})
+    }}/>}
+    <JobSharePanel jobId={send.data.job_id} manualOnly/>
   </div>
   return <details className="space-y-2 rounded-lg border p-3">
-    <summary className="cursor-pointer font-semibold">Publish this film to YouTube or social</summary>
+    <summary className="cursor-pointer font-semibold">Finish &amp; publish</summary>
+    <p>Prepare your cover and YouTube details here. Your film is also saved to your library.</p>
     <label className="block">Title<input className={input} maxLength={100} value={title} onChange={e=>setTitle(e.target.value)}/></label>
     <label className="block">Description<textarea className={input} rows={3} maxLength={5000} value={description} onChange={e=>setDescription(e.target.value)}/></label>
     <label className="block"><input type="checkbox" checked={rights} onChange={e=>setRights(e.target.checked)}/> I hold the rights to every character, voice, music track and likeness in this film.</label>
     <button className="rounded-lg bg-slate-900 px-4 py-2 text-white disabled:opacity-50" disabled={!title.trim()||!rights||send.isPending}
-      onClick={()=>send.mutate()}>{send.isPending?'Adding to library…':'Add to library'}</button>
+      onClick={()=>send.mutate()}>{send.isPending?'Preparing film…':'Continue to cover & YouTube'}</button>
     {send.isError&&<p role="alert">{reason(send.error)}</p>}
   </details>
 }
@@ -304,12 +429,12 @@ function SoundDirector({film,edit,seconds}:Pick<Props,'film'|'edit'>&{seconds:nu
     <summary className="cursor-pointer font-semibold">AI Sound Director</summary>
     <div className="mt-3 space-y-3">
       <p>Follow the action and dialogue with one continuous score. AI suggestions use writing credits.</p>
-      <button className={btn} disabled={suggest.isPending||!film.idea.trim()||film.shots.length>12}
+      <button className={btn} disabled={suggest.isPending||!film.idea.trim()||film.shots.length>30}
         onClick={()=>suggest.mutate(film)}>{suggest.isPending?'Writing…':'Suggest music instructions'}</button>
-      {(!film.idea.trim()||film.shots.length>12)&&<p>Suggestions need a story idea and up to 12 shots.</p>}
+      {(!film.idea.trim()||film.shots.length>30)&&<p>Suggestions need a story idea and up to 30 shots.</p>}
       {suggest.data&&<div className="rounded-lg bg-amber-50 p-3"><p>{suggest.data.score_prompt}</p>
-        {suggest.variables!==film&&<p>Draft changed. Request a fresh suggestion.</p>}
-        <button disabled={suggest.variables!==film} className="underline" onClick={()=>{edit({score_prompt:suggest.data.score_prompt});suggest.reset()}}>Use suggestion</button></div>}
+        {!sameFilmContent(suggest.variables,film)&&<p>Draft changed. Request a fresh suggestion.</p>}
+        <button disabled={!sameFilmContent(suggest.variables,film)} className="underline" onClick={()=>{edit({score_prompt:suggest.data.score_prompt});suggest.reset()}}>Use suggestion</button></div>}
       <label className="block">Music instructions<textarea className={input} rows={4} maxLength={1000} value={prompt} onChange={e=>edit({score_prompt:e.target.value})}/></label>
       <button className={btn} disabled={generate.isPending||prompt.trim().length<4||duration>180} onClick={()=>generate.mutate()}>
         {generate.isPending?'Preparing music…':'Check ElevenLabs cost · '+duration+'s'}</button>

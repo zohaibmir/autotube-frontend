@@ -1,17 +1,19 @@
 import { useState, type RefObject } from 'react'
-import { composeThumbnail, defaultOverlayForAspect, type OverlayPosition } from '@lib/thumbnailOverlay'
+import { composeThumbnail, defaultOverlayForAspect, prepareThumbnailImage, type OverlayPosition } from '@lib/thumbnailOverlay'
 import { apiErrorMessage } from '@lib/apiError'
 import { useAuthStore } from '@store/auth'
 import apiClient from '@api/client'
 
 type CoverStyling = {color: string; position: OverlayPosition | ''}
-type CoverCandidate = {image: string; label: string; styling?: CoverStyling}
-type ArtworkInput = {reference: string; direction: string; portrait: boolean}
+type CoverCandidate = {image: string; label: string; styling?: CoverStyling; reference?: string}
+type ArtworkInput = {reference: string; direction: string; portrait: boolean; poster: boolean; poster_title: string; style_reference: string}
 type ArtworkQuote = {signature: string; credits: number; byok: boolean; quality: string; takes: string[]; input: ArtworkInput}
 
 const suggestedFrames = [
   {label: 'Opening', fraction: 0.15}, {label: 'Middle', fraction: 0.5}, {label: 'Ending', fraction: 0.85},
 ]
+
+const cinematicPosterDirection = 'Create a dramatic film-poster composition based on this image. Make the main characters large and expressive on the right, with a striking setting behind them. Use cinematic light, rich color and strong contrast. Leave uncluttered space on the left for a large title. Preserve the reference characters and visual style; do not add characters.'
 
 function seekFrame(player: HTMLVideoElement, time: number) {
   if (Math.abs(player.currentTime - time) < 0.005 && player.readyState >= 2 && !player.seeking) {
@@ -32,12 +34,13 @@ function seekFrame(player: HTMLVideoElement, time: number) {
   })
 }
 
-export function FrameCover({ video, save, load, name, aiArtwork = false }: {
+export function FrameCover({ video, save, load, name, aiArtwork = false, posterTitle }: {
   video: RefObject<HTMLVideoElement | null>
   load: () => Promise<string | null>
   save: (image: string) => Promise<void>
   name: string
   aiArtwork?: boolean
+  posterTitle?: string
 }) {
   const owner = useAuthStore(state => state.user?.id)
   const preferenceKey = owner ? `vidora.cover-styling.${owner}` : undefined
@@ -61,7 +64,14 @@ export function FrameCover({ video, save, load, name, aiArtwork = false }: {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [direction, setDirection] = useState('')
+  const [poster, setPoster] = useState(false)
+  const [styleReference, setStyleReference] = useState('')
   const [quote, setQuote] = useState<ArtworkQuote | null>(null)
+  const selectedReference = candidates.find(item => item.image === preview)?.reference || preview
+  const quoteMatches = !!quote && quote.input.reference === selectedReference &&
+    quote.input.direction === direction && quote.input.poster === poster &&
+    quote.input.poster_title === (poster ? headline.trim() : '') &&
+    quote.input.style_reference === (poster ? styleReference : '')
 
   const [loaded, setLoaded] = useState(false)
   const [duration, setDuration] = useState(0)
@@ -92,7 +102,9 @@ export function FrameCover({ video, save, load, name, aiArtwork = false }: {
     style.fontSize = portrait ? 72 : 80
     if (titleColor) style.color = titleColor
     if (titlePosition) style.position = titlePosition
-    return composeThumbnail(canvas.toDataURL('image/jpeg'), style, {w: canvas.width, h: canvas.height})
+    const reference = canvas.toDataURL('image/jpeg', 0.9)
+    const image = await composeThumbnail(reference, style, {w: canvas.width, h: canvas.height})
+    return {image, reference}
   }
 
   async function capture() {
@@ -106,10 +118,10 @@ export function FrameCover({ video, save, load, name, aiArtwork = false }: {
     setBusy(true)
     setError('')
     try {
-      const image = await composeFrame(player)
+      const {image, reference} = await composeFrame(player)
       const label = `Frame at ${player.currentTime.toFixed(1)}s${headline ? ' · ' + headline : ''}`
       const styling = headline.trim() ? {color: titleColor, position: titlePosition} : undefined
-      setCandidates(items => items.some(item => item.image === image) ? items : [...items, {image, label, styling}])
+      setCandidates(items => items.some(item => item.image === image) ? items : [...items, {image, reference, label, styling}])
       setPreview(image)
     } catch (e) { setError(apiErrorMessage(e, 'Could not capture this frame.')) }
     finally { setBusy(false) }
@@ -128,8 +140,8 @@ export function FrameCover({ video, save, load, name, aiArtwork = false }: {
       for (const {label, fraction} of suggestedFrames) {
         const time = player.duration * fraction
         await seekFrame(player, time)
-        const image = await composeFrame(player)
-        suggestions.push({image, label: `${label} · ${time.toFixed(1)}s`, styling})
+        const {image, reference} = await composeFrame(player)
+        suggestions.push({image, reference, label: `${label} · ${time.toFixed(1)}s`, styling})
       }
       setCandidates(items => {
         const unique = new Map(items.map(item => [item.image, item]))
@@ -163,7 +175,8 @@ export function FrameCover({ video, save, load, name, aiArtwork = false }: {
   async function reviewArtwork() {
     if (!preview) return
     const player = video.current
-    const input = {reference: preview, direction, portrait: !!player && player.videoHeight > player.videoWidth}
+    const input = {reference: selectedReference, direction, portrait: !!player && player.videoHeight > player.videoWidth,
+      poster, poster_title: poster ? headline.trim() : '', style_reference: poster ? styleReference : ''}
     setBusy(true)
     setError('')
     setQuote(null)
@@ -182,7 +195,7 @@ export function FrameCover({ video, save, load, name, aiArtwork = false }: {
       reader.onerror = () => reject(new Error('Could not read the artwork.'))
       reader.readAsDataURL(response.data)
     })
-    const style = defaultOverlayForAspect(input.portrait, headline)
+    const style = defaultOverlayForAspect(input.portrait, input.poster ? '' : headline)
     style.fontSize = input.portrait ? 72 : 80
     if (titleColor) style.color = titleColor
     if (titlePosition) style.position = titlePosition
@@ -194,7 +207,7 @@ export function FrameCover({ video, save, load, name, aiArtwork = false }: {
   }
 
   async function generateArtwork() {
-    if (!quote || quote.input.reference !== preview || quote.input.direction !== direction) return
+    if (!quote || !quoteMatches) return
     setBusy(true)
     setError('')
     try {
@@ -231,14 +244,46 @@ export function FrameCover({ video, save, load, name, aiArtwork = false }: {
       {aiArtwork && <div className="space-y-2 rounded border p-2">
         <p className="font-medium">Create AI artwork from your selected cover</p>
         <p>The selected image is sent to OpenAI as a reference. Check character consistency before saving.</p>
+        <button type="button" className="underline" onClick={() => {
+          if (direction.trim() && direction !== cinematicPosterDirection && !confirm('Replace your artwork direction with the cinematic poster style?')) return
+          setDirection(cinematicPosterDirection)
+          setPoster(true)
+          setQuote(null)
+          if (!headline.trim() && posterTitle) setHeadline(posterTitle.slice(0, 70))
+        }}>Use cinematic poster style</button>
+        <p>Creates a character-focused poster. Check the generated title and character likeness before saving.</p>
+        <label className="block"><input type="checkbox" checked={poster}
+          onChange={event => { setPoster(event.target.checked); setQuote(null) }} /> Generate a cinematic poster with the title in the artwork</label>
+        {poster && <div className="space-y-2">
+          <label className="block">Style reference (optional, JPEG or PNG)
+            <input type="file" accept="image/jpeg,image/png" onChange={event => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              if (!file) return
+              setBusy(true)
+              setError('')
+              setQuote(null)
+              void prepareThumbnailImage(file).then(setStyleReference)
+                .catch(e => setError(apiErrorMessage(e, 'Could not load the style reference.')))
+                .finally(() => setBusy(false))
+            }} />
+          </label>
+          {styleReference && <div>
+            <img src={styleReference} alt="Style reference" className="max-h-24 max-w-full" />
+            <button type="button" className="underline" onClick={() => { setStyleReference(''); setQuote(null) }}>Remove style reference</button>
+          </div>}
+          <p>The selected film image and optional style reference are sent to OpenAI. Use images you have rights to use.
+            The title is generated into the picture and may need correction; clear the title for artwork without text.</p>
+        </div>}
         <label className="block">Artwork direction (optional)<textarea value={direction} maxLength={500}
           onChange={event => {setDirection(event.target.value); setQuote(null)}} className="block w-full rounded border p-1"
           placeholder="Describe the mood, action and composition" /></label>
         <button type="button" className="underline" disabled={!preview} onClick={() => void reviewArtwork()}>
           Review AI artwork cost
         </button>
-        {quote && quote.input.reference === preview && quote.input.direction === direction && <div className="space-y-2">
+        {quote && quoteMatches && <div className="space-y-2">
           <p>One {quote.quality}-quality image · {quote.credits} credits{quote.byok ? ' · your OpenAI account is billed separately' : ''}.</p>
+          <p>Provider costs are estimated; image inputs may affect actual OpenAI billing.</p>
           <button type="button" className="block underline" onClick={() => void generateArtwork()}>
             Generate AI artwork · {quote.credits} credits
           </button>

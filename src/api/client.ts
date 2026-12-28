@@ -3,6 +3,7 @@ import { tokenStore } from '@lib/tokenStore'
 import { entraAuthEnabled, refreshEntraToken } from '@lib/entraAuth'
 import { PLAN_BLOCK_EVENT, planBlockFromError } from '@lib/planBlock'
 import { purchaseIntent, purchaseUrl } from '@lib/purchaseIntent'
+import { reviewDestination } from '@lib/reviewInvitation'
 
 // FastAPI routers include /api/ in their own prefix, so baseURL is the bare host.
 // VITE_API_URL should be set to e.g. http://localhost:8080 (no trailing /api)
@@ -34,10 +35,11 @@ function _drainQueue(token: string | null) {
 
 function redirectToLogin() {
   tokenStore.clear()
-  const { pathname, search } = window.location
+  const { pathname, search, hash } = window.location
+  const invitation = reviewDestination({ from: { pathname, search, hash } })
   const choice = ['/signup', '/login', '/app/billing'].includes(pathname)
     ? purchaseIntent(new URLSearchParams(search)) : undefined
-  window.location.href = purchaseUrl('/login', choice)
+  window.location.href = invitation ? '/login' + hash : purchaseUrl('/login', choice)
 }
 
 apiClient.interceptors.response.use(

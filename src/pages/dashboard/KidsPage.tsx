@@ -1404,7 +1404,7 @@ function PortraitPublishPanel({genId, version, item, video, channels, title, sou
       </div>}
       {!review.data?.cover && <p className="text-xs text-neutral-600">Cover · YouTube chooses a frame unless you save one below.</p>}
       {review.data?.cover && <img className="max-h-28 rounded" alt="Cover selected for this portrait upload" src={review.data.cover} />}
-      <FrameCover video={video} name={item.id} aiArtwork load={async () => review.data?.cover ?? null} save={async image => {
+      <FrameCover video={video} name={item.id} aiArtwork posterTitle={form.title} load={async () => review.data?.cover ?? null} save={async image => {
         const saved = await kidsApi.portraitCover(genId, version, item.id, image)
         queryClient.setQueryData(key, {...review.data, cover: image, cover_revision: saved.cover_revision})
       }} />
@@ -3781,7 +3781,7 @@ function PublishForm({
         <TeachingGraphicsEditor key={sourceVersion} genId={genId} sourceVersion={sourceVersion}
           duration={previewDuration} player={player} onOpen={onNewEpisode}
           saved={genData.result?.teaching_graphics?.output === sourceVersion ? genData.result?.teaching_graphics.cues : undefined} />}
-      {workspace === 'clips' && previewUrl && genData.status === 'media_ready' && <FrameCover key={`cover-${previewUrl}`} video={player} name={genId} aiArtwork
+      {workspace === 'clips' && previewUrl && genData.status === 'media_ready' && <FrameCover key={`cover-${previewUrl}`} video={player} name={genId} aiArtwork posterTitle={genData.title}
         load={() => kidsApi.loadCover(genId, sourceVersion)}
         save={image => kidsApi.saveCover(genId, genData.result?.video?.path, image)} />}
       {workspace === 'publish' && previewUrl && sourceVersion && genData.status === 'media_ready' && <section className="space-y-2 rounded-md border bg-white p-3">
@@ -3792,7 +3792,7 @@ function PublishForm({
             Review character consistency and save your choice for upload.
           </p>
         </div>
-        <FrameCover key={`publish-cover-${sourceVersion}`} video={player} name={genId} aiArtwork
+        <FrameCover key={`publish-cover-${sourceVersion}`} video={player} name={genId} aiArtwork posterTitle={genData.title}
           load={() => kidsApi.loadCover(genId, sourceVersion)}
           save={image => kidsApi.saveCover(genId, sourceVersion, image)} />
       </section>}
