@@ -1452,6 +1452,8 @@ export const analyticsApi = {
       window_days: number
       freshness: string
       methodology: string
+      median_first_render_minutes?: number | null
+      timed_accounts?: number
       steps: Array<{
         name: string
         count: number
