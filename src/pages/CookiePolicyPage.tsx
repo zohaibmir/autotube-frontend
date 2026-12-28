@@ -1,3 +1,4 @@
+import { tokenStore } from '@lib/tokenStore'
 import Navbar from '@components/Navbar'
 import Footer from '@components/Footer'
 import SEO from '@components/SEO'
@@ -74,6 +75,12 @@ const ESSENTIAL: Row[] = [
 
 const OPTIONAL: Row[] = [
   {
+    name: 'Product usage',
+    type: 'Account record',
+    purpose: 'With your permission, Plotfinch stores the UTC day and selected steps in New Video and Cinematic Studio against your account. The report contains group counts. Google does not receive these events.',
+    retention: '90 days with daily cleanup. You can delete these records below.',
+  },
+  {
     name: 'Google Analytics 4',
     type: 'First-party cookies',
     purpose: 'With separate permission on enabled sites, Google measures visits to selected public pages, approved campaign categories and clicks on signup links. We turn off advertising features.',
@@ -120,10 +127,14 @@ function StorageTable({ rows, label }: { rows: Row[]; label: string }) {
 }
 
 export default function CookiePolicyPage() {
+  const [usage, setUsage] = useState<ConsentState>('unset')
+  const [erase, setErase] = useState<'idle'|'busy'|'done'|'error'>('idle')
+  const [accountId] = useState(() => tokenStore.getUser()?.id)
   const [current, setCurrent] = useState<ConsentState>('unset')
   const [audience, setAudience] = useState<ConsentState>('unset')
   useEffect(() => {
     const sync = () => {
+      setUsage(readConsent()?.product ?? 'unset')
       setCurrent(replayConsent())
       setAudience(readConsent()?.analytics ?? 'unset')
     }
@@ -202,12 +213,19 @@ export default function CookiePolicyPage() {
             <p className="text-gray-500 leading-relaxed mb-4">
               {measurementId
                 ? 'Audience measurement is ' + (audience === 'granted' ? 'on' : 'off') + '. Error replays are ' + (current === 'granted' ? 'on.' : 'off.')
+                : usage === 'granted'
+                ? 'Product usage is enabled separately from error replays.'
                 : current === 'granted'
                 ? 'You have accepted the optional error replays. You can withdraw this at any time.'
                 : current === 'denied'
                   ? 'You have chosen essential only. Error replays are off. You can change this at any time.'
                   : 'You have not made a choice yet. Error replays are off until you do.'}
             </p>
+            <p className="mb-2 text-sm">Product usage on this browser is {usage === 'granted' ? 'on' : 'off'}.</p>
+            {usage === 'granted' && <button type="button" className="mr-3 mb-2 h-10 rounded-md border px-3 text-sm"
+              onClick={() => saveConsent(current === 'granted' ? 'granted' : 'denied', audience === 'granted' ? 'granted' : 'denied', 'denied')}>
+              Turn off product usage
+            </button>}
             {measurementId && audience === 'granted' && (
               <button type="button" className="mr-3 mb-2 h-10 rounded-md border px-3 text-sm"
                 onClick={() => saveConsent(current === 'granted' ? 'granted' : 'denied', 'denied')}>
@@ -227,6 +245,20 @@ export default function CookiePolicyPage() {
             </p>
           </div>
 
+          {accountId && <div>
+            <h2 className="font-bold text-navy-600 mb-2">Delete product usage history</h2>
+            <p className="mb-3 text-sm">Remove optional editing milestones for your account. Your projects, jobs and billing records stay intact. Turn off product usage on each browser to stop future collection.</p>
+            <button type="button" disabled={erase==='busy'} className="rounded-lg border p-2 text-sm" onClick={async()=>{
+              if (!window.confirm('Delete optional editing milestones for this account?')) return
+              setErase('busy')
+              try {
+                const {eraseActivity} = await import('@lib/productActivity')
+                await eraseActivity(accountId)
+                setErase('done')
+              } catch { setErase('error') }
+            }}>Delete usage history</button>
+            <p role="status">{erase==='done' ? 'Usage history deleted.' : erase==='error' ? 'Could not delete history. Check your sign-in and retry.' : ''}</p>
+          </div>}
           <div>
             <h2 className="font-bold text-navy-600" style={{ fontSize: 19, lineHeight: 1.35, marginBottom: 14 }}>Controlling storage yourself</h2>
             <p className="text-gray-500 leading-relaxed">

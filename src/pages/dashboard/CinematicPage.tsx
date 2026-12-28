@@ -1,3 +1,4 @@
+import { milestone } from '@lib/productActivity'
 import {FilmVoices,useFilmVoices} from './FilmVoices'
 import CameraControls, {type Blocking} from './CameraControls'
 import CinematicProps from './CinematicProps'
@@ -229,12 +230,17 @@ function Editor({storage}:{storage:string}) {
     try {localStorage.setItem(storage, JSON.stringify(next)); setFailed(false)}
     catch {setFailed(true)}
   }
-  function edit(changes:Partial<Project>) {save([{...current,...changes},...projects.slice(1)])}
+  function edit(changes:Partial<Project>) {
+    if (changes.idea?.trim() && changes.idea !== current.idea) milestone('story_edited')
+    save([{...current,...changes},...projects.slice(1)])
+  }
   function update(changes:Partial<typeof active>) {
+    if (changes.action?.trim() && changes.action !== active.action) milestone('story_edited')
     if(changes.seconds!==undefined&&changes.seconds!==active.seconds){
       if(needsTimingAdjustment(active,changes.seconds)&&!confirm('The shorter source needs adjusted trims or caption timings. Fit those timings while keeping all caption text, or cancel?'))return
       edit({shots:shots.map((s,i)=>i===index?{...resizeShot(s,changes.seconds!),...changes}:s)})
     }else edit({shots:shots.map((s,i)=>i===index?{...s,...changes}:s)})
+    if (changes.take && changes.take !== active.take) milestone('take_selected')
   }
   function fitShots(durations:number[]){
     const lengths=shots.map(s=>durations.includes(s.seconds)?s.seconds:durations.reduce((a,b)=>Math.abs(b-s.seconds)<Math.abs(a-s.seconds)||(Math.abs(b-s.seconds)===Math.abs(a-s.seconds)&&b>a)?b:a))
@@ -432,7 +438,7 @@ function Editor({storage}:{storage:string}) {
     }
     {studio&&<FilmReview key={"visual-review-"+current.id} visual film={current} index={index} select={i=>guide.go('action',i)}/>}
     {studio&&<FilmTimeline key={'mix-'+current.id} film={current} index={index} select={select} edit={edit} update={update}/>}
-    {!locked&&<VisualBoard key={'visual-'+current.id} film={current} index={index} select={select} approve={frame=>update({frame})}/>}
+    {!locked&&<VisualBoard key={'visual-'+current.id} film={current} index={index} select={select} approve={frame=>{update({frame}); if(frame) milestone('frame_approved')}}/>}
     {!locked&&<AnimationPanel update={update} edit={edit} key={current.id} film={current} index={index} select={select} choose={(take,seconds)=>update(seconds==null?{take}:{take,seconds})}
       fit={fitShots}/>}
     <div className="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">

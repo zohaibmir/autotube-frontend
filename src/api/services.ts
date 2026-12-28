@@ -1445,6 +1445,19 @@ export const analyticsApi = {
       }>
     }
   },
+  productActivity: async (days: number) => {
+    const { data } = await apiClient.get<{
+      days: number
+      minimum: number
+      workflows: Array<{
+        studio: 'new_video' | 'cinematic'
+        accounts: number | null
+        reached: number | null
+        counts: Record<string,number>
+      }>
+    }>('/api/analytics/product-activity', {params: {days}})
+    return data
+  },
   productFunnel: async (days = 90) => {
     const response = await apiClient.get('/api/analytics/product-funnel', { params: { days } })
     return response.data as {

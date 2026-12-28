@@ -1,3 +1,4 @@
+import { milestone } from '@lib/productActivity'
 import { useLongDuration } from "@components/LongDurationSelect"
 import { PLAN_CREDITS, PLAN_PRICE_USD, renderLimitReached, spendableCredits } from '@lib/creditCosts'
 import { purchaseUrl } from '@lib/purchaseIntent'
@@ -210,6 +211,7 @@ export default function SubmitPage() {
       }
     },
     onSuccess: (result: any) => {
+      milestone(!isShort && mode === 'queue' ? 'queued' : 'submitted')
       setDoneWasShort(isShort)
       setDoneJobId(result?.job_id ? String(result.job_id) : null)
       setDone(true)

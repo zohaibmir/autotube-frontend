@@ -1,3 +1,4 @@
+import { milestone } from '@lib/productActivity'
 import LongDurationSelect, { useLongDuration } from "@components/LongDurationSelect"
 import { useState, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -321,6 +322,7 @@ Do NOT include timestamps or stage directions. Write as if spoken aloud naturall
     setScript(script)
     if (!isShort) setLongDurationMinutes(longDuration.minutes)
     setStep(3)
+    milestone('script_accepted')
     navigate('/app/create/visuals')
   }
 

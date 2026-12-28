@@ -1,3 +1,4 @@
+import { milestone } from '@lib/productActivity'
 import React, { useState, useCallback, useEffect, useRef } from 'react'
 import { useNavigate, useSearchParams, Link } from 'react-router-dom'
 import { Sparkles, TrendingUp, Leaf, Newspaper, Pen, ChevronRight, Bookmark, BookmarkCheck, AlertCircle, RefreshCw, ListPlus, Check, Target, Users, Lightbulb } from 'lucide-react'
@@ -285,6 +286,7 @@ export default function IdeasPage() {
   }, [])
 
   const handleUse = useCallback((idea: TopicIdea) => {
+    milestone('topic_chosen')
     selectTopic(idea)
     setStep(2)
     navigate('/app/create/script')
@@ -315,6 +317,7 @@ export default function IdeasPage() {
       competition:   'unknown',
     }
     if (previewMode) {
+      milestone('topic_chosen')
       selectTopic(idea)
       setContentType('longform')
       setStep(6)

@@ -10,6 +10,7 @@ const REFRESH_KEY = 'vidora_refresh_token'
 const USER_KEY    = 'vidora_user'
 
 export interface StoredUser {
+  role?: string
   id: string
   email: string
   name: string

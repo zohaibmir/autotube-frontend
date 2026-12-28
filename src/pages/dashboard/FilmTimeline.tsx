@@ -1,3 +1,4 @@
+import { milestone } from '@lib/productActivity'
 import {FilmScreens,extraTime} from './FilmScreens'
 import {AudioTrim} from './AudioTrim'
 import { exportFilm } from './filmExport'
@@ -270,9 +271,9 @@ function Mixer({film,index,select,edit,update}:Props){
     </div>
     {current&&preview.isError&&<p role="alert">{preview.error.message}</p>}
     {current&&url&&preview.data&&<>
-      <video ref={player} src={url} controls playsInline className="max-h-96 w-full rounded-lg bg-black"
+      <video ref={player} src={url} onPlaying={()=>milestone('preview_played')} controls playsInline className="max-h-96 w-full rounded-lg bg-black"
         onTimeUpdate={e=>setPlaying(e.currentTarget.currentTime>=seconds+(film.opening?.seconds??0)?-1:starts.filter(s=>s<=e.currentTarget.currentTime).length-1)} onEnded={()=>setPlaying(-1)}/>
-      <a className="inline-block underline" href={url} download={(film.title||'Storyboard')+'.mp4'}>Download {audio?'final mix':film.native_audio===false?'silent cut':'film'}</a>
+      <a className="inline-block underline" href={url} onClick={()=>milestone('download_clicked')} download={(film.title||'Storyboard')+'.mp4'}>Download {audio?'final mix':film.native_audio===false?'silent cut':'film'}</a>
       <TechnicalReview key={preview.data.id+'-technical'} exportId={preview.data.id}
         film={film} starts={starts} storyEnd={seconds+(film.opening?.seconds??0)}
         seek={seconds=>{
