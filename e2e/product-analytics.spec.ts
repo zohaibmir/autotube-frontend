@@ -15,6 +15,17 @@ test('admin can compare product milestones on mobile and retry an unavailable re
     if (path.endsWith('/auth/me')) return route.fulfill({json:admin})
     if (path.endsWith('/channels')) return route.fulfill({json:{channels:[]}})
     if (path.endsWith('/generations')) return route.fulfill({json:{generations:[]}})
+    if (path.endsWith('/analytics/product-health')) {
+      const days = Number(url.searchParams.get('days'))
+      if (days === 90) return route.fulfill({status:503,json:{detail:'Unavailable'}})
+      const row = {successful:8,failed:2,cancelled:1,unresolved:1,rate:.2,previous:{rate:.1}}
+      return route.fulfill({json:{
+        days, start:'2026-03-01', through:'2026-03-07', minimum:5,
+        workflows:days===7 ? [{...row,segment:'cinematic'},{...row,segment:'ltx'}] : [],
+        conversion:{start:'2026-01-30',through:'2026-02-05',
+          current:days===7 ? {signups:8,paid:2,rate:.25} : null,previous:null},
+      }})
+    }
     if (path.endsWith('/analytics/product-activity')) {
       const enough=url.searchParams.get('days')==='30'
       return route.fulfill({json:{minimum:5,workflows:[
@@ -46,10 +57,24 @@ test('admin can compare product milestones on mobile and retry an unavailable re
   expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   await panel.getByText('How these numbers are calculated').click()
   await expect(panel.getByText('Job activity proxy')).toBeVisible()
+  await page.getByRole('button',{name:'Product health'}).click()
+  const health = page.getByRole('region',{name:'Product health'})
+  await expect(health.getByText('Review Cinematic takes first.')).toBeVisible()
+  await expect(health.getByText('2 of 8 signups', {exact:false})).toBeVisible()
+  await expect(health.getByText('+10 percentage points').first()).toBeVisible()
+  await health.getByText('Cinematic takes by provider').click()
+  await expect(health.getByText('LTX')).toBeVisible()
+  expect(await health.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await health.getByLabel('Health period').selectOption('30')
+  await expect(health.getByText(/Waiting for 5/)).toHaveCount(2)
+  await health.getByLabel('Health period').selectOption('90')
+  await expect(health.getByRole('alert')).toContainText('Report unavailable')
+  await page.getByRole('button',{name:'Editor activity'}).click()
   const activity=page.getByRole('region',{name:'Editor activity'})
   await expect(activity.getByText('4 of 10')).toBeVisible()
   await activity.getByLabel('Activity period').selectOption('7')
   await expect(activity.getByText(/Counts appear after 5/)).toHaveCount(2)
+  await page.getByRole('button',{name:'Activation',exact:true}).click()
   await panel.getByLabel('Signup period').selectOption('30')
   await expect(panel.getByText(/No new customer/)).toBeVisible()
   await panel.getByLabel('Signup period').selectOption('180')

@@ -1,5 +1,4 @@
-import WorkflowActivity from './WorkflowActivity'
-import ProductAnalytics from './ProductAnalytics'
+import ProductReports from './ProductReports'
 import { API_KEY_GUIDES } from '@content/apiKeyGuides'
 import VideoSettings from "./VideoSettings"
 import React, { useState } from 'react'
@@ -952,8 +951,7 @@ function AdminDashboard() {
         />
       </div>
 
-      <ProductAnalytics />
-      <WorkflowActivity />
+      {import.meta.env.VITE_PRODUCT_REPORTS_ENABLED !== 'false' && <ProductReports />}
 
       <div className="mb-2">
         <h2 className="text-sm font-semibold text-[#0A0A0A]">Service health</h2>

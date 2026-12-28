@@ -1410,7 +1410,27 @@ export interface JobShareState {
 }
 
 // ── Analytics API ─────────────────────────────────────────────────────────────
+type AttemptCounts = {
+  successful: number
+  failed: number
+  unresolved: number
+  cancelled: number
+  rate: number | null
+}
+type PaidCohort = {signups: number; paid: number; rate: number}
+
 export const analyticsApi = {
+  productHealth: async (days: number) => {
+    const { data } = await apiClient.get<{
+      days: number
+      start: string
+      through: string
+      minimum: number
+      workflows: Array<AttemptCounts & {segment: string; previous: AttemptCounts | null}>
+      conversion: {start: string; through: string; current: PaidCohort | null; previous: PaidCohort | null}
+    }>('/api/analytics/product-health', {params: {days}})
+    return data
+  },
   animationSource: async (video: string) => {
     const response = await apiClient.get('/api/analytics/animation-source/' + encodeURIComponent(video))
     return response.data as {source: {
