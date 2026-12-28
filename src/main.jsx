@@ -3,7 +3,8 @@ import ReactDOM from 'react-dom/client'
 import { HelmetProvider } from 'react-helmet-async'
 import * as Sentry from '@sentry/react'
 import App from './App.tsx'
-import { replayConsent, CONSENT_EVENT } from '@lib/consent'
+import { startAudience } from './lib/audience'
+import { replayConsent, CONSENT_EVENT, syncConsentTabs } from '@lib/consent'
 import './index.css'
 
 // Unregister any stale service workers (e.g. from old PWA builds)
@@ -25,22 +26,27 @@ if ('serviceWorker' in navigator) {
 // Now: error monitoring and tracing stay on (they keep the service working and
 // record no screen), Replay is attached only once the user opts in, and masking
 // is on regardless — so even a consented replay cannot capture text or media.
+syncConsentTabs()
+startAudience()
 const replayAllowed = () => replayConsent() === 'granted'
 
-let replayAttached = false
+let replay
+let replayStopping
+let replayStopped = false
 let replayLoading = false
 async function attachReplay() {
-  if (replayAttached || replayLoading || !import.meta.env.VITE_SENTRY_DSN) return
+  if (replay || replayLoading || !import.meta.env.VITE_SENTRY_DSN) return
   replayLoading = true
   try {
     const { replayIntegration } = await import('@sentry/replay')
     if (!replayAllowed()) return
-    Sentry.addIntegration(replayIntegration({
+    const integration = replayIntegration({
       maskAllText: true,     // never capture text, including user content
       maskAllInputs: true,   // never capture what is typed into forms
       blockAllMedia: true,   // never capture images, audio or video
-    }))
-    replayAttached = true
+    })
+    Sentry.addIntegration(integration)
+    replay = integration
   } catch (error) {
     Sentry.captureException(error)
     console.error('Unable to load consented error replay.', error)
@@ -63,7 +69,19 @@ if (import.meta.env.VITE_SENTRY_DSN) {
 
 // The user can change their mind from the banner or the Cookie Policy page.
 window.addEventListener(CONSENT_EVENT, () => {
-  if (replayAllowed()) attachReplay()
+  if (replayAllowed()) {
+    if (!replay) void attachReplay()
+    else if (replayStopped && !replayStopping && import.meta.env.PROD) {
+      replay.startBuffering()
+      replayStopped = false
+    }
+  } else if (replay && !replayStopped && !replayStopping) {
+    replayStopping = replay.stop().catch(error => Sentry.captureException(error)).finally(() => {
+      replayStopping = undefined
+      replayStopped = !replayAllowed()
+      if (import.meta.env.PROD && !replayStopped) replay.startBuffering()
+    })
+  }
 })
 
 const app = (

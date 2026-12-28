@@ -3,7 +3,7 @@ import Footer from '@components/Footer'
 import SEO from '@components/SEO'
 import { SUPPORT_EMAIL } from '@lib/site'
 
-const LAST_UPDATED = '11 October 2026'
+const LAST_UPDATED = '28 December 2026'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // NOTE FOR MAINTAINERS
@@ -79,6 +79,8 @@ const SECTIONS: { heading: string; body: string[] }[] = [
   {
     heading: '5. Cookies and local storage',
     body: [
+      'Where enabled, optional Google Analytics 4 measures visits to selected public marketing pages and signup link clicks. Only after you opt in, Google receives browser and device information, cookie identifiers, approved campaign categories and public page names. We disable advertising features and do not send your workspace activity, account ID, scripts or form contents to Google Analytics.',
+      'You can turn audience measurement off on the Cookies page. This stops further collection and removes our analytics cookies from this browser. It does not erase reports already produced. Separately, we aggregate existing account and job records to understand completion times, failures and repeat activity.',
       'We use browser local storage to keep you signed in and to remember in-progress drafts, and a small number of cookies needed for authentication. We do not run third-party advertising trackers.',
     ],
   },

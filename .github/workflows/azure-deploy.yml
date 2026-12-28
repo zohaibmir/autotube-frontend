@@ -21,6 +21,7 @@ env:
   STATIC_WEB_APP_NAME: swa-vidora-xboa5hhlheehg
   VITE_API_URL: https://ca-vidora-api.calmdesert-7658694a.eastus2.azurecontainerapps.io
   VITE_AUTH_PROVIDER: local
+  VITE_GA4_MEASUREMENT_ID: ${{ vars.VITE_GA4_MEASUREMENT_ID }}
   VITE_SITE_INDEXABLE: "false"
 
 jobs:

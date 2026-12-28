@@ -3,9 +3,9 @@ import Footer from '@components/Footer'
 import SEO from '@components/SEO'
 import { useEffect, useState } from 'react'
 import type { ConsentState } from '@lib/consent'
-import { clearConsent, replayConsent } from '@lib/consent'
+import { clearConsent, replayConsent, readConsent, measurementId, CONSENT_EVENT, saveConsent } from '@lib/consent'
 
-const LAST_UPDATED = '26 December 2026'
+const LAST_UPDATED = '28 December 2026'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // NOTE FOR MAINTAINERS
@@ -14,11 +14,6 @@ const LAST_UPDATED = '26 December 2026'
 // lib/tokenStore.ts, lib/consent.ts, store/create.ts (persist name) and the
 // dashboard's per-user keys. If you add storage, add a row here.
 //
-// The distinction that matters legally is essential vs optional. Everything
-// except Sentry Session Replay is strictly necessary under ePrivacy Art. 5(3),
-// which is why refusing consent does not degrade the product.
-// ─────────────────────────────────────────────────────────────────────────────
-
 interface Row {
   name: string
   type: string
@@ -79,6 +74,12 @@ const ESSENTIAL: Row[] = [
 
 const OPTIONAL: Row[] = [
   {
+    name: 'Google Analytics 4',
+    type: 'First-party cookies',
+    purpose: 'With separate permission on enabled sites, Google measures visits to selected public pages, approved campaign categories and clicks on signup links. We turn off advertising features.',
+    retention: 'Up to 90 days on this browser, or until you withdraw permission.',
+  },
+  {
     name: 'Sentry Session Replay',
     type: 'localStorage / IndexedDB',
     purpose:
@@ -120,8 +121,15 @@ function StorageTable({ rows, label }: { rows: Row[]; label: string }) {
 
 export default function CookiePolicyPage() {
   const [current, setCurrent] = useState<ConsentState>('unset')
+  const [audience, setAudience] = useState<ConsentState>('unset')
   useEffect(() => {
-    setCurrent(replayConsent())
+    const sync = () => {
+      setCurrent(replayConsent())
+      setAudience(readConsent()?.analytics ?? 'unset')
+    }
+    sync()
+    window.addEventListener(CONSENT_EVENT, sync)
+    return () => window.removeEventListener(CONSENT_EVENT, sync)
   }, [])
 
   return (
@@ -160,7 +168,7 @@ export default function CookiePolicyPage() {
 
           <div>
             <p className="text-gray-500 leading-relaxed mb-3">
-              Plotfinch does not use advertising cookies, third-party analytics, or tracking pixels.
+              Plotfinch does not use advertising cookies. Optional audience measurement and error replays have separate controls.
               We store a small amount of data in your browser using <code className="text-xs text-navy-600">localStorage</code>,
               which is what keeps you signed in and remembers what you were working on.
             </p>
@@ -183,7 +191,7 @@ export default function CookiePolicyPage() {
           <div>
             <h2 className="font-bold text-navy-600" style={{ fontSize: 19, lineHeight: 1.35, marginBottom: 14 }}>Optional — only with your consent</h2>
             <p className="text-gray-500 text-sm mb-4">
-              This is the only non-essential purpose on the site. It stays off until you say yes,
+              Each optional purpose stays off until you say yes,
               and everything above works identically if you say no.
             </p>
             <StorageTable rows={OPTIONAL} label="Optional stored data" />
@@ -192,15 +200,23 @@ export default function CookiePolicyPage() {
           <div>
             <h2 className="font-bold text-navy-600" style={{ fontSize: 19, lineHeight: 1.35, marginBottom: 14 }}>Your current choice</h2>
             <p className="text-gray-500 leading-relaxed mb-4">
-              {current === 'granted'
+              {measurementId
+                ? 'Audience measurement is ' + (audience === 'granted' ? 'on' : 'off') + '. Error replays are ' + (current === 'granted' ? 'on.' : 'off.')
+                : current === 'granted'
                 ? 'You have accepted the optional error replays. You can withdraw this at any time.'
                 : current === 'denied'
                   ? 'You have chosen essential only. Error replays are off. You can change this at any time.'
                   : 'You have not made a choice yet. Error replays are off until you do.'}
             </p>
+            {measurementId && audience === 'granted' && (
+              <button type="button" className="mr-3 mb-2 h-10 rounded-md border px-3 text-sm"
+                onClick={() => saveConsent(current === 'granted' ? 'granted' : 'denied', 'denied')}>
+                Turn off audience measurement
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => { clearConsent(); setCurrent('unset') }}
+              onClick={clearConsent}
               className="h-9 px-4 text-sm font-medium rounded-md border border-[#E5E5E5] text-[#0A0A0A] hover:bg-[#F5F5F5] transition-colors"
             >
               Change my choice

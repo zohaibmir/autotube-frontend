@@ -1,83 +1,72 @@
-/**
- * Consent for non-essential device storage.
- *
- * ePrivacy Article 5(3) requires consent before storing information on, or
- * reading information from, a user's device — unless the storage is strictly
- * necessary to provide a service the user explicitly requested.
- *
- * In this app almost everything is in the "strictly necessary" category:
- *
- *   vidora_access_token / vidora_refresh_token / vidora_user
- *       Keeping the user signed in. Strictly necessary.
- *   yt-create-workspace, vidora_bookmarks_*, vidora_checklist_dismissed_*
- *       Remembering the user's own drafts and dismissals. These exist only to
- *       provide a feature the user asked for, so also strictly necessary.
- *   vidora_consent
- *       This record itself — strictly necessary, and it is how we know.
- *
- * The single non-essential purpose is Sentry Session Replay, which records the
- * screen for error diagnostics. It stays OFF until the user opts in, and it is
- * the only reason the consent banner exists. Everything else works identically
- * whether the user accepts or refuses.
- */
-
 export type ConsentState = 'granted' | 'denied' | 'unset'
-
-/** Bump when what we ask for changes, so stale consents are re-collected. */
-const VERSION = 1
+type Decision = Exclude<ConsentState, 'unset'>
 const KEY = 'vidora_consent'
-
-/** Fired on window whenever the decision changes, so listeners can react. */
 export const CONSENT_EVENT = 'vidora:consent'
+const id = import.meta.env.VITE_GA4_MEASUREMENT_ID?.trim() ?? ''
+export const measurementId = /^G-[A-Z0-9]{6,20}$/.test(id) ? id : ''
 
 export interface ConsentRecord {
   version: number
-  replay: 'granted' | 'denied'
+  replay: Decision
+  analytics?: Decision
   decidedAt: string
 }
 
 export function readConsent(): ConsentRecord | null {
   try {
-    const raw = localStorage.getItem(KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw) as ConsentRecord
-    // A version mismatch means we are asking for something different now, so
-    // the old answer does not carry over — ask again.
-    if (parsed?.version !== VERSION) return null
-    if (parsed.replay !== 'granted' && parsed.replay !== 'denied') return null
-    return parsed
+    const record = JSON.parse(localStorage.getItem(KEY) ?? 'null') as ConsentRecord | null
+    if (!record || ![1, 2].includes(record.version)) return null
+    if (record.replay !== 'granted' && record.replay !== 'denied') return null
+    // A previous decision covered Replay only, even if an extra field is present.
+    if (record.version === 1 || !['granted', 'denied'].includes(record.analytics ?? '')) {
+      return {...record, analytics: undefined}
+    }
+    return record
   } catch {
-    // Unreadable or storage disabled (private mode). Treat as no decision.
     return null
   }
 }
 
-/** Consent state for the replay purpose: 'granted' | 'denied' | 'unset'. */
+export function needsConsent(): boolean {
+  const saved = readConsent()
+  return !saved || (!!measurementId && !saved.analytics)
+}
+
 export function replayConsent(): ConsentState {
   return readConsent()?.replay ?? 'unset'
 }
 
-export function saveConsent(replay: 'granted' | 'denied'): void {
+function notify() {
+  window.dispatchEvent(new Event(CONSENT_EVENT))
+}
+
+export function saveConsent(replay: Decision, analytics?: Decision) {
   const record: ConsentRecord = {
-    version: VERSION,
-    replay,
+    version: 2, replay, analytics: measurementId ? analytics : undefined,
     decidedAt: new Date().toISOString(),
   }
   try {
     localStorage.setItem(KEY, JSON.stringify(record))
   } catch {
-    // Storage unavailable. The decision still applies for this page view, and
-    // we will simply ask again next time — fail closed, never assume granted.
+    // No persistent choice, no new permission.
   }
-  window.dispatchEvent(new Event(CONSENT_EVENT))
+  notify()
 }
 
-/** Forget the decision so the banner is shown again (used by the Cookie Policy page). */
-export function clearConsent(): void {
+export function clearConsent() {
   try {
     localStorage.removeItem(KEY)
   } catch {
-    /* nothing to clear */
+    // Reading blocked storage also fails closed.
   }
-  window.dispatchEvent(new Event(CONSENT_EVENT))
+  notify()
+}
+
+export function syncConsentTabs() {
+  window.addEventListener('storage', event => {
+    if (event.key === KEY || event.key === null) notify()
+  })
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) notify()
+  })
 }

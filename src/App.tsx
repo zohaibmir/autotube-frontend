@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect } from 'react'
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
 import { tokenStore } from '@lib/tokenStore'
 import { captureException } from '@sentry/react'
@@ -26,6 +26,9 @@ const loadingWorkspace = <main className="min-h-screen flex items-center justify
 
 function PrivateSEO() {
   const { pathname } = useLocation()
+  useLayoutEffect(() => {
+    window.dispatchEvent(new Event('plotfinch:route'))
+  }, [pathname])
   if (!/^\/app(?:\/|$)/.test(pathname) && !['/login', '/auth/callback', '/signup', '/forgot-password', '/reset-password', '/verify-email', '/unsubscribe'].includes(pathname)) {
     return null
   }

@@ -19,6 +19,7 @@
     "test:ui": "playwright test e2e/auth.spec.ts e2e/dashboard.spec.ts e2e/navigation.spec.ts e2e/queue.spec.ts e2e/settings.spec.ts",
     "test:report": "playwright show-report",
     "test:seo:config": "node --test scripts/seo.test.mjs scripts/performance.test.mjs",
+    "test:audience": "playwright test --config playwright.audience.config.ts",
     "test:seo": "playwright test --config playwright.seo.config.ts",
     "audit:performance": "node scripts/audit-performance.mjs"
   },

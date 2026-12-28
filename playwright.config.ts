@@ -64,7 +64,7 @@ export { BASE_URL, API_URL }
 export default defineConfig({
   testDir: './e2e',
   // Raw HTML SEO tests run against the production build, not the dev SPA server.
-  testIgnore: ['**/social-tags.spec.ts', '**/accessibility.spec.ts'],
+  testIgnore: ['**/audience.spec.ts', '**/social-tags.spec.ts', '**/accessibility.spec.ts'],
   timeout: 30_000,
   expect: { timeout: 8_000 },
   fullyParallel: false,       // sequential — shared backend state
@@ -91,7 +91,7 @@ export default defineConfig({
      *
      * 'denied' on purpose — a test run must never opt itself into analytics. No spec
      * asserts the banner; if one ever does, it has to clear this key first. The
-     * `version` here must match VERSION in src/lib/consent.ts, or the banner returns
+     * `version` here must remain compatible with src/lib/consent.ts, or the banner returns
      * when that constant is bumped.
      */
     storageState: {
@@ -103,7 +103,8 @@ export default defineConfig({
             {
               name: 'vidora_consent',
               value: JSON.stringify({
-                version: 1,
+                version: 2,
+                analytics: 'denied',
                 replay: 'denied',
                 decidedAt: '2026-01-01T00:00:00.000Z',
               }),
