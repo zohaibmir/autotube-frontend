@@ -826,8 +826,11 @@ function AdminDashboard() {
     connectedCount === totalServices ? 'ok' : connectedCount >= 4 ? 'warn' : 'error'
 
   const scheduler      = schedulerQuery.data
-  const schedulerOk    = scheduler?.status?.running || scheduler?.ok
-  const schedulerState: 'ok' | 'warn' | 'error' | 'neutral' = schedulerOk ? 'ok' : scheduler ? 'warn' : 'neutral'
+  const running = scheduler?.status?.is_running ?? scheduler?.status?.running
+  const manual = scheduler?.status?.trigger === 'manual'
+  const lastRun = scheduler?.status?.last_run
+  const lastTime = typeof lastRun === 'string' ? lastRun : lastRun?.end_time ?? scheduler?.metrics?.last_run_at
+  const schedulerState = running ? 'ok' : manual || lastRun?.status === 'failed' ? 'warn' : 'neutral'
   const queueDepth     = scheduler?.queue?.pending_count ?? scheduler?.queue_count ?? null
 
   const costs = costsQuery.data ?? []
@@ -969,14 +972,10 @@ function AdminDashboard() {
         />
         <HealthCard
           label="Scheduler"
-          value={schedulerQuery.isLoading || schedulerQuery.isError ? '—' : schedulerOk ? 'Running' : 'Idle'}
-          sub={
-            scheduler?.status?.last_run
-              ? `Last run ${fmtRelative(scheduler.status.last_run)}`
-              : scheduler?.metrics?.last_run_at
-                ? `Last run ${fmtRelative(scheduler.metrics.last_run_at)}`
-                : 'No recent runs'
-          }
+          value={schedulerQuery.isLoading || schedulerQuery.isError ? '—' : running ? 'Running' : manual ? 'Manual only' : 'Idle'}
+          sub={schedulerQuery.isError ? 'Could not load schedule activity' : lastTime
+            ? `Last run ${fmtRelative(lastTime)}${lastRun?.status ? ' · ' + lastRun.status : ''}`
+            : 'No recorded runs for this account'}
           icon={<Activity size={14} strokeWidth={1.5} />}
           state={schedulerQuery.isLoading || schedulerQuery.isError ? 'neutral' : schedulerState}
         />

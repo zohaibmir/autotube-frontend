@@ -14,11 +14,8 @@ export const SUPPORTED_DESTINATIONS = [
   'Reddit',
 ] as const
 
-/**
- * Owner-approved public destinations. Formats and publication requirements differ;
- * TikTok defaults to an inbox draft rather than a public post.
- */
-export const LAUNCH_DESTINATIONS = ['YouTube', 'YouTube Shorts', 'Instagram Reels', 'Facebook Reels', 'Threads', 'TikTok'] as const
+// Promote optional destinations here only after a production publishing test.
+export const LAUNCH_DESTINATIONS = ['YouTube', 'YouTube Shorts'] as const
 
 /** Backward-compatible capability list. New public copy should use LAUNCH_DESTINATIONS. */
 export const DESTINATIONS = SUPPORTED_DESTINATIONS

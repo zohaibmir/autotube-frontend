@@ -4,7 +4,8 @@ import Footer from '@components/Footer'
 import SEO from '@components/SEO'
 import { useEffect, useState } from 'react'
 import type { ConsentState } from '@lib/consent'
-import { clearConsent, replayConsent, readConsent, measurementId, CONSENT_EVENT, saveConsent } from '@lib/consent'
+import { useMeasurementId } from '@lib/useMeasurementId'
+import { clearConsent, replayConsent, readConsent, CONSENT_EVENT, saveConsent } from '@lib/consent'
 
 const LAST_UPDATED = '28 December 2026'
 
@@ -77,13 +78,19 @@ const OPTIONAL: Row[] = [
   {
     name: 'Product usage',
     type: 'Account record',
-    purpose: 'With your permission, Plotfinch stores the UTC day and selected steps in New Video and Cinematic Studio against your account. The report contains group counts. Google does not receive these events.',
+    purpose: 'With your permission, Plotfinch stores the time of the first daily occurrence of selected steps in creation studios, the queue and calendar against your account. The report contains group counts. Google does not receive these events.',
     retention: '90 days with daily cleanup. You can delete these records below.',
+  },
+  {
+    name: 'Signup campaign',
+    type: 'Account record',
+    purpose: 'With separate permission at signup, Plotfinch links an approved campaign label to your account to compare verified registrations and first payments. Google receives no account data.',
+    retention: '90 days with daily cleanup. You can delete this record below.',
   },
   {
     name: 'Google Analytics 4',
     type: 'First-party cookies',
-    purpose: 'With separate permission on enabled sites, Google measures visits to selected public pages, approved campaign categories and clicks on signup links. We turn off advertising features.',
+    purpose: 'With separate permission on enabled sites, Google measures visits to selected public pages, approved campaign categories and clicks on signup, pricing, contact, SEO tool and extension store links. We turn off advertising features.',
     retention: 'Up to 90 days on this browser, or until you withdraw permission.',
   },
   {
@@ -127,6 +134,7 @@ function StorageTable({ rows, label }: { rows: Row[]; label: string }) {
 }
 
 export default function CookiePolicyPage() {
+  const measurementId = useMeasurementId()
   const [usage, setUsage] = useState<ConsentState>('unset')
   const [erase, setErase] = useState<'idle'|'busy'|'done'|'error'>('idle')
   const [accountId] = useState(() => tokenStore.getUser()?.id)
@@ -247,7 +255,7 @@ export default function CookiePolicyPage() {
 
           {accountId && <div>
             <h2 className="font-bold text-navy-600 mb-2">Delete product usage history</h2>
-            <p className="mb-3 text-sm">Remove optional editing milestones for your account. Your projects, jobs and billing records stay intact. Turn off product usage on each browser to stop future collection.</p>
+            <p className="mb-3 text-sm">Remove optional editing milestones and campaign attribution for your account. Your projects, jobs and billing records stay intact. Turn off product usage on each browser to stop future collection.</p>
             <button type="button" disabled={erase==='busy'} className="rounded-lg border p-2 text-sm" onClick={async()=>{
               if (!window.confirm('Delete optional editing milestones for this account?')) return
               setErase('busy')

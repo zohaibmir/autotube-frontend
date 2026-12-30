@@ -1,3 +1,4 @@
+import { signupCampaign, forgetCampaign } from '@lib/audience'
 import React, { useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Eye, EyeOff, Loader, CheckCircle2 } from 'lucide-react'
@@ -21,6 +22,8 @@ export default function SignupPage() {
   const resendVerification = useAuthStore((s) => s.resendVerification)
   const isLoading = useAuthStore((s) => s.isLoading)
 
+  const [campaign] = useState(signupCampaign)
+  const [shareCampaign, setShareCampaign] = useState(false)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -40,7 +43,9 @@ export default function SignupPage() {
     setError('')
     if (password.length < 8) { setError('Password must be at least 8 characters.'); return }
     try {
-      const result = await signup(email.trim(), password, name.trim() || undefined, purchase)
+      const result = await signup(email.trim(), password, name.trim() || undefined, purchase,
+        shareCampaign && campaign === signupCampaign() ? campaign : undefined)
+      forgetCampaign()
       if (result.confirmEmail) {
         if (invitation) rememberReviewInvitation(email, invitation)
         setConfirmEmail(true)
@@ -189,6 +194,11 @@ export default function SignupPage() {
                   )}
                 </div>
 
+                {campaign && <label className="flex items-start gap-2 text-xs leading-relaxed text-neutral-600">
+                  <input type="checkbox" className="mt-1" checked={shareCampaign}
+                    onChange={event => setShareCampaign(event.target.checked)} />
+                  <span>Optional. Let Plotfinch link the {campaign} campaign to my signup and first payment for 90 days. Delete this history in Cookies. No account data goes to Google.</span>
+                </label>}
                 <button
                   type="submit"
                   disabled={isLoading || !email || !password}

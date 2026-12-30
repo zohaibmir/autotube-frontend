@@ -1091,6 +1091,12 @@ test('caps portrait excerpt duration at the stored picture duration', async ({pa
 })
 
 test('review, reopen and publish a saved portrait with recoverable attachments', async ({page}, testInfo) => {
+  const milestones: string[] = []
+  await page.addInitScript(() => localStorage.setItem('vidora_consent', JSON.stringify({version:3,replay:'denied',product:'granted'})))
+  await page.route('**/api/analytics/product-activity', route => {
+    milestones.push(route.request().postDataJSON().name)
+    return route.fulfill({status:204})
+  })
   const {execFileSync} = await import('node:child_process')
   const {readFileSync} = await import('node:fs')
   const source = 'wide-master.mp4'
@@ -1219,6 +1225,7 @@ test('review, reopen and publish a saved portrait with recoverable attachments',
   await page.getByLabel('Crop at 1s').selectOption('right')
   await page.getByRole('combobox', {name: 'Caption track', exact: true}).selectOption('top')
   await page.getByRole('button', {name: 'Save and preview vertical clip'}).click()
+  await expect.poll(() => milestones).toEqual(['clip_editor_opened', 'clip_saved'])
   await expect(page.getByRole('link', {name: 'Download caption track'})).toBeVisible()
   await page.reload()
   await page.getByRole('button', {name: /^Clips & cover /}).click()
@@ -1243,6 +1250,14 @@ test('review, reopen and publish a saved portrait with recoverable attachments',
   await panel.getByRole('combobox', {name: 'Caption language'}).selectOption('sv')
   await setDetailsOpen(panel, 'Create cover')
   const portraitPlayer = page.locator('video').nth(1)
+  expect(milestones).not.toContain('result_played')
+  await portraitPlayer.evaluate(async (node: HTMLVideoElement) => {
+    node.muted = true
+    node.currentTime = 0
+    await node.play()
+  })
+  await expect.poll(() => milestones.filter(name => name === 'result_played')).toHaveLength(1)
+  await portraitPlayer.evaluate((node: HTMLVideoElement) => node.pause())
   await portraitPlayer.evaluate(async (node: HTMLVideoElement) => {
     await new Promise<void>(resolve => {
       node.addEventListener('seeked', () => resolve(), {once: true})

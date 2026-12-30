@@ -1,9 +1,10 @@
+import { measurementId } from './publicConfig'
+
 export type ConsentState = 'granted' | 'denied' | 'unset'
 type Decision = Exclude<ConsentState, 'unset'>
 const KEY = 'vidora_consent'
 export const CONSENT_EVENT = 'vidora:consent'
-const id = import.meta.env.VITE_GA4_MEASUREMENT_ID?.trim() ?? ''
-export const measurementId = /^G-[A-Z0-9]{6,20}$/.test(id) ? id : ''
+let storageFailed = false
 
 export interface ConsentRecord {
   version: number
@@ -14,6 +15,7 @@ export interface ConsentRecord {
 }
 
 export function readConsent(): ConsentRecord | null {
+  if (storageFailed) return null
   try {
     const record = JSON.parse(localStorage.getItem(KEY) ?? 'null') as ConsentRecord | null
     if (!record || ![1, 2, 3].includes(record.version)) return null
@@ -36,6 +38,16 @@ export function needsConsent(): boolean {
   return !saved || (!!measurementId && !saved.analytics)
 }
 
+export function offerProductChoice() {
+  const saved = readConsent()
+  return !!saved && saved.version < 3 && !saved.product && (!measurementId || !!saved.analytics)
+}
+
+export function chooseProductUsage(product: Decision) {
+  const saved = readConsent()
+  if (saved && offerProductChoice()) writeConsent(saved.replay, saved.analytics, product)
+}
+
 export function replayConsent(): ConsentState {
   return readConsent()?.replay ?? 'unset'
 }
@@ -45,14 +57,21 @@ function notify() {
 }
 
 export function saveConsent(replay: Decision, analytics?: Decision, product: Decision = readConsent()?.product ?? 'denied') {
+  writeConsent(replay, measurementId ? analytics : undefined, product)
+}
+
+function writeConsent(replay: Decision, analytics: Decision | undefined, product: Decision) {
   const record: ConsentRecord = {
-    version: 3, replay, product, analytics: measurementId ? analytics : undefined,
+    version: 3, replay, product, analytics,
     decidedAt: new Date().toISOString(),
   }
   try {
     localStorage.setItem(KEY, JSON.stringify(record))
+    storageFailed = false
   } catch {
-    // No persistent choice, no new permission.
+    // A previous grant must not survive a failed withdrawal (for example a full quota).
+    clearConsent()
+    return
   }
   notify()
 }
@@ -61,7 +80,7 @@ export function clearConsent() {
   try {
     localStorage.removeItem(KEY)
   } catch {
-    // Reading blocked storage also fails closed.
+    storageFailed = true
   }
   notify()
 }

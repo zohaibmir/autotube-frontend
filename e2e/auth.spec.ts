@@ -13,6 +13,27 @@ import { test, expect } from '@playwright/test'
 import { gotoAuthed, loginViaApi, API_URL, BASE_URL, TEST_EMAIL, TEST_PASSWORD } from './helpers'
 
 test.describe('Authentication', () => {
+  test('signup reports a mail outage and lets the user retry', async ({ page }) => {
+    let attempts = 0
+    const detail = 'Email verification is temporarily unavailable. Please try again later.'
+    await page.route('**/api/auth/signup', route => {
+      attempts += 1
+      return attempts === 1
+        ? route.fulfill({ status: 503, json: { detail } })
+        : route.fulfill({ json: { confirm_email: true } })
+    })
+    await page.goto(BASE_URL + '/signup')
+    await page.locator('#signup-email').fill('outage@example.test')
+    await page.locator('#signup-password').fill('only-for-this-fixture')
+    const submit = page.getByRole('button', { name: 'Create free account' })
+    await submit.click()
+    await expect(page.getByText(detail)).toBeVisible()
+    await expect(page.getByText('Check your email')).toHaveCount(0)
+    await submit.click()
+    await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+    expect(attempts).toBe(2)
+  })
+
   test('login page renders key elements', async ({ page }) => {
     await page.goto(BASE_URL + '/login')
     await expect(page.locator('input[type="email"]')).toBeVisible()

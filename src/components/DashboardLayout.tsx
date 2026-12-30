@@ -5,6 +5,7 @@ import {
   LogOut, ChevronLeft, Menu, BarChart2, Share2, CalendarDays, ShieldCheck, MessageSquare, Clapperboard,
   AlertCircle, ArrowRight, X, Zap, ChevronDown, Plus, LibraryBig, Search, Baby, Film,
 } from 'lucide-react'
+import { chooseProductUsage, CONSENT_EVENT, offerProductChoice } from '@lib/consent'
 import Logo from '@components/Logo'
 import { useAuthStore } from '@store/auth'
 import { useQuery } from '@tanstack/react-query'
@@ -68,6 +69,30 @@ function readSidebarPreferences(): { open: boolean; collapsed: string[] } {
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
+
+function ProductUsageInvitation() {
+  const [visible, setVisible] = useState(offerProductChoice)
+  useEffect(() => {
+    const sync = () => setVisible(offerProductChoice())
+    window.addEventListener(CONSENT_EVENT, sync)
+    sync()
+    return () => window.removeEventListener(CONSENT_EVENT, sync)
+  }, [])
+  if (!visible) return null
+  return <aside aria-label="Optional product usage" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white p-4 text-sm">
+    <div className="max-w-2xl">
+      <h2 className="font-semibold">Help improve the editors?</h2>
+      <p className="mt-1 text-xs leading-relaxed text-neutral-600">
+        Allow Plotfinch to count editing steps on this browser. We keep account-linked counts for 90 days
+        without scripts or media. You can change your choice or delete history in <Link className="underline" to="/cookies">Cookies</Link>.
+      </p>
+    </div>
+    <div className="flex flex-wrap gap-2">
+      <button type="button" className="rounded-lg border px-3 py-2 hover:bg-neutral-50" onClick={() => chooseProductUsage('denied')}>No thanks</button>
+      <button type="button" className="rounded-lg border px-3 py-2 hover:bg-neutral-50" onClick={() => chooseProductUsage('granted')}>Allow usage counts</button>
+    </div>
+  </aside>
+}
 
 export default function DashboardLayout({ children }: DashboardLayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(() => readSidebarPreferences().open)
@@ -438,7 +463,10 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
             </button>
           </div>
         )}
-        <div className="app-content min-h-full">{children}</div>
+        <div className="app-content min-h-full">
+          {location.pathname.replace(/\/$/, '') === '/app' && user && !['admin', 'super_admin', 'system'].includes(user.role ?? '') && <ProductUsageInvitation />}
+          {children}
+        </div>
       </main>
     </div>
   )

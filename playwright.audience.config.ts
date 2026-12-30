@@ -10,7 +10,7 @@ export default defineConfig({
   webServer: {
     command:'npm run dev -- --host 127.0.0.1 --port 5197 --strictPort',
     url:baseURL,
-    env:{VITE_GA4_MEASUREMENT_ID:'G-TEST123456',VITE_SENTRY_DSN:''},
+    env:{VITE_API_URL:baseURL,VITE_SENTRY_DSN:''},
     reuseExistingServer:false,
   },
 })

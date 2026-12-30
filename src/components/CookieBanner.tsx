@@ -1,8 +1,10 @@
 import { useLayoutEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { readConsent, needsConsent, measurementId, saveConsent, CONSENT_EVENT } from '@lib/consent'
+import { useMeasurementId } from '@lib/useMeasurementId'
+import { readConsent, needsConsent, saveConsent, CONSENT_EVENT } from '@lib/consent'
 
 export default function CookieBanner() {
+  const measurementId = useMeasurementId()
   const [visible, setVisible] = useState(true)
 
   const [custom, setCustom] = useState(false)
@@ -24,9 +26,9 @@ export default function CookieBanner() {
     sync()
     window.addEventListener(CONSENT_EVENT, sync)
     return () => window.removeEventListener(CONSENT_EVENT, sync)
-  }, [])
+  }, [measurementId])
 
-  if (!visible) return null
+  if (measurementId === null || !visible) return null
 
   return (
     <div

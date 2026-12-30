@@ -1,3 +1,4 @@
+import { milestone } from '@lib/productActivity'
 import { DEFAULT_LONG_DURATION, LONG_DURATIONS } from "@components/LongDurationSelect"
 import { useFreePlan } from '@hooks/useFreePlan'
 import { FREE_LIMITS } from '@lib/creditCosts'
@@ -784,6 +785,7 @@ export default function QueuePage() {
           5000,
         )
       } else {
+        milestone('queue_topic_added')
         toast.success(`"${topic}" added to the end of the queue`)
       }
     } catch {
@@ -800,6 +802,7 @@ export default function QueuePage() {
         contentType ? { content_type: contentType, ...companion } : undefined,
       )
       const added = Number(res?.added ?? 0)
+      if (added > 0) milestone('queue_topic_added')
       const skipped = Number(res?.skipped ?? 0)
       queryClient.invalidateQueries({ queryKey: ['queue'], exact: false })
       if (added && skipped) {
@@ -827,6 +830,7 @@ export default function QueuePage() {
       // the video but never touched the queue, so the row stayed pending forever — which is
       // what made "Run" look broken for Shorts.
       const started = await schedulerApi.runNext(item.channel_slug || undefined, item.id)
+      milestone('queue_run_requested')
       toast.success(started?.topic ? `Running: ${started.topic}` : 'Run started')
       // Drop the claimed row from the list immediately instead of waiting for a refetch.
       setItems((prev) => prev.filter((i) => i.id !== item.id))
@@ -949,7 +953,7 @@ export default function QueuePage() {
               <Sparkles size={13} strokeWidth={1.5} /> AI Ideas
             </button>
             <button
-              onClick={() => setShowAddForm(true)}
+              onClick={() => { milestone('queue_form_opened'); setShowAddForm(true) }}
               className="flex items-center gap-1.5 h-8 px-3 text-[12px] font-medium bg-[#0A0A0A] text-white rounded hover:bg-[#262626] transition-colors"
             >
               <Plus size={13} strokeWidth={1.5} /> Add Topic
@@ -971,7 +975,7 @@ export default function QueuePage() {
             <p className="text-[14px] font-medium text-[#525252]">Queue is empty</p>
             <p className="text-[12px] text-[#A3A3A3]">Add topics here and run them one by one, or set up the scheduler to run automatically.</p>
             <button
-              onClick={() => setShowAddForm(true)}
+              onClick={() => { milestone('queue_form_opened'); setShowAddForm(true) }}
               className="mt-2 text-[12px] font-medium text-[#0A0A0A] underline underline-offset-2 hover:text-[#525252] transition-colors"
             >
               Add your first topic →
@@ -1080,7 +1084,7 @@ export default function QueuePage() {
               <Sparkles size={13} strokeWidth={1.5} /> AI Ideas
             </button>
             <button
-              onClick={() => setShowAddForm(true)}
+              onClick={() => { milestone('queue_form_opened'); setShowAddForm(true) }}
               className="flex items-center gap-1.5 h-8 px-3 text-[12px] font-medium bg-[#0A0A0A] text-white rounded hover:bg-[#262626] transition-colors"
             >
               <Plus size={13} strokeWidth={1.5} /> Add Topic

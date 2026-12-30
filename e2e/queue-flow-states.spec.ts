@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test'
-import { gotoAuthed } from './helpers'
 
 const queueItem = {
   id: 91,
@@ -11,6 +10,19 @@ const queueItem = {
 
 test.describe('Queue workflow states', () => {
   test.beforeEach(async ({ page }) => {
+    const user = {id:'queue-fixture', user_id:'queue-fixture', role:'user', plan:'studio', email:'queue@example.invalid'}
+    await page.addInitScript(account => {
+      localStorage.setItem('vidora_access_token','queue-test-token')
+      localStorage.setItem('vidora_refresh_token','queue-test-refresh')
+      localStorage.setItem('vidora_user',JSON.stringify(account))
+    }, user)
+    await page.route(url => url.pathname.startsWith('/api/'), route => {
+      const path = new URL(route.request().url()).pathname
+      if (path === '/api/auth/me') return route.fulfill({json:user})
+      if (path === '/api/billing/usage') return route.fulfill({json:{plan:'studio',used:0,limit:100,pct:0}})
+      if (path === '/api/generations') return route.fulfill({json:{generations:[]}})
+      return route.fulfill({json:{ok:true}})
+    })
     await page.route('**/api/channels**', (route) =>
       route.fulfill({ json: { ok: true, channels: [{ slug: 'wild', name: 'WildFacts' }] } }),
     )
@@ -24,7 +36,7 @@ test.describe('Queue workflow states', () => {
         items: [{ ...queueItem, id: 11, status: 'done', added_at: '2026-12-01T10:00:00Z' }],
       } }),
     )
-    await gotoAuthed(page, '/app/queue')
+    await page.goto('/app/queue')
   })
 
   test('mobile keeps row actions visible and accessible', async ({ page }) => {
@@ -98,6 +110,12 @@ test.describe('Queue workflow states', () => {
       { slug: 'wild', name: 'WildFacts' }, { slug: 'another', name: 'Another channel' },
     ] } }))
     await page.reload()
+    const steps: string[] = []
+    await page.route('**/api/analytics/product-activity', route => {
+      steps.push(route.request().postDataJSON().name)
+      return route.fulfill({status:204})
+    })
+    await page.evaluate(() => localStorage.setItem('vidora_consent', JSON.stringify({version:3,replay:'denied',product:'granted'})))
     let submitted: Record<string, unknown> | undefined
     await page.route('**/api/queue/add', async route => {
       submitted = route.request().postDataJSON()
@@ -109,6 +127,7 @@ test.describe('Queue workflow states', () => {
     await page.getByRole('button', { name: 'Add', exact: true }).click()
     await expect.poll(() => submitted).toMatchObject({ topic: 'Mohenjo-daro ka rahasya', channel_slug: 'wild', content_type: 'video', payload: { content_type: 'video' } })
     expect(submitted?.payload).not.toHaveProperty('scriptText')
+    await expect.poll(() => steps).toEqual(['queue_form_opened','queue_topic_added'])
   })
 
   test('queue topic can override the channel companion count to zero', async ({ page }) => {

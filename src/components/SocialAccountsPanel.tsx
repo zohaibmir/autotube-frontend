@@ -96,7 +96,7 @@ function StatusLine({ status }: { status?: SocialConnection }) {
     if (status.inherited) return <span className="text-[11px] text-[#525252]">{who} · from your account default</span>
     if (!status.enabled) return <span className="text-[11px] text-[#A3A3A3]">{who} · paused</span>
     if (!status.active) return <span className="text-[11px] text-[#B45309]">{who} · not posting on your plan</span>
-    return <span className="text-[11px] text-[#16A34A]">{who}{status.auto_post ? '' : ' · manual or scheduled'}</span>
+    return <span className="text-[11px] text-[#16A34A]">{who}{!status.auto_post ? ' · manual or scheduled' : status.review_first ? ' · review first' : ' · automatic'}</span>
   }
   if (!status.plan_allowed) return <span className="text-[11px] text-[#525252] inline-flex items-center gap-1"><Lock size={10} /> Paid plans</span>
   if (!status.available && status.method === 'oauth') return <span className="text-[11px] text-[#A3A3A3]">Opening soon</span>
@@ -283,8 +283,25 @@ function PlatformCard({ def, status, channelSlug, onChanged }: {
             <div className="grid sm:grid-cols-2 gap-3">
               <Toggle label="Enable posting" hint="Turn off to stop posting; scheduled posts may fail."
                 checked={status.enabled} disabled={busy === 'settings'} onChange={(v) => setting({ enabled: v })} />
-              <Toggle label="Post automatically" hint="When off, share or schedule posts from a job."
-                checked={status.auto_post} disabled={busy === 'settings'} onChange={(v) => setting({ auto_post: v })} />
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-neutral-800">Sharing mode</span>
+                <select className={input} disabled={busy === 'settings' || !status.enabled}
+                  aria-label={`${def.label} sharing mode`}
+                  value={!status.auto_post ? 'manual' : status.review_first ? 'review' : 'automatic'}
+                  onChange={e => setting({auto_post: e.target.value !== 'manual', review_first: e.target.value === 'review'})}>
+                  <option value="manual">Manual or scheduled</option>
+                  <option value="review">Review first</option>
+                  <option value="automatic">Automatic</option>
+                </select>
+                <span className="block text-xs text-neutral-600">
+                  {!status.auto_post ? 'Share from the job when you choose.' : status.review_first
+                    ? 'New shares wait in Social until you review them on the job.'
+                    : 'Share eligible releases once YouTube confirms they are public and ready.'}
+                </span>
+              </label>
+              {def.id === 'linkedin' && <p className="text-xs text-amber-800 sm:col-span-2">
+                {status.destination_kind === "organization" ? "Select the company Page you administer before sharing." : "This connection posts to the signed-in member profile."}
+              </p>}
               {status.formats.includes('story') && (
                 <Toggle label="Also post as a Story" checked={status.stories_enabled} disabled={busy === 'settings'}
                   onChange={(v) => setting({ stories_enabled: v })} />
@@ -300,7 +317,7 @@ function PlatformCard({ def, status, channelSlug, onChanged }: {
                   <select className={input} value={status.post_mode || 'draft'} disabled={busy === 'settings'}
                     onChange={(e) => setting({ post_mode: e.target.value as 'draft' | 'direct' })}>
                     <option value="draft">Send to my TikTok inbox (add a sound, then post)</option>
-                    <option value="direct">Post directly</option>
+                    <option value="direct" disabled>Direct Post (choose in job sharing)</option>
                   </select>
                 </div>
               )}
@@ -401,11 +418,12 @@ export default function SocialAccountsPanel({ fixedChannelSlug }: { fixedChannel
   const byId = Object.fromEntries(statuses.map((s) => [s.platform, s]))
   const limit = providers?.destination_limit ?? null
   const connected = statuses.filter((s) => s.connected)
-  const posting = connected.filter((s) => s.active && s.auto_post)
+  const posting = connected.filter((s) => s.active && s.auto_post && !s.review_first)
 
   const changed = () => {
     queryClient.invalidateQueries({ queryKey: ['social-status'] })
     queryClient.invalidateQueries({ queryKey: ['social-posts'] })
+    queryClient.invalidateQueries({ queryKey: ['job-share'] })
   }
 
   const refreshAll = useMutation({ mutationFn: async () => { await refetch() } })

@@ -1,3 +1,5 @@
+import { useEffect } from 'react'
+import { registerArticle } from '@lib/audience'
 import { Link, useParams } from 'react-router-dom'
 import { Helmet } from 'react-helmet-async'
 import Navbar from '@components/Navbar'
@@ -17,6 +19,8 @@ function formatDate(iso: string): string {
 export default function BlogPostPage() {
   const { slug } = useParams<{ slug: string }>()
   const post = slug ? getPostBySlug(slug) : undefined
+
+  useEffect(() => post ? registerArticle(post.slug) : undefined, [post])
 
   if (!post) return <NotFoundPage />
 

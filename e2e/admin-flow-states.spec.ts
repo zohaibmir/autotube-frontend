@@ -90,7 +90,7 @@ async function mockAdminApis(page: Page, options: { marginFailsOnce?: boolean } 
     schedulerScopes.push(scope)
     return route.fulfill({ json: {
       ok: true,
-      status: { running: true, last_run: '2026-12-01T00:00:00Z' },
+      status: { is_running: !!scope, trigger: 'manual', last_run: { end_time: '2026-12-01T00:00:00Z', status: 'failed' } },
       queue: { pending_count: scope ? 2 : 5 },
     } })
   })
@@ -150,6 +150,8 @@ async function mockShellApis(page: Page) {
   await page.route('**/api/pipeline/dashboard*',route=>route.fulfill({json:{jobs:[],generations:[]}}))
   await page.route('**/api/pipeline/status*',route=>route.fulfill({json:{running:false}}))
   await page.route('**/api/user/api-keys*',route=>route.fulfill({json:{keys:{}}}))
+  await page.route('**/api/channels?strategy=true', route => route.fulfill({ json: { channels: [] } }))
+  await page.route('**/api/extension/tokens', route => route.fulfill({ json: { tokens: [] } }))
   await page.route('**/api/channels',route=>route.fulfill({json:{channels:[]}}))
   await page.route('**/api/analytics/fleet*',route=>route.fulfill({json:{channels:[]}}))
   await page.route('**/api/billing/usage', (route) => route.fulfill({
@@ -174,10 +176,13 @@ test.describe('Admin operational workflow', () => {
     await expect(page.getByRole('heading', { name: 'Recent failures' })).toBeVisible()
     await expect(page.getByText('Gross margin by customer')).toBeVisible()
     await expect(page.getByText('89.7%').first()).toBeVisible()
+    await expect(page.getByText('Manual only', { exact: true })).toBeVisible()
+    await expect(page.getByText(/Last run .* · failed/)).toBeVisible()
     expect(state.analyticsRequests).toEqual([])
     await expect(page.getByText('Choose a channel for AI and sync details')).toBeVisible()
     await page.getByRole('combobox', { name: 'Admin channel scope' }).selectOption('alpha')
     await expect.poll(() => state.schedulerScopes).toContain('alpha')
+    await expect(page.getByText('Running', { exact: true }).first()).toBeVisible()
     await expect.poll(() => state.analyticsRequests.length).toBeGreaterThan(0)
     await page.getByRole('link', { name: /Manage in Settings/ }).click()
     await expect(page).toHaveURL(/\/app\/settings$/)
@@ -251,7 +256,7 @@ test('admin can stage LTX defaults and compare prices across reload', async ({pa
   await page.goto(BASE_URL+'/app/admin')
   await page.getByLabel('Wan Flash access').selectOption('admin')
   await page.getByLabel('Kids stories').selectOption('wan2.6-i2v-flash')
-  await expect(page.getByText('$4.32',{exact:true})).toBeVisible()
+  await expect(page.getByText('$6.00',{exact:true})).toBeVisible()
   await page.getByLabel('LTX Fast access').selectOption('admin')
   await page.getByLabel('Kids songs').selectOption('ltx-2-3-fast')
   await expect(page.getByText('$3.60',{exact:true})).toBeVisible()
@@ -286,6 +291,8 @@ test('admin can save a Cinematic Studio key without displaying it again',async({
 
 test('Azure storage is shown as managed infrastructure', async ({ page }) => {
   await primeRole(page, 'super_admin')
+  await mockShellApis(page)
+  await page.route('**/api/music/platform', route => route.fulfill({ json: {} }))
   await page.route('**/api/settings/infrastructure', route => route.fulfill({ json: {
     storage: 'azure', database: 'postgresql', storage_managed: true,
   } }))

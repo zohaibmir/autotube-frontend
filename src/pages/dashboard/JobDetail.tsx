@@ -1,3 +1,4 @@
+import { observePlayback } from '@lib/productActivity'
 import { useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import {
@@ -86,12 +87,12 @@ function YouTubeStatusControl({ query, videoId }: {
   </div>
 }
 
-function RenderPreview({ jobId }: { jobId: string }) {
+function RenderPreview({ jobId, isPreview }: { jobId: string; isPreview: boolean }) {
   const preview = useMutation({ mutationFn: () => jobsApi.previewUrl(jobId) })
   return (
     <section className="bg-white border border-[#E5E5E5] rounded-md p-5 space-y-3">
       <h2 className="text-sm font-semibold">Video preview</h2>
-      {preview.data && <video className="w-full rounded-md" src={preview.data} controls playsInline onError={() => preview.reset()} />}
+      {preview.data && <video onTimeUpdate={isPreview ? undefined : observePlayback} className="w-full rounded-md" src={preview.data} controls playsInline onError={() => preview.reset()} />}
       <button className="text-sm underline" disabled={preview.isPending} onClick={() => preview.mutate()}>
         {preview.isPending ? 'Opening preview…' : preview.data ? 'Refresh playback link' : 'Watch preview'}
       </button>
@@ -167,7 +168,7 @@ function CompanionShortCard({jobId, item}: {jobId: string; item: CompanionShort}
     </div>}
     {expanded && <div className="bg-[#FAFAFA] border-t border-[#E5E5E5] p-4 flex flex-col items-center gap-2">
       {preview.isPending && <p className="text-xs text-[#737373]">Opening preview…</p>}
-      {preview.data && <video className="w-full max-w-[240px] aspect-[9/16] rounded-md bg-black" src={preview.data} controls playsInline onError={() => preview.reset()} />}
+      {preview.data && <video onTimeUpdate={observePlayback} className="w-full max-w-[240px] aspect-[9/16] rounded-md bg-black" src={preview.data} controls playsInline onError={() => preview.reset()} />}
       {preview.isError && <p role="alert" className="text-xs text-[#BE123C]">{apiErrorMessage(preview.error, 'Preview unavailable.')}</p>}
       {!preview.data && !preview.isPending && <button className="text-xs underline" onClick={() => preview.mutate()}>Retry preview</button>}
     </div>}
@@ -775,7 +776,7 @@ export default function JobDetail() {
             )}
 
             {jobId && !isShort && (job.status === 'ready' || job.status === 'done') && (
-              <RenderPreview key={jobId} jobId={jobId} />
+              <RenderPreview key={jobId} jobId={jobId} isPreview={job.job_kind === 'preview'} />
             )}
             {jobId && companions && <CompanionShortsPanel jobId={jobId} details={companions} />}
             {jobId && showPublication && <JobPublicationPanel key={jobId} jobId={jobId}

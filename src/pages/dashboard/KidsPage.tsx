@@ -1,3 +1,4 @@
+import { milestone, observePlayback } from '@lib/productActivity'
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { FrameCover } from '@components/studio/FrameCover'
 import { StoryboardRoughCut } from '@components/studio/StoryboardRoughCut'
@@ -507,7 +508,10 @@ function SetupForm({
             id="kids-video-title"
             type="text"
             value={form.title}
-            onChange={set('title')}
+            onChange={event => {
+              if (event.target.value.trim()) milestone('kids_title_edited')
+              set('title')(event)
+            }}
             placeholder={form.purpose === 'movie' ? 'e.g. First day at school' : 'e.g. Wheels on the Bus'}
             className="w-full h-9 px-3 text-[13px] text-[#0A0A0A] bg-white border border-[#E5E5E5] rounded-md focus:outline-none focus:border-[#0A0A0A] transition-colors placeholder-[#A3A3A3]"
           />
@@ -1631,6 +1635,7 @@ function PortraitExport({genId, sourceVersion, duration, player, captionRevision
     try {
       const item = await kidsApi.savePortrait(genId, sourceVersion, {start_seconds: start, end_seconds: end,
         framing, changes: visibleChanges, captions, caption_revision: captions === 'off' ? 0 : captionRevision})
+      milestone('clip_saved')
       await queryClient.cancelQueries({queryKey: key})
       queryClient.setQueryData<SavedPortrait[]>(key, old => [item, ...(old ?? []).filter(entry => entry.id !== item.id)])
       setSelected(item)
@@ -1690,7 +1695,7 @@ function PortraitExport({genId, sourceVersion, duration, player, captionRevision
     {urls.video && selected && <div className="grid items-start gap-4 lg:grid-cols-[minmax(12rem,1fr)_minmax(18rem,2fr)]">
       <div className="space-y-2">
         <div className="relative mx-auto w-fit">
-          <video ref={portraitPlayer} controls playsInline src={urls.video} className="block max-h-96 max-w-full rounded-lg bg-black">
+          <video onTimeUpdate={observePlayback} ref={portraitPlayer} controls playsInline src={urls.video} className="block max-h-96 max-w-full rounded-lg bg-black">
             {urls.captions && <track default kind="captions" label="Timed words" src={urls.captions} />}
           </video>
           {showSafeArea && <div aria-hidden className="pointer-events-none absolute left-[8%] right-[18%] top-[10%] bottom-[23%] rounded border-2 border-dashed border-white shadow-[0_0_0_1px_#000]" />}
@@ -1698,7 +1703,7 @@ function PortraitExport({genId, sourceVersion, duration, player, captionRevision
         <label className="block text-xs"><input type="checkbox" checked={showSafeArea}
           onChange={event => setShowSafeArea(event.target.checked)} /> Show safe-area guide</label>
         {showSafeArea && <p className="text-xs text-neutral-600">Keep faces and text inside the guide. App controls can cover the right and bottom edges.</p>}
-      <a href={urls.video} download={`${genId}-portrait.mp4`} className="underline">Download vertical clip</a>
+      <a href={urls.video} onClick={() => milestone('clip_download_clicked')} download={`${genId}-portrait.mp4`} className="underline">Download vertical clip</a>
       {urls.captions && <a className="ml-3 underline" href={urls.captions} download={`${genId}-portrait.vtt`}>Download caption track</a>}
       </div>
       {hasUnsavedCrop ? <p role="status" className="rounded border bg-neutral-50 p-4 text-sm">
@@ -3706,6 +3711,7 @@ function PublishForm({
           <video
             ref={player}
             src={previewUrl}
+            onTimeUpdate={observePlayback}
             onLoadedMetadata={event => {
               const media = event.currentTarget
               setPreviewDuration(Math.floor(media.duration * 100) / 100)
@@ -3728,7 +3734,10 @@ function PublishForm({
       <nav aria-label="Studio workspaces" className="sticky top-[min(420px,42vh)] z-10 grid grid-cols-2 gap-2 rounded-lg border bg-white p-2 shadow-sm sm:grid-cols-5">
         {STUDIO_WORKSPACES.filter(item => item.id !== 'series' || genData.purpose === 'movie').map(item => (
           <button key={item.id} type="button" aria-pressed={workspace === item.id}
-            onClick={() => setWorkspace(item.id)}
+            onClick={() => {
+              if (item.id === 'clips') milestone('clip_editor_opened')
+              setWorkspace(item.id)
+            }}
             className={cn(
               'min-h-11 rounded-md px-3 py-2 text-left transition-colors sm:text-center',
               workspace === item.id
@@ -3753,6 +3762,7 @@ function PublishForm({
           onRepair={canUploadRepair ? onNewEpisode : undefined} isMovie={genData.purpose === 'movie'}
           makeClip={genData.aspect_ratio === '16:9' ? range => {
             setLineSelection({...range})
+            milestone('clip_editor_opened')
             setWorkspace('clips')
           } : undefined} />}
       {(genData.correction_of || genData.chorus_repeat_of) && <button type="button" className="text-sm underline"
@@ -5477,6 +5487,7 @@ export default function KidsPage() {
       if (request !== projectRequest.current) return
       if (!res.ok || !res.gen_id) throw new Error(res.error ?? 'No gen_id returned')
       if (user?.id) localStorage.removeItem(`vidora.kids.brief.${user.id}.${handoff ? locationKey : 'new'}`)
+      milestone('kids_story_requested')
       setGenId(res.gen_id)
       if (animationStorageKey) window.localStorage.setItem(animationStorageKey, res.gen_id)
     } catch (e: any) {
@@ -5496,6 +5507,7 @@ export default function KidsPage() {
       const retry = genData?.resume_requested && quote?.retry_video
         ? {missingShots: quote.retry_video.missing_shots, expectedCredits: quote.credits} : undefined
       await kidsApi.approve(genId, coverageRatio, resolution, retry)
+      milestone('kids_render_requested')
       setPhase('media_loading')
       // W8: the episode charge happens in the worker; refresh the sidebar chip.
       qc.invalidateQueries({ queryKey: ['billing-usage'] })

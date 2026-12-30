@@ -342,7 +342,7 @@ export const BLOG_POSTS: BlogPost[] = [
       '## Make your own story, not a copy of ours',
       'The repeatable part is the workflow: define the emotional change, establish the cast and world, approve frames, test motion, select takes and review the final mix. Your film could be a creature encounter, a science-fiction rescue or an animated fable. Give it an original premise and an ending that pays off the opening.',
       'Planning a draft is free. Generated storyboard frames and animation require an eligible paid plan, available models and appropriate credits or provider credentials. Model choices live in Settings, with per-shot comparisons in Studio. The example demonstrates what our LTX test produced, not a promise that every model or account will produce the same result.',
-      'Before publishing, check dialogue, character continuity, soundtrack rights and the final video on a phone. Disclose AI-generated content where required. A strong film still needs an honest title, a compelling cover and audience feedback; no studio can guarantee views or monetization.',
+      'Before publishing, check dialogue, character continuity, soundtrack rights and the final video on a phone. Disclose AI-generated content where required. A strong film still needs an honest title, a compelling cover and audience feedback. Results vary by channel.',
     ],
   },
   {

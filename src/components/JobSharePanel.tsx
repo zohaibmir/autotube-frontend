@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarClock, CheckCircle, Copy, ExternalLink, Loader2, Lock, RotateCcw, Send, Share2, Sparkles, X as XIcon, XCircle } from 'lucide-react'
-import { socialApi, type JobSharePost, type JobShareVideo, type SocialConnection } from '@api/services'
+import { socialApi, type JobSharePost, type JobShareVideo, type SocialConnection, type TikTokPostApproval } from '@api/services'
+import { TikTokExportOptions } from '@components/TikTokExportOptions'
 import { SOCIAL_PLATFORMS } from '@components/SocialAccountsPanel'
 import { useToast } from '@components/Toast'
 import { apiErrorMessage } from '@lib/apiError'
@@ -45,6 +46,12 @@ const isLive = (post?: JobSharePost) => post?.status === 'queued' || post?.statu
 
 function LastPost({ post, onCancel, cancelling }: { post?: JobSharePost; onCancel: () => void; cancelling: boolean }) {
   if (!post || post.status === 'cancelled') return <span className="text-[11px] text-[#A3A3A3]">Not posted yet</span>
+  if (post.status === 'draft') return <span className="text-xs text-blue-800">Sent to TikTok inbox · finish in TikTok</span>
+  if (post.status === 'unconfirmed') return <span className="text-xs text-amber-800">Delivery unconfirmed · check the account before posting again</span>
+  if (post.status === 'review') return <span className="text-xs text-amber-800">
+    {post.error_message || 'Review the video and caption before sharing.'}
+    <button type="button" className="ml-2 underline" disabled={cancelling} onClick={onCancel}>Dismiss</button>
+  </span>
   if (post.status === 'posting') return <span className="text-[11px] text-[#525252] inline-flex items-center gap-1"><Loader2 size={11} className="animate-spin" /> Posting…</span>
   if (post.status === 'queued') {
     const at = utc(post.scheduled_at)
@@ -116,6 +123,8 @@ export function JobSharePanel({ jobId, manualOnly = false }: { jobId: string; ma
   const [captions, setCaptions] = useState<Record<string, string>>({})
   const [scheduleOn, setScheduleOn] = useState(false)
   const [scheduleAt, setScheduleAt] = useState('')
+  const [tiktokDirect, setTikTokDirect] = useState(false)
+  const [tiktokApproval, setTikTokApproval] = useState<TikTokPostApproval>()
 
   const share = useQuery({
     queryKey: ['job-share', jobId],
@@ -142,13 +151,15 @@ export function JobSharePanel({ jobId, manualOnly = false }: { jobId: string; ma
 
   const rows = (data?.platforms ?? []).filter((p) => video && takes(p, video))
   const usable = (p: SocialConnection) => p.connected && p.active && !p.needs_reconnect
-  const busy = (p: string) => isLive(lastPost[p]) || lastPost[p]?.status === 'published'
+  const busy = (p: string) => isLive(lastPost[p]) || ['published', 'draft', 'unconfirmed'].includes(lastPost[p]?.status ?? '')
 
   // New video: preselect every usable platform it is not already posted or queued on.
   useEffect(() => {
     if (!video) return
     setCaptions({})
-    setSelected(rows.filter((p) => usable(p) && !busy(p.platform)).map((p) => p.platform))
+    setTikTokDirect(false)
+    setTikTokApproval(undefined)
+    setSelected(rows.filter((p) => usable(p) && !busy(p.platform) && lastPost[p.platform]?.status !== 'review').map((p) => p.platform))
   }, [video?.key, data?.platforms?.length])
 
   const missing = selected.filter((p) => captions[p] === undefined)
@@ -174,7 +185,8 @@ export function JobSharePanel({ jobId, manualOnly = false }: { jobId: string; ma
 
   const post = useMutation({
     mutationFn: ({ platforms, at }: { platforms: string[]; at?: string }) => socialApi.shareJob(jobId, video!.key,
-      platforms, Object.fromEntries(platforms.map((p) => [p, captions[p] ?? ''])), at),
+      platforms, Object.fromEntries(platforms.map((p) => [p, captions[p] ?? ''])), at,
+      tiktokDirect && platforms.includes('tiktok') ? tiktokApproval : undefined),
     onSuccess: (res) => {
       const n = res.queued.length
       const names = `${n} platform${n === 1 ? '' : 's'}`
@@ -201,6 +213,10 @@ export function JobSharePanel({ jobId, manualOnly = false }: { jobId: string; ma
   })
 
   const submit = (platforms: string[]) => {
+    if (platforms.includes('tiktok') && tiktokDirect && !tiktokApproval) {
+      toast.error('Review and approve the TikTok direct post first.')
+      return
+    }
     if (!scheduleOn) return post.mutate({ platforms })
     const at = new Date(scheduleAt)
     if (!scheduleAt || Number.isNaN(at.getTime()) || at.getTime() < Date.now()) {
@@ -217,7 +233,7 @@ export function JobSharePanel({ jobId, manualOnly = false }: { jobId: string; ma
   if (!data?.ready) return null
 
   const channelHref = channel ? `/app/channels/${channel}/distribution` : '/app/settings'
-  const ready = selected.filter((p) => !busy(p))
+  const ready = selected.filter((p) => !busy(p) && rows.some(r => r.platform === p && usable(r)))
   const limits = data.caption_limits ?? {}
 
   return (
@@ -229,7 +245,7 @@ export function JobSharePanel({ jobId, manualOnly = false }: { jobId: string; ma
           <p className="text-[12px] text-[#525252]">
             Post this video to your channel&apos;s social accounts — now or at a time you pick — with a caption
             written for each platform. {!manualOnly && <>Want it hands-off? <Link to={channelHref} className="underline">Turn on auto-post</Link> and
-            every new video is queued for you.</>}
+            eligible public releases will be queued for you.</>}
           </p>
         </div>
         {manualOnly && !channel && <p className="text-[12px] text-[#B45309]">
@@ -271,12 +287,16 @@ export function JobSharePanel({ jobId, manualOnly = false }: { jobId: string; ma
               <li key={p.platform} className="flex items-center gap-3 px-3 py-2">
                 <input type="checkbox" className="accent-[#0A0A0A]" aria-label={`Post to ${p.label}`}
                   checked={on} disabled={!canUse || busy(p.platform)}
-                  onChange={(e) => setSelected((s) => e.target.checked ? [...s, p.platform] : s.filter((x) => x !== p.platform))} />
+                  onChange={(e) => {
+                    if (p.platform === 'tiktok') setTikTokApproval(undefined)
+                    setSelected((s) => e.target.checked ? [...s, p.platform] : s.filter((x) => x !== p.platform))
+                  }} />
                 <Dot platform={p.platform} />
                 <div className="flex-1 min-w-0">
                   <p className="text-[12px] text-[#0A0A0A] truncate">
                     {p.label}{p.account_name ? <span className="text-[#A3A3A3]"> · {p.account_name}</span> : null}
                   </p>
+                  {p.platform === 'linkedin' && canUse && <span className="block text-xs text-amber-800">{p.destination_kind === "organization" ? "Company Page" : "Personal profile"}</span>}
                   {(canUse || lastPost[p.platform]) && (
                     <LastPost post={lastPost[p.platform]} cancelling={cancel.isPending}
                       onCancel={() => lastPost[p.platform] && cancel.mutate(lastPost[p.platform].id)} />
@@ -291,7 +311,7 @@ export function JobSharePanel({ jobId, manualOnly = false }: { jobId: string; ma
                   {!canUse && p.plan_allowed && !p.connected && <span className="text-[11px] text-[#A3A3A3]">Not connected</span>}
                 </div>
                 {canUse && lastPost[p.platform]?.status === 'failed' && (
-                  <button type="button" className={btnGhost} disabled={post.isPending} onClick={() => submit([p.platform])}>
+                  <button type="button" className={btnGhost} disabled={post.isPending || (p.platform === 'tiktok' && !on)} onClick={() => submit([p.platform])}>
                     <RotateCcw size={11} /> Retry
                   </button>
                 )}
@@ -336,7 +356,21 @@ export function JobSharePanel({ jobId, manualOnly = false }: { jobId: string; ma
             Links are added where they are clickable (Facebook, Threads, LinkedIn, Bluesky, Telegram); Instagram and TikTok captions skip them.
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className={btnPrimary} disabled={!ready.length || post.isPending} onClick={() => submit(ready)}>
+            {selected.includes('tiktok') && (
+              <div className="w-full space-y-2">
+                <label className="block text-sm font-medium">TikTok delivery
+                  <select className="mt-1 block w-full rounded border border-neutral-300 p-2" value={tiktokDirect ? 'direct' : 'draft'}
+                    onChange={event => {setTikTokApproval(undefined); setTikTokDirect(event.target.value === 'direct')}}>
+                    <option value="draft">Send to TikTok inbox</option>
+                    <option value="direct">Direct Post (review this video)</option>
+                  </select>
+                </label>
+                {tiktokDirect && <TikTokExportOptions key={`${jobId}:${video.key}`} jobId={jobId} videoKey={video.key}
+                  caption={captions.tiktok ?? ""} onApproval={setTikTokApproval} />}
+              </div>
+            )}
+            <button type="button" className={btnPrimary} disabled={!ready.length || post.isPending ||
+              (ready.includes('tiktok') && tiktokDirect && !tiktokApproval)} onClick={() => submit(ready)}>
               {post.isPending ? <Loader2 size={12} className="animate-spin" /> : scheduleOn ? <CalendarClock size={12} /> : <Send size={12} />}
               {scheduleOn ? 'Schedule for' : 'Post to'} {ready.length} platform{ready.length === 1 ? '' : 's'}
             </button>

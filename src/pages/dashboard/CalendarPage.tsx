@@ -1,3 +1,4 @@
+import { milestone } from '@lib/productActivity'
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useFreePlan } from '@hooks/useFreePlan'
@@ -672,7 +673,11 @@ export default function CalendarPage() {
   const [filter, setFilter] = useState<Filter>('all')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedDay, setSelectedDay] = useState<string | null>(null)
-  const [addDay, setAddDay] = useState<string | null>(null)
+  const [addDay, updateAddDay] = useState<string | null>(null)
+  function setAddDay(day: string | null) {
+    if (day) milestone('calendar_form_opened')
+    updateAddDay(day)
+  }
   const [saving, setSaving] = useState(false)
   const [dragging, setDragging] = useState<string | null>(null)
   const drawer = useRef<HTMLDialogElement>(null)
@@ -750,6 +755,7 @@ export default function CalendarPage() {
     setSaving(true)
     try {
       await calendarApi.updateScheduled(event.queue_id!, when, exact)
+      if (when) milestone('calendar_rescheduled')
       refresh()
       clearPanel()
       toast.success(when ? 'Topic rescheduled' : 'Schedule removed')
@@ -762,7 +768,8 @@ export default function CalendarPage() {
   async function addTopic(topic: string, slug: string, format: string, when: string, exact: boolean) {
     setSaving(true)
     try {
-      await queueApi.add(topic, slug || undefined, when, format, undefined, false, exact)
+      const result = await queueApi.add(topic, slug || undefined, when, format, undefined, false, exact)
+      if (!result?.duplicate) milestone('calendar_topic_added')
       refresh()
       setAddDay(null)
       const target = new Date(when)

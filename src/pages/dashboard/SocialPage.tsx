@@ -1,9 +1,9 @@
 import React, { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   RefreshCw,
   ExternalLink,
-  RotateCcw,
   CheckCircle2,
   XCircle,
   Clock,
@@ -49,6 +49,10 @@ function StatCard({ label, value, sub }: { label: string; value: string | number
 // ── Status pill ───────────────────────────────────────────────────────────────
 
 const STATUS_STYLES: Record<string, string> = {
+  review: 'bg-amber-50 text-amber-800 border-amber-200',
+  draft: 'bg-blue-50 text-blue-800 border-blue-200',
+  unconfirmed: 'bg-amber-50 text-amber-800 border-amber-200',
+  cancelled: 'bg-neutral-50 text-neutral-600 border-neutral-200',
   published: 'bg-[#F0FDF4] text-[#16A34A] border-[#BBF7D0]',
   queued:    'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]',
   failed:    'bg-[#FFF1F2] text-[#BE123C] border-[#FECDD3]',
@@ -67,7 +71,7 @@ function StatusPill({ status }: { status: string }) {
   return (
     <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-medium ${cls}`}>
       {icons[s]}
-      {s.charAt(0).toUpperCase() + s.slice(1)}
+      {s === 'review' ? 'Needs review' : s === 'draft' ? 'TikTok inbox' : s.charAt(0).toUpperCase() + s.slice(1)}
     </span>
   )
 }
@@ -174,13 +178,13 @@ export default function SocialPage() {
   const today = statsData?.today ?? {}
   const posts: any[] = postsData?.posts ?? []
 
-  const totalPosts = Object.values(stats).reduce<number>((acc, v: any) => acc + (v?.total ?? 0), 0)
-  const totalPublished = Object.values(stats).reduce<number>((acc, v: any) => acc + (v?.published ?? 0), 0)
-  const totalFailed = Object.values(stats).reduce<number>((acc, v: any) => acc + (v?.failed ?? 0), 0)
-  const todayCount = Object.values(today).reduce<number>((acc, v: any) => acc + (v ?? 0), 0)
+  const totalPosts = Object.values(stats).reduce<number>((acc, v: any) => acc + (v?.total_posts ?? 0), 0)
+  const totalPublished = Object.values(stats).reduce<number>((acc, v: any) => acc + (v?.published_count ?? 0), 0)
+  const totalFailed = Object.values(stats).reduce<number>((acc, v: any) => acc + (v?.failed_count ?? 0), 0)
+  const todayCount = Object.values(today).reduce<number>((acc, v: any) => acc + (v?.published ?? 0), 0)
 
   // Known platforms for filter bar (from stats + hardcoded common ones)
-  const activePlatforms = Object.keys(stats).filter((p) => (stats[p]?.total ?? 0) > 0)
+  const activePlatforms = Object.keys(stats).filter((p) => (stats[p]?.total_posts ?? 0) > 0)
   const filterPlatforms = activePlatforms.length > 0 ? activePlatforms : ['instagram', 'tiktok', 'facebook']
 
   return (
@@ -225,9 +229,9 @@ export default function SocialPage() {
           ) : (
             <>
               <StatCard label="Total Posts"  value={totalPosts}     sub="all time" />
-              <StatCard label="Published"    value={totalPublished} sub={`${totalPosts > 0 ? Math.round((totalPublished / totalPosts) * 100) : 0}% success rate`} />
+              <StatCard label="Published"    value={totalPublished} sub={`${totalPublished + totalFailed > 0 ? Math.round((totalPublished / (totalPublished + totalFailed)) * 100) : 0}% success rate`} />
               <StatCard label="Failed"       value={totalFailed}    sub="need attention" />
-              <StatCard label="Today"        value={todayCount}     sub="posts distributed" />
+              <StatCard label="Today"        value={todayCount}     sub="published from today’s queue" />
             </>
           )}
         </div>
@@ -245,7 +249,7 @@ export default function SocialPage() {
                     <span className={`w-2 h-2 rounded-full ${dot}`} />
                     <span className="font-medium text-[#0A0A0A]">{label}</span>
                     <span className="text-[#A3A3A3]">
-                      {pStats.published ?? 0} published · {pStats.failed ?? 0} failed
+                      {pStats.published_count ?? 0} published · {pStats.failed_count ?? 0} failed
                     </span>
                   </div>
                 )
@@ -330,6 +334,7 @@ export default function SocialPage() {
                         {/* Status */}
                         <td className="px-4 py-3">
                           <StatusPill status={post.status} />
+                          {post.error_message && <p className="mt-1 text-xs text-neutral-600 max-w-60">{post.error_message}</p>}
                         </td>
 
                         {/* Published date */}
@@ -356,17 +361,14 @@ export default function SocialPage() {
                                 View
                               </a>
                             )}
-                            {post.status === 'failed' && (
-                              <button
-                                className="inline-flex items-center gap-1 text-xs text-[#BE123C] hover:text-[#9F1239] transition-colors"
-                                onClick={() => {
-                                  syncMutation.mutate()
-                                }}
-                              >
-                                <RotateCcw size={12} strokeWidth={1.5} />
-                                Retry
-                              </button>
+                            {post.job_id && ['failed', 'review', 'queued'].includes(post.status) && (
+                              <Link className="text-xs underline text-neutral-800" to={`/app/jobs/${encodeURIComponent(post.job_id)}`}>
+                                {post.status === 'queued' ? 'Manage' : 'Review post'}
+                              </Link>
                             )}
+                            {post.status === 'unconfirmed' && <span className="text-xs text-amber-800">
+                              Check the account before retrying
+                            </span>}
                           </div>
                         </td>
                       </tr>

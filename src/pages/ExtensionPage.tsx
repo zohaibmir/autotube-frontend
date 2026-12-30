@@ -143,7 +143,7 @@ export default function ExtensionPage() {
 
               {EXTENSION_IS_PUBLISHED ? (
                 <a
-                  href={EXTENSION_STORE_URL}
+                  data-extension-store="" href={EXTENSION_STORE_URL}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="btn-primary w-full"

@@ -5,7 +5,7 @@ import { useAuthStore } from '@store/auth'
 
 const labels: Record<string, string> = {
   signups: 'New accounts', channel_setup: 'Channel profile', job_started: 'Started a job',
-  first_render: 'Finished a job', first_render_24h: 'Finished within 24h',
+  first_render: 'Finished a job', first_render_24h: 'Any job within 24h', video_job_24h: 'Video job within 24h',
   second_render_day: 'Finished on multiple days', first_publication: 'YouTube upload',
   failure_recovery: 'Recovered after failure', retained_day_7: 'Day 7 activity', retained_day_30: 'Day 30 activity',
 }
@@ -34,7 +34,8 @@ export default function ProductAnalytics() {
   const total = metric('signups')?.count ?? 0
   const started = metric('job_started')?.count ?? 0
   const finished = metric('first_render')?.count ?? 0
-  const fast = metric('first_render_24h')
+  const video = metric('video_job_24h')
+  const fast = video ?? metric('first_render_24h')
   const gap = Math.max(0, started - finished)
 
   return <section aria-labelledby="product-heading" className="app-surface mb-6 overflow-hidden">
@@ -56,7 +57,7 @@ export default function ProductAnalytics() {
         <div className="grid gap-3 p-4 sm:grid-cols-3">
           {[
             ['New accounts', total.toLocaleString(), 'Excludes staff and system accounts'],
-            ['Finished within 24h', fast.rate == null ? '—' : percent.format(fast.rate), fast.eligible ? fast.count+' of '+fast.eligible+' eligible accounts' : 'No complete 24-hour windows'],
+            [video ? 'Video job within 24h' : 'Any job within 24h', fast.rate == null ? '—' : percent.format(fast.rate), fast.eligible ? fast.count+' of '+fast.eligible+' eligible accounts' : 'No complete 24-hour windows'],
             ['Median time to first finish', duration(data?.median_first_render_minutes), 'From signup · '+data?.timed_accounts+' timed accounts'],
           ].map(([label, value, note]) => <div key={label} className="rounded-xl bg-neutral-50 p-3">
             <p className="text-xs text-neutral-600">{label}</p>
@@ -64,6 +65,9 @@ export default function ProductAnalytics() {
             <p className="text-xs text-neutral-600">{note}</p>
           </div>)}
         </div>
+        <p className="px-4 pb-4 text-xs leading-relaxed text-neutral-600">
+          <strong>Activation estimate.</strong> {video ? 'The 24-hour rate excludes labeled previews and cinematic publication records.' : 'The 24-hour rate includes previews and publication records.'} Jobs can run automatically. Completion does not confirm playback or download. See Results &amp; revenue for opted-in playback and delivery.
+        </p>
         <div className="grid gap-x-8 gap-y-4 px-4 pb-4 lg:grid-cols-2">
           {[
             {title:'Customer milestones', keys:['channel_setup','job_started','first_render','first_publication']},

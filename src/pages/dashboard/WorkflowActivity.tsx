@@ -9,6 +9,19 @@ const names: Record<string,string> = {
   story_edited: 'Edited the story or action', frame_approved: 'Approved a frame',
   take_selected: 'Selected a take', preview_played: 'Played a finished preview',
   download_clicked: 'Clicked download',
+  kids_title_edited: 'Edited the title', kids_story_requested: 'Requested a storyboard', kids_render_requested: 'Requested animation',
+  clip_editor_opened: 'Opened Clips', clip_saved: 'Saved a vertical clip', clip_download_clicked: 'Clicked download',
+  queue_form_opened: 'Opened Add topic', queue_topic_added: 'Added a topic', queue_run_requested: 'Started a queue item',
+  calendar_form_opened: 'Opened scheduling form', calendar_topic_added: 'Scheduled a new topic', calendar_rescheduled: 'Rescheduled a topic',
+}
+
+const workflows = {
+  new_video: ['New Video', 'topic_chosen', 'who chose a topic also submitted a job or added it to the queue.'],
+  cinematic: ['Cinematic Studio', 'story_edited', 'who edited a story also played a preview or clicked download.'],
+  kids: ['Kids Studio', 'kids_title_edited', 'who edited a title also requested a storyboard.'],
+  reels: ['Animated reels', 'clip_editor_opened', 'who opened Clips also saved a vertical clip.'],
+  queue: ['Queue', 'queue_form_opened', 'who opened Add topic also added a topic.'],
+  calendar: ['Calendar', 'calendar_form_opened', 'who opened scheduling also scheduled a new topic.'],
 }
 
 export default function WorkflowActivity() {
@@ -35,11 +48,12 @@ export default function WorkflowActivity() {
       : report.isError ? <p role="alert" className="mt-4">Editor activity unavailable. <button className="underline" onClick={()=>report.refetch()}>Retry</button></p>
       : <div className="mt-4 grid gap-3 lg:grid-cols-2">
         {report.data?.workflows?.map(item => {
-          const film = item.studio === 'cinematic'
-          const starters = item.counts[film ? 'story_edited' : 'topic_chosen']
+          if (!workflows[item.studio]) return null
+          const [title, start, detail] = workflows[item.studio]
+          const starters = item.counts[start]
           return <div key={item.studio} className="min-w-0 space-y-3 rounded-xl border p-4">
             <div className="flex flex-wrap items-baseline justify-between gap-1">
-              <h3 className="text-sm font-semibold">{film ? 'Cinematic Studio' : 'New Video'}</h3>
+              <h3 className="text-sm font-semibold">{title}</h3>
               {item.accounts != null && <span className="tabular-nums text-neutral-600">{item.accounts.toLocaleString()} customers</span>}
             </div>
             {item.accounts == null ? <p className="text-neutral-600">Counts appear after {report.data.minimum} participating customers in this period.</p>
@@ -51,9 +65,7 @@ export default function WorkflowActivity() {
                   </div>
                 </div>)}
                 {item.reached != null && <p className="rounded-lg bg-teal-50 p-3 leading-relaxed text-teal-950">
-                  <strong>{item.reached} of {starters}</strong> {film
-                    ? 'who edited a story also played a preview or clicked download.'
-                    : 'who chose a topic also submitted a job or added it to the queue.'}
+                  <strong>{item.reached} of {starters}</strong> {detail}
                 </p>}
               </>}
           </div>

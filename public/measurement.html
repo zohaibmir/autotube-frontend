@@ -4,4 +4,12 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
 <title>Audience measurement</title>
-</head><body></body></html>
+</head><body>
+<script>
+  // Build each Google command in this frame. Cross-window options can be
+  // ignored by the tag, including send_page_view and consent defaults.
+  window.dataLayer = []
+  function enqueue() { window.dataLayer.push(arguments) }
+  window.gtag = function (...args) { enqueue(...structuredClone(args)) }
+</script>
+</body></html>

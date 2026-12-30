@@ -1221,9 +1221,33 @@ export interface SocialProvider {
   help_url: string
 }
 
+export interface TikTokCreatorPreview {
+  creator_nickname: string
+  creator_username: string
+  privacy_level_options: string[]
+  max_video_post_duration_sec: number
+  duration_seconds: number
+  comment_disabled: boolean
+  duet_disabled: boolean
+  stitch_disabled: boolean
+  approval_token: string
+}
+
+export interface TikTokPostApproval {
+  approval_token: string
+  privacy_level: string
+  consent: boolean
+  allow_comment: boolean
+  allow_duet: boolean
+  allow_stitch: boolean
+  brand_organic_toggle: boolean
+  brand_content_toggle: boolean
+}
+
 export interface SocialSettings {
   enabled?: boolean
   auto_post?: boolean
+  review_first?: boolean
   stories_enabled?: boolean
   announce_long?: boolean
   post_mode?: 'draft' | 'direct'
@@ -1234,12 +1258,14 @@ export interface SocialConnection extends SocialProvider {
   connected: boolean
   enabled: boolean
   auto_post: boolean
+  review_first?: boolean
   active: boolean
   inherited: boolean
   account_name: string
   avatar_url: string
   stories_enabled: boolean
   announce_long: boolean
+  destination_kind?: string
   post_mode: string
   connected_via: string
   expires_at: number | null
@@ -1356,11 +1382,22 @@ export const socialApi = {
     return response.data
   },
 
+  tiktokPreview: async (jobId: string, videoKey: string): Promise<TikTokCreatorPreview> => {
+    const response = await apiClient.get(`/api/social/jobs/${jobId}/tiktok-preview`, {params: {video_key: videoKey}})
+    return response.data
+  },
+
+  tiktokVideo: async (jobId: string, videoKey: string): Promise<Blob> => {
+    const response = await apiClient.get(`/api/social/jobs/${jobId}/tiktok-video`,
+      {params: {video_key: videoKey}, responseType: 'blob'})
+    return response.data
+  },
+
   // POST /api/social/jobs/:jobId/share - queue one video: posted now, or at scheduledAt (ISO)
   shareJob: async (jobId: string, videoKey: string, platforms: string[], captions: Record<string, string>,
-    scheduledAt?: string) => {
+    scheduledAt?: string, tiktokApproval?: TikTokPostApproval) => {
     const response = await apiClient.post(`/api/social/jobs/${jobId}/share`,
-      { video_key: videoKey, platforms, captions, scheduled_at: scheduledAt || null })
+      { video_key: videoKey, platforms, captions, scheduled_at: scheduledAt || null, tiktok_approval: tiktokApproval })
     return response.data as { ok: boolean; queued: string[]; duplicates: string[]; video_key: string;
       scheduled_at: string | null }
   },
@@ -1419,13 +1456,35 @@ type AttemptCounts = {
 }
 type PaidCohort = {signups: number; paid: number; rate: number}
 
+type EvidenceRatio = {count: number; eligible: number} | null
+
 export const analyticsApi = {
+  productEvidence: async (days: number) => {
+    const {data} = await apiClient.get<{
+      minimum: number
+      usable: EvidenceRatio
+      day7: EvidenceRatio
+      day30: EvidenceRatio
+      campaigns: Array<{name: string; signups: number; paid: EvidenceRatio}>
+      money: Array<{currency: string; gross: number; refunded: number; pending: number; net: number}>
+      live: boolean
+    }>('/api/analytics/product-evidence', {params: {days}})
+    return data
+  },
   productHealth: async (days: number) => {
     const { data } = await apiClient.get<{
       days: number
       start: string
       through: string
       minimum: number
+      signals: Array<{reason: string; failures: number}>
+      operations: {
+        creators: number | null
+        spend_usd: number | null
+        per_creator_usd: number | null
+        refunded: number | null
+        extension: number | null
+      }
       workflows: Array<AttemptCounts & {segment: string; previous: AttemptCounts | null}>
       conversion: {start: string; through: string; current: PaidCohort | null; previous: PaidCohort | null}
     }>('/api/analytics/product-health', {params: {days}})
@@ -1470,7 +1529,7 @@ export const analyticsApi = {
       days: number
       minimum: number
       workflows: Array<{
-        studio: 'new_video' | 'cinematic'
+        studio: 'new_video' | 'cinematic' | 'kids' | 'reels' | 'queue' | 'calendar'
         accounts: number | null
         reached: number | null
         counts: Record<string,number>

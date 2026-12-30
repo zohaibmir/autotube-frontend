@@ -14,18 +14,21 @@ permissions:
   id-token: write
 
 env:
-  AZURE_CLIENT_ID: 6e305c96-4fbe-4616-9796-d84c4aac3619
-  AZURE_TENANT_ID: aedf14c4-8973-4e5e-829c-00536cbfb9da
-  AZURE_SUBSCRIPTION_ID: b43d834c-32dd-468a-b5f9-059b2cc4f0aa
+  AZURE_CLIENT_ID: 46ca7cfd-8fe3-4713-b4a2-5d8da9023160
+  AZURE_TENANT_ID: da59de09-cc49-49d1-a4c3-e8ec04965254
+  AZURE_SUBSCRIPTION_ID: 3269bd11-2646-4aba-bc08-c1844d0af30f
   AZURE_RESOURCE_GROUP: rg-vidora-prod
-  STATIC_WEB_APP_NAME: swa-vidora-xboa5hhlheehg
-  VITE_API_URL: https://ca-vidora-api.calmdesert-7658694a.eastus2.azurecontainerapps.io
+  APP_NAME: ca-plotfinch-frontend
+  ACR_NAME: vidoraacrzbk34wcrd3om4
+  VITE_API_URL: ${{ vars.VITE_API_URL }}
+  VITE_MARKETING_ORIGIN: https://plotfinch.com
   VITE_AUTH_PROVIDER: local
-  VITE_GA4_MEASUREMENT_ID: ${{ vars.VITE_GA4_MEASUREMENT_ID }}
   VITE_SITE_INDEXABLE: "false"
 
 jobs:
   deploy:
+    # Repository variable stays unset until release readiness is verified.
+    if: github.ref == 'refs/heads/main' && vars.SWEDEN_RELEASE_ENABLED == 'true'
     name: Build and deploy frontend
     runs-on: ubuntu-latest
     environment: production
@@ -37,13 +40,25 @@ jobs:
           node-version: "22"
           cache: npm
 
+      - name: Check production settings
+        run: |
+          test -n "$AZURE_CLIENT_ID"
+          [[ "$VITE_API_URL" == https://api.plotfinch.com ]]
+
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
 
       - name: Type-check
         run: npm run type-check
 
+      - name: Verify consent and public analytics events
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:audience
+
       - name: Build production frontend
+        env:
+          VITE_PRODUCT_REPORTS_ENABLED: ${{ vars.VITE_PRODUCT_REPORTS_ENABLED }}
         run: npm run build
 
       - uses: azure/login@v2
@@ -52,25 +67,21 @@ jobs:
           tenant-id: ${{ env.AZURE_TENANT_ID }}
           subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Deploy to Azure Static Web Apps
+      - name: Publish frontend image and update existing app
         run: |
-          deployment_token="$(
-            az staticwebapp secrets list \
-              --name "$STATIC_WEB_APP_NAME" \
-              --resource-group "$AZURE_RESOURCE_GROUP" \
-              --query properties.apiKey -o tsv
-          )"
-          npx --yes @azure/static-web-apps-cli deploy dist \
-            --deployment-token "$deployment_token" \
-            --env production
-
-      - name: Verify deployed SPA
-        run: |
-          hostname="$(
-            az staticwebapp show \
-              --name "$STATIC_WEB_APP_NAME" \
-              --resource-group "$AZURE_RESOURCE_GROUP" \
-              --query defaultHostname -o tsv
-          )"
-          curl --fail --retry 20 --retry-delay 5 --retry-all-errors \
-            "https://${hostname}/app"
+          image="$ACR_NAME.azurecr.io/plotfinch-web:$GITHUB_SHA"
+          node deploy/package.mjs "$RUNNER_TEMP/web"
+          docker build --tag "$image" "$RUNNER_TEMP/web"
+          docker run --rm "$image" nginx -t
+          az acr login --name "$ACR_NAME"
+          docker push "$image"
+          az containerapp update -g "$AZURE_RESOURCE_GROUP" -n "$APP_NAME" --image "$image" -o none
+          for attempt in $(seq 1 36); do
+            read -r latest ready deployed < <(az containerapp show -g "$AZURE_RESOURCE_GROUP" -n "$APP_NAME" \
+              --query '[[properties.latestRevisionName, properties.latestReadyRevisionName, properties.template.containers[0].image]]' -o tsv)
+            if [[ -n "$latest" && "$latest" == "$ready" && "$deployed" == "$image" ]]; then break; fi
+            sleep 10
+          done
+          [[ -n "$latest" && "$latest" == "$ready" && "$deployed" == "$image" ]]
+          host="$(az containerapp show -g "$AZURE_RESOURCE_GROUP" -n "$APP_NAME" --query properties.configuration.ingress.fqdn -o tsv)"
+          curl --fail --retry 20 --retry-delay 5 --retry-all-errors "https://$host/app"

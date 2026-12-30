@@ -10,7 +10,7 @@ interface AuthStore {
   isLoading: boolean
   login: (email: string, password: string) => Promise<void>
   completeEntraLogin: (accessToken: string, refreshToken: string) => Promise<void>
-  signup: (email: string, password: string, name?: string, purchase?: PurchaseIntent) => Promise<{ confirmEmail: boolean }>
+  signup: (email: string, password: string, name?: string, purchase?: PurchaseIntent, campaign?: string) => Promise<{ confirmEmail: boolean }>
   forgotPassword: (email: string) => Promise<void>
   resetPassword: (accessToken: string, newPassword: string) => Promise<void>
   /** Confirms the address from the emailed link and signs the user in. */
@@ -91,10 +91,12 @@ export const useAuthStore = create<AuthStore>((set) => ({
     }
   },
 
-  signup: async (email, password, name, purchase) => {
+  signup: async (email, password, name, purchase, campaign) => {
     set({ isLoading: true })
     try {
-      const { data } = await apiClient.post('/api/auth/signup', { email, password, name, purchase })
+      const { data } = await apiClient.post('/api/auth/signup', {
+        email, password, name, purchase, ...(campaign ? {campaign, campaign_consent:true} : {}),
+      })
       if (data.access_token) await _startSession(set, data, { plan: 'free' })
       return { confirmEmail: data.confirm_email ?? false }
     } finally {

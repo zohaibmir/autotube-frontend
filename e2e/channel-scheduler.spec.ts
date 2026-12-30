@@ -2,6 +2,8 @@ import { test, expect } from '@playwright/test'
 import { gotoAuthed } from './helpers'
 
 test('a channel can save an independent publishing schedule without changing account defaults', async ({ page }) => {
+  // Recurring schedules require a paid plan. Keep the fixture independent of the login.
+  await page.route('**/api/billing/usage', route => route.fulfill({ json: { plan: 'studio', used: 0, limit: 100, pct: 0 } }))
   const account = {
     mode: 'custom', enabled: true, times: ['09:30'], time: '09:30', timezone: 'Europe/Stockholm',
     days: ['mon', 'tue', 'wed', 'thu', 'fri'], per_run: 1, publish_mode: 'auto',
