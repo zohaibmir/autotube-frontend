@@ -721,6 +721,10 @@ export const adminApi = {
 }
 
 export interface BusinessReport {
+  payments?: {
+    mode: 'live' | 'test' | 'off'
+    currencies: Array<{ currency: string; count: number; gross: number; refunded: number; pending: number; net: number }> | null
+  }
   ok: boolean
   generated_at: string
   revenue: {

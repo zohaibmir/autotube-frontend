@@ -635,6 +635,39 @@ const PLAN_LABELS: Record<string, string> = {
 const fmtPct = (n: number | null | undefined) => (n === null || n === undefined ? '—' : `${n}%`)
 const fmtCount = (n: number | null | undefined) => (n === null || n === undefined ? '—' : String(n))
 
+function PaymentSummary({ payments }: { payments: BusinessReport['payments'] }) {
+  if (!payments) return null
+  return (
+    <section aria-labelledby="stripe-payments" className="app-surface mb-6 p-4">
+      <div className="flex items-center justify-between gap-2">
+        <h2 id="stripe-payments" className="text-sm font-semibold">Stripe payments · 30 days</h2>
+        <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs">
+          {{ live: 'Live', test: 'Test mode', off: 'Disconnected' }[payments.mode]}
+        </span>
+      </div>
+      {payments.mode === 'off' ? <p>Stripe is not configured.</p>
+        : !payments.currencies ? <p role="alert">Payment totals unavailable.</p>
+        : !payments.currencies.length ? <p>No payments recorded in this period.</p>
+        : payments.currencies.map(row => {
+          const currency = row.currency.toUpperCase()
+          const formatter = new Intl.NumberFormat(undefined, { style: 'currency', currency, currencyDisplay: 'code' })
+          const divisor = 10 ** (formatter.resolvedOptions().maximumFractionDigits ?? 2)
+          const money = (amount: number) => formatter.format(amount / divisor)
+          return (
+            <dl key={currency} className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-5">
+              {[['Payments', row.count], ['Collected', money(row.gross)], ['Refunded', money(row.refunded)],
+                ['Pending refunds', money(row.pending)], ['After refunds', money(row.net)]].map(([label, amount]) => (
+                <div key={label}><dt className="text-xs text-neutral-500">{label}</dt>
+                  <dd className="mt-1 text-sm font-semibold tabular-nums">{amount}</dd></div>
+              ))}
+            </dl>
+          )
+        })}
+      <p className="mt-3 text-xs text-neutral-500">From Stripe events. Includes tax, before processing fees. Pending refunds are excluded from the total after refunds.</p>
+    </section>
+  )
+}
+
 function BusinessSection({
   data,
   isLoading,
@@ -667,7 +700,7 @@ function BusinessSection({
       <div className="mb-2">
         <h2 id="business-health" className="text-sm font-semibold text-[#0A0A0A]">Business health</h2>
         <p className="text-[11px] text-[#A3A3A3] mt-0.5">
-          Live Stripe subscriptions at list price, excluding admin, comped and custom-priced accounts.
+          Stripe subscriptions at list price, excluding admin, comped and custom-priced accounts.
         </p>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -892,6 +925,7 @@ function AdminDashboard() {
         </div>
       )}
 
+      <PaymentSummary payments={businessQuery.data?.payments} />
       <BusinessSection
         data={businessQuery.data}
         isLoading={businessQuery.isLoading}
