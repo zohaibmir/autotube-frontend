@@ -1,6 +1,7 @@
 import ProductReports from './ProductReports'
 import { API_KEY_GUIDES } from '@content/apiKeyGuides'
 import VideoSettings from "./VideoSettings"
+import CinematicBudget from './CinematicBudget'
 import React, { useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -1036,6 +1037,7 @@ function AdminDashboard() {
       {/* ── Gross margin (W9) ─────────────────────────────────────────── */}
       <p className="text-sm mb-3">Admin video keys are shared across the platform. For your own LTX, Wan or Sync key, open <a className="underline" href="/app/settings?tab=api-keys">Service API Keys</a>.</p>
       <VideoSettings />
+      <CinematicBudget />
       <MarginSection
         data={marginQuery.data}
         isLoading={marginQuery.isLoading}

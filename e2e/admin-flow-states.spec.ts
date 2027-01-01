@@ -38,6 +38,7 @@ const margin = {
 }
 
 async function primeRole(page: Page, role: 'user' | 'super_admin') {
+  await page.route('**/api/public/config', route => route.fulfill({json:{ga4MeasurementId:''}}))
   await page.route('**/api/notifications/unread-count',route=>route.fulfill({json:{count:0}}))
   await page.addInitScript((nextRole) => {
     localStorage.setItem('vidora_access_token', 'e2e-token')
@@ -65,6 +66,7 @@ async function primeRole(page: Page, role: 'user' | 'super_admin') {
 }
 
 async function mockAdminApis(page: Page, options: { marginFailsOnce?: boolean } = {}) {
+  await page.route('**/api/admin/cinematic-budget?*', route => route.fulfill({json:{items:[],has_more:false}}))
   await page.route('**/api/admin/video-keys',route=>route.fulfill({json:{}}))
   await page.route('**/api/admin/video-settings',route=>route.fulfill({json:{settings:{fast:'off',pro:'off',wan:'off',budget_usd:10},prices:{}}}))
   let marginAttempts = 0
@@ -144,6 +146,99 @@ async function mockAdminApis(page: Page, options: { marginFailsOnce?: boolean } 
     getMarginAttempts: () => marginAttempts,
   }
 }
+
+const uncertainCommitment = {
+  id: 'uncertain-take', user_id: 'creator-fixture', estimated_usd: .4, actual_usd: null,
+  status: 'uncertain', sample_status: 'failed', credit_status: 'released', provider: 'minimax',
+  model: 'MiniMax-H3', task: 'provider-task', outcome: null, reference: null,
+  actor_id: null, charged_at: null, resolved_at: null,
+}
+
+test('admin budget reconciliation requires evidence and explicit confirmation on mobile',async({page})=>{
+  await primeRole(page,'super_admin')
+  await mockAdminApis(page)
+  await page.setViewportSize({width:390,height:844})
+  let resolved=false
+  let submitted:Record<string,unknown>|undefined
+  await page.route('**/api/admin/cinematic-budget?*',route=>{
+    const archived=new URL(route.request().url()).searchParams.get('state')==='resolved'
+    const items=archived&&resolved?[{...uncertainCommitment,outcome:'no_charge',reference:'invoice-fixture',
+      status:'released',actual_usd:0,actor_id:'admin-e2e',resolved_at:'2027-01-01T00:00:00Z'}]:
+      !archived&&!resolved?[uncertainCommitment]:[]
+    return route.fulfill({json:{items,has_more:false}})
+  })
+  await page.route('**/api/admin/cinematic-budget/uncertain-take/reconcile',route=>{
+    submitted=route.request().postDataJSON()
+    resolved=true
+    return route.fulfill({json:{id:'uncertain-take',status:'released',already_reconciled:false}})
+  })
+  await page.goto('/app/admin')
+  const panel=page.getByRole('region',{name:'Cinematic budget reconciliation'})
+  await panel.getByRole('button',{name:'Review commitment uncertain-take'}).click()
+  const submit=panel.getByRole('button',{name:'Confirm budget reconciliation'})
+  await expect(submit).toBeDisabled()
+  await panel.getByLabel('Invoice or task evidence reference').fill('invoice-fixture')
+  page.once('dialog',dialog=>dialog.dismiss())
+  await submit.click()
+  expect(submitted).toBeUndefined()
+  page.once('dialog',dialog=>dialog.accept())
+  await submit.click()
+  await expect(panel.getByText('Budget reconciliation recorded. Customer credits were not changed.')).toBeVisible()
+  expect(submitted).toMatchObject({outcome:'no_charge',cost_usd:'0',charged_at:null,reference:'invoice-fixture',confirmed:true})
+  await panel.getByLabel('Review status').selectOption('resolved')
+  await expect(panel.getByText('Evidence: invoice-fixture')).toBeVisible()
+  expect(await panel.evaluate(element=>element.scrollWidth<=element.clientWidth)).toBe(true)
+})
+
+test('admin reconciliation keeps evidence on a conflict and can retry',async({page})=>{
+  await primeRole(page,'super_admin')
+  await mockAdminApis(page)
+  let attempts=0
+  await page.route('**/api/admin/cinematic-budget?*',route=>route.fulfill({json:{items:[uncertainCommitment],has_more:false}}))
+  await page.route('**/api/admin/cinematic-budget/uncertain-take/reconcile',route=>{
+    attempts++
+    return route.fulfill(attempts===1?{status:409,json:{detail:'This commitment was already reconciled differently. Refresh the review.'}}:
+      {json:{id:'uncertain-take',status:'released',already_reconciled:true}})
+  })
+  await page.goto('/app/admin')
+  const panel=page.getByRole('region',{name:'Cinematic budget reconciliation'})
+  await panel.getByRole('button',{name:'Review commitment uncertain-take'}).click()
+  await panel.getByLabel('Invoice or task evidence reference').fill('invoice-fixture')
+  page.once('dialog',dialog=>dialog.accept())
+  await panel.getByRole('button',{name:'Confirm budget reconciliation'}).click()
+  await expect(panel.getByRole('alert')).toContainText('Refresh the review')
+  await expect(panel.getByLabel('Invoice or task evidence reference')).toHaveValue('invoice-fixture')
+  expect(attempts).toBe(1)
+  await panel.getByRole('button',{name:'Refresh budget review'}).click()
+  page.once('dialog',dialog=>dialog.accept())
+  await panel.getByRole('button',{name:'Confirm budget reconciliation'}).click()
+  await expect(panel.getByText('Budget reconciliation recorded. Customer credits were not changed.')).toBeVisible()
+  expect(attempts).toBe(2)
+})
+
+test('confirmed provider charges require a positive cost and a past charge time',async({page})=>{
+  await primeRole(page,'super_admin')
+  await mockAdminApis(page)
+  let submitted:Record<string,unknown>|undefined
+  await page.route('**/api/admin/cinematic-budget?*',route=>route.fulfill({json:{items:[uncertainCommitment],has_more:false}}))
+  await page.route('**/api/admin/cinematic-budget/uncertain-take/reconcile',route=>{
+    submitted=route.request().postDataJSON()
+    return route.fulfill({json:{id:'uncertain-take',status:'captured',already_reconciled:false}})
+  })
+  await page.goto('/app/admin')
+  const panel=page.getByRole('region',{name:'Cinematic budget reconciliation'})
+  await panel.getByRole('button',{name:'Review commitment uncertain-take'}).click()
+  await panel.getByLabel('Provider outcome').selectOption('charged')
+  await panel.getByLabel('Invoice or task evidence reference').fill('provider-invoice')
+  await panel.getByLabel('Actual provider cost ($)').fill('0.8')
+  await panel.getByLabel('Provider charge date/time (your timezone)').fill('2999-01-01T10:00')
+  await expect(panel.getByRole('button',{name:'Confirm budget reconciliation'})).toBeDisabled()
+  await panel.getByLabel('Provider charge date/time (your timezone)').fill('2026-12-31T10:00')
+  page.once('dialog',dialog=>dialog.accept())
+  await panel.getByRole('button',{name:'Confirm budget reconciliation'}).click()
+  await expect.poll(()=>submitted).toMatchObject({outcome:'charged',cost_usd:'0.8',reference:'provider-invoice',confirmed:true})
+  expect(Number.isFinite(Date.parse(String(submitted?.charged_at)))).toBe(true)
+})
 
 async function mockShellApis(page: Page) {
   // The redirect mounts the regular dashboard with the fixture account.
