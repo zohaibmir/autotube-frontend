@@ -543,6 +543,20 @@ test('LTX Pro recording-driven animation requires explicit recording confirmatio
   await expect.poll(()=>submitted).toMatchObject({audio_rights_confirmed:true,film:{shots:[{audio_driven:true,recording:'upload:voice'}]}})
 })
 
+test('worker outage explains why a shot cannot be started',async({page})=>{
+  const detail='The Cinematic worker is unavailable. No new work was started; please try again later.'
+  await page.route('**/api/cinematic/animation/quote',route=>route.fulfill({json:{
+    model:'MiniMax-H3',models:{'MiniMax-H3':{label:'MiniMax',usd:.4,total:2.4,conflicts:[],durations:[5],resolution_supported:true}},
+    approved:1,issues:[],credits:4,signature:'test',prompt:'Motion',
+  }}))
+  await page.route('**/api/cinematic/animation/sample',route=>route.fulfill({status:503,json:{detail}}))
+  await page.goto('/app/cinematic')
+  await page.getByRole('button',{name:'Compare models',exact:true}).click()
+  page.once('dialog',dialog=>dialog.accept())
+  await page.getByRole('button',{name:'Test shot 1 · 4 credits'}).click()
+  await expect(page.getByRole('alert').getByText(detail)).toBeVisible()
+})
+
 test('choose an earlier take and download without generation',async({page})=>{
   await page.setViewportSize({width:390,height:844})
   await page.route('**/api/auth/me',r=>r.fulfill({json:{...user,role:'admin'}}))
@@ -581,6 +595,26 @@ test('choose an earlier take and download without generation',async({page})=>{
   expect((await download).suggestedFilename()).toContain('silent cut.mp4')
   expect(submissions).toBe(0)
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(391)
+})
+
+test('waiting export reports a missing worker and stays reconnectable',async({page})=>{
+  const base='**/api/cinematic/animation/'
+  await page.route(base+'quote',r=>r.fulfill({json:{model:'current',models:{},issues:[],approved:1}}))
+  await page.route(base+'takes',r=>r.fulfill({json:r.request().postDataJSON().shots.map(()=>[{
+    id:'take',model:'MiniMax',created:'2026-12-18T10:00:00Z',seconds:5,status:'ready',usable:true,
+  }])}))
+  await page.route(base+'sample/*',r=>r.fulfill({json:{status:'ready'}}))
+  await page.route(base+'sample/*/video',r=>r.fulfill({contentType:'video/mp4',body:'sample'}))
+  let submissions=0
+  await page.route(base+'exports',r=>{submissions++;return r.fulfill({json:{id:'job',status:'waiting',progress:0,worker_available:false}})})
+  await page.goto('/app/cinematic')
+  await page.getByText('+ New film').click()
+  await page.getByText('Compare models').click()
+  await page.getByText('Take 1 · MiniMax').click()
+  await page.getByText('Use this take').click()
+  await page.getByText('Download film',{exact:true}).click()
+  await expect(page.getByRole('alert').getByText('The export worker is unavailable. Your export is still queued; try again later to reconnect.')).toBeVisible()
+  expect(submissions).toBe(1)
 })
 
 test('review a cinematic cover and explicitly publish the selected audience', async ({page}, testInfo) => {
@@ -1031,10 +1065,11 @@ test('cancel a waiting take without starting another render',async({page})=>{
   let cancelled=false
   await page.route(base+'quote',r=>r.fulfill({json:{model:'current',models:{},issues:[],approved:1}}))
   await page.route(base+'takes',r=>r.fulfill({json:r.request().postDataJSON().shots.map(()=>cancelled?[]:[
-    {id:'job',status:'waiting',model:'MiniMax',seconds:5,created:'2026-12-18T10:00:00Z'}])}))
+    {id:'job',status:'waiting',worker_available:false,model:'MiniMax',seconds:5,created:'2026-12-18T10:00:00Z'}])}))
   await page.route(base+'sample/job/cancel',r=>{cancelled=true;return r.fulfill({json:{status:'cancelled'}})})
   await page.goto('/app/cinematic')
   await page.getByText('Compare models').click()
+  await expect(page.getByText(/The worker is unavailable. You can cancel/)).toBeVisible()
   const button=page.getByRole('button',{name:'Cancel waiting take'})
   page.once('dialog',d=>d.dismiss())
   await button.click()

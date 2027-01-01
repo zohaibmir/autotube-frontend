@@ -89,7 +89,7 @@ function Mixer({film,index,select,edit,update}:Props){
       }catch(err:any){
         const body=err.response?.data
         const detail=body instanceof Blob?await body.text().then(t=>JSON.parse(t).detail).catch(()=>null):body?.detail
-        throw new Error(typeof detail==='string'?detail:'Could not prepare the film. Check the selected takes and audio.')
+        throw new Error(typeof detail==='string'?detail:err instanceof Error?err.message:'Could not prepare the film. Check the selected takes and audio.')
       }
     }
   })

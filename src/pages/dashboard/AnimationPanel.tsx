@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import apiClient from '@api/client'
+import { apiErrorMessage } from '@lib/apiError'
 import { useAuthStore } from '@store/auth'
 import type { Project } from './CinematicPage'
 import {sameFilmContent} from './filmInputs'
@@ -222,7 +223,7 @@ export default function AnimationPanel({film,index,select,choose,update,edit,fit
         {selected&&<button className="rounded-lg bg-black px-4 py-2 text-white disabled:opacity-50" disabled={!!data.issues.length||quote.isFetching||submit.isPending||ready!==fingerprint}
           onClick={()=>{if(confirm('Generate only shot '+(index+1)+' with '+selected.label+' for '+data.credits+' credits'+(data.byok?' plus personal provider costs':'')+'?'+(driven?' Confirm that you have permission to send the edited recording to LTX.':'')+(data.visual_refs?.length||data.voice_refs?.length?' The selected Film Bible images or voice profiles will be sent to Kling.':'')))submit.mutate(data.signature)}}>
           Test shot {index+1} · {data.credits} credits{data.byok?' + personal key':''}</button>}
-        {submit.isError&&<p role="alert">Could not confirm submission. Check provider history before retrying.</p>}
+        {submit.isError&&<p role="alert">{apiErrorMessage(submit.error,'Could not confirm submission. Check provider history before retrying.')}</p>}
       </>}
       {studio&&<BatchReview film={film} model={model}/>}
       {studio&&ready===fingerprint&&
@@ -235,7 +236,7 @@ export default function AnimationPanel({film,index,select,choose,update,edit,fit
   </section>
 }
 
-type Take={can_extend?:boolean;extension?:{length:number;source_seconds:number};synced?:boolean;opening_difference?:number|null;issues?:string[];legacy_inputs?:boolean;id:string;model:string;created:string;seconds:number;status:string;usable:boolean;direction:string;end:string;cuts?:number[]|null}
+type Take={worker_available?:boolean|null;can_extend?:boolean;extension?:{length:number;source_seconds:number};synced?:boolean;opening_difference?:number|null;issues?:string[];legacy_inputs?:boolean;id:string;model:string;created:string;seconds:number;status:string;usable:boolean;direction:string;end:string;cuts?:number[]|null}
 
 function TakeReview({film,index,select,choose,latest}:Omit<Props,'update'|'edit'> & {latest:string}){
   const owner=useAuthStore(s=>s.user?.id)
@@ -296,7 +297,7 @@ function TakeReview({film,index,select,choose,latest}:Omit<Props,'update'|'edit'
         The picture jumps to a different shot at {active.cuts.map(c=>c.toFixed(1)+' s').join(', ')}. The model may have left your opening frame, so faces or the creature can change. Watch that moment; if it breaks continuity, make another take or choose a different one.</p>}
       <p className="break-words text-xs">{new Date(active.created).toLocaleString()} · {active.direction||'Storyboard motion'}{active.end?' · Linked ending':''}</p>
       {active.status==='waiting'?<div className="flex flex-wrap items-center justify-between gap-2">
-        <p role="status">Waiting for the render worker. You can close this page.</p>
+        <p role="status">{active.worker_available===false?'The worker is unavailable. You can cancel this waiting take to release its reservation.':'Waiting for the render worker. You can close this page.'}</p>
         <button className={button} disabled={cancel.isPending||resume.isPending} onClick={()=>resume.mutate(active.id)}>
           {resume.isPending?'Checking queue…':'Resume waiting take'}</button>
         <button className={button} disabled={cancel.isPending||resume.isPending} onClick={()=>{
@@ -316,7 +317,7 @@ function TakeReview({film,index,select,choose,latest}:Omit<Props,'update'|'edit'
         Review shot {(missing.find(i=>i>index)??missing[0])+1}</button>:tooLong?<p>Keep this cut within three minutes.</p>:
         <button className={button} disabled={cut.isPending} onClick={()=>cut.mutate()}>{cut.isPending?cutStatus:mixed?'Download final mix':film.native_audio===false?'Download silent cut':'Download film'}</button>}
     </div>
-    {cut.isError&&<p role="alert">Could not assemble the cut. Refresh takes and check your selections.</p>}
+    {cut.isError&&<p role="alert">{apiErrorMessage(cut.error,'Could not assemble the cut. Refresh takes and check your selections.')}</p>}
   </section>
 }
 
@@ -361,7 +362,7 @@ function BatchReview({film,model}:{film:Project;model:string}){
         {progress.isError&&<button className={button} onClick={()=>progress.refetch()}>Refresh progress</button>}
         <p>Review and select each take before export.</p>
       </div>}
-      {(submit.isError||quote.isError)&&<p role="alert">Check recent takes and refresh the batch cost before retrying.</p>}
+      {(submit.isError||quote.isError)&&<p role="alert">{apiErrorMessage(submit.error||quote.error,'Check recent takes and refresh the batch cost before retrying.')}</p>}
     </div>
   </details>
 }
