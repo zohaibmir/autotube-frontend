@@ -123,9 +123,9 @@ export const API_KEY_GUIDES: ApiKeyGuide[] = [
   },
   {
     id: 'wan', name: 'Wan (DashScope)', stage: 'animation',
-    description: 'Cinematic Studio · Wan Flash video',
+    description: 'Cinematic Studio · Wan 2.7, 2.6 and Flash video',
     consoleUrl: 'https://modelstudio.console.alibabacloud.com/', placeholder: 'DashScope API key',
-    steps: ['Select your Singapore workspace in Alibaba Cloud Model Studio.', 'Copy its workspace ID and an API key from the same workspace.'],
+    steps: ['Select your Singapore workspace in Alibaba Cloud Model Studio.', 'Enter only the workspace ID before the first dot of the API host. Use a key from that workspace with permission for the chosen model.'],
     caveats: ['Enter both values each time you replace this key.'],
   },
   {

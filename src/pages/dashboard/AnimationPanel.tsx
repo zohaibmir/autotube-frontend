@@ -1,5 +1,6 @@
 import ShotSuggestion from './ShotSuggestion'
 import RetakeControls,{ExtendControls} from './RetakeControls'
+import {filmContentKey} from './filmInputs'
 import { exportFilm } from './filmExport'
 import { useGuidePanel } from './FilmGuide'
 import { useEffect, useState } from 'react'
@@ -28,11 +29,13 @@ const BEST_FOR:Record<string,string>={
   'MiniMax-H3':'Mid-price · native sound and dialogue',
   'ltx-2-3-fast':'Cheapest drafts · test ideas first',
   'ltx-2-3-pro':'Seamless transitions into the next frame',
+  'wan2.7-i2v':'Native audio · optional linked ending frame',
+  'wan2.6-i2v':'Single opening frame · native audio',
   'wan2.6-i2v-flash':'Lowest-cost dialogue · half price silent',
 }
 const STILLS:[string,string,string][]=[['low','Draft','fast layout checks'],['medium','Standard','recommended'],['high','High detail','hero shots and thumbnails']]
 
-function usePreferences(){
+export function useCinematicPreferences(){
   const owner=useAuthStore(s=>s.user?.id)
   return useQuery({queryKey:[root,owner,'preferences'],staleTime:60_000,
     queryFn:async()=>(await apiClient.get<Preferences>(path+'/preferences')).data})
@@ -40,11 +43,11 @@ function usePreferences(){
 
 /** What this account may do in Cinematic Studio, from the server's plan check. Undefined while loading. */
 export function useCinematicAccess(){
-  return usePreferences().data?.access
+  return useCinematicPreferences().data?.access
 }
 
 export function useCinematicDurations(){
-  const {data}=usePreferences()
+  const {data}=useCinematicPreferences()
   if(!data)return undefined
   return data.models[data.model==='current'?data.default:data.model]?.durations
 }
@@ -54,7 +57,7 @@ function span(d:number[]){return d.length>3?d[0]+'–'+d[d.length-1]+'s':d.join(
 export function AnimationPreference(){
   const owner=useAuthStore(s=>s.user?.id)
   const cache=useQueryClient()
-  const {data,isError}=usePreferences()
+  const {data,isError}=useCinematicPreferences()
   const save=useMutation({mutationFn:async(patch:{model?:string;frame_quality?:string})=>(await apiClient.put<Preferences>(path+'/preferences',patch)).data,
     onSuccess(next){
       cache.setQueryData([root,owner,'preferences'],next)
@@ -145,13 +148,13 @@ export default function AnimationPanel({film,index,select,choose,update,edit,fit
   const [test,setTest]=useState('')
   const [showLegacy,setShowLegacy]=useState(false)
   const request={film,index,model,direction,end_on_next:endOnNext}
-  const fingerprint=JSON.stringify(request)
+  const fingerprint=JSON.stringify({...request,film:filmContentKey(film)})
   useEffect(()=>{
     if(!open)return
     const timer=setTimeout(()=>setReady(fingerprint),350)
     return ()=>clearTimeout(timer)
   },[open,fingerprint])
-  const quote=useQuery({queryKey:[root,owner,'quote',request],enabled:open&&ready===fingerprint,retry:false,
+  const quote=useQuery({queryKey:[root,owner,'quote',fingerprint],enabled:open&&ready===fingerprint,retry:false,
     queryFn:async()=>(await apiClient.post<Quote>(path+'/quote',request)).data})
   const data=quote.data
   const selected=data?.models?.[data.model]
@@ -171,9 +174,9 @@ export default function AnimationPanel({film,index,select,choose,update,edit,fit
       <label className="block">Render quality
         <select className="ml-2 rounded-lg border p-2" value={film.resolution??'720p'} onChange={e=>edit({resolution:e.target.value as '720p'|'1080p'})}>
           <option value="720p">720p · standard</option>
-          <option value="1080p">1080p · LTX only</option>
+          <option value="1080p">1080p · LTX or Wan</option>
         </select>
-        <span className="block text-xs text-neutral-600">1080p uses new LTX takes and costs more; estimates update below.</span>
+        <span className="block text-xs text-neutral-600">1080p uses new LTX or Wan takes and costs more; estimates update below.</span>
       </label>
       <label className="block">Motion notes for this shot
         <textarea className="mt-1 block w-full rounded-lg border p-2" maxLength={400} rows={2} placeholder="Follow the camera plan, then settle on the final pose" value={direction} onChange={e=>update({motion:e.target.value})}/>
@@ -216,7 +219,7 @@ export default function AnimationPanel({film,index,select,choose,update,edit,fit
         {spoken>0&&selected?.native_audio&&!data.voice_refs?.length&&<p className="text-xs text-neutral-600">Voice direction guides native speech. For a fixed voice use assigned Kling profiles or an approved recording with LTX Pro.</p>}
         {(selected?.visual_refs||film.shots[index].kling_refs)&&<div className="space-y-2 rounded-lg border p-3"><label className="flex gap-2"><input type="checkbox" checked={!!film.shots[index].kling_refs} onChange={e=>update({kling_refs:e.target.checked})}/> Use Film Bible motion references · Kling 4.0</label><p className="text-xs text-neutral-600">Send the selected cast, prop and location images alongside the approved opening frame. Requires a saved Film Bible version.</p>{!!data.visual_refs?.length&&<p className="text-xs">References: {data.visual_refs.map(ref=>ref.name+' ('+ref.role+')').join(', ')}</p>}</div>}
         {selected?.reference_conflicts?.length?<p className="text-xs text-amber-900">{selected.reference_conflicts.length} shots use Kling motion references. Select Kling 4.0 or review those shots individually.</p>:null}
-        {(endOnNext||((data.model.startsWith('ltx-')||data.model==='kling-4.0')&&index+1<film.shots.length))&&
+        {(endOnNext||((data.model.startsWith('ltx-')||data.model==='wan2.7-i2v'||data.model==='kling-4.0')&&index+1<film.shots.length))&&
           <label className="block"><input type="checkbox" checked={endOnNext} onChange={e=>setEndOnNext(e.target.checked)}/> End on shot {index+2}’s approved frame · use for continuous action</label>}
         <details><summary className="cursor-pointer">Review motion instructions</summary><p className="mt-2 whitespace-pre-wrap break-words">{data.prompt}</p></details>
         {data.issues.map(issue=><p key={issue} className="text-amber-900">{issue}</p>)}
@@ -250,7 +253,7 @@ function TakeReview({film,index,select,choose,latest}:Omit<Props,'update'|'edit'
     mutationFn:async(id:string)=>(await apiClient.post<{status:string;moved:boolean}>(path+'/sample/'+id+'/resume')).data,
     onSettled:()=>cache.invalidateQueries({queryKey:[root,owner]}),
   })
-  const history=useQuery({queryKey:[root,owner,'takes',film],retry:false,
+  const history=useQuery({queryKey:[root,owner,'takes',filmContentKey(film)],retry:false,
     queryFn:async()=>(await apiClient.post<Take[][]>(path+'/takes',film)).data,
     refetchInterval:q=>q.state.data?.flat().some(t=>!['failed','ready'].includes(t.status))?5000:false})
   const mixed=!!film.music||!!film.ambience||film.shots.some(s=>s.recording||s.effects?.length)
@@ -347,6 +350,7 @@ function BatchReview({film,model}:{film:Project;model:string}){
     <summary className="cursor-pointer font-semibold">Generate remaining shots</summary>
     <div className="mt-3 space-y-3">
       <p>Uses approved opening frames, storyboard camera moves and the chosen model. Saved motion notes are included. Linked endings apply only to individual tests. Up to 12 shots per batch.</p>
+      <p className="text-xs text-neutral-600">Animation estimate only, not a whole-film invoice. Storyboard stills, AI writing, voice generation, lip sync, repairs, extensions and retries are separate. Review each action's quote before approving it.</p>
       <button className={button} disabled={quote.isPending||submit.isPending} onClick={()=>{submit.reset();quote.mutate({film,model})}}>Review batch cost</button>
       {plan&&<>
         {plan.items.length>0?<p className="font-semibold">{plan.items.length} shots · {plan.items[0].model} · {plan.credits} credits · estimated ${plan.usd.toFixed(2)}{plan.items.some(t=>t.byok)?' on personal key':''}</p>:<p>No eligible shots remaining.</p>}

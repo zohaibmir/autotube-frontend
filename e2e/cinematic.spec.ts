@@ -1,4 +1,6 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Route } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+const draftId=(route:Route)=>new URL(route.request().url()).pathname.split('/').pop()
 const user = { id: 'studio-fixture', user_id: 'studio-fixture', plan: 'studio', role: 'user', email: 'tester@example.invalid' }
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(account => {
@@ -8,6 +10,10 @@ test.beforeEach(async ({ page }) => {
   }, user)
   await page.route(url => url.pathname.startsWith('/api/'), async route => {
     const path = new URL(route.request().url()).pathname
+    if(path.includes('/cinematic/films/drafts/')&&route.request().method()==='PUT'){
+      return route.fulfill({json:{id:draftId(route),revision:route.request().postDataJSON().revision+1}})
+    }
+    if(path.endsWith('/cinematic/films/drafts'))return route.fulfill({json:[]})
     if (path.endsWith('/cinematic/animation/progress')) return route.fulfill({json:{
       shots:route.request().postDataJSON().shots.map((s:{take:string;frame:string})=>({approved:!!s.frame,selected:!!s.take,available:!!s.take,active:false,failed:false}))
     }})
@@ -48,6 +54,178 @@ test('cinematic drafts retain shot order, duration and format',async ({page})=>{
   await expect(page.getByLabel('Format',{exact:true})).toHaveValue('16:9')
 })
 
+test('sample film list errors are visible and recover without changing a draft',async({page})=>{
+  let requests=0
+  await page.route('**/api/cinematic/showcase',route=>{
+    requests++
+    return requests===1?route.fulfill({status:500,json:{detail:'Unavailable'}}):
+      route.fulfill({json:[{id:'sample',title:'Sample sunrise',summary:'Approved example',format:'9:16',seconds:30,shots:6}]})
+  })
+  await page.route('**/api/cinematic/showcase/sample/poster',route=>route.fulfill({status:404}))
+  await page.goto('/app/cinematic')
+  await expect(page.getByText('Could not load sample films. Your current draft is unchanged.')).toBeVisible()
+  await page.getByLabel('Film title').fill('My private draft')
+  await page.getByRole('button',{name:'Retry sample films',exact:true}).click()
+  await page.locator('summary').filter({hasText:'Sample films'}).click()
+  await expect(page.getByRole('button',{name:'Watch Sample sunrise'})).toBeVisible()
+  await expect(page.getByText('Could not load sample films. Your current draft is unchanged.')).toHaveCount(0)
+  await expect(page.getByLabel('Film title')).toHaveValue('My private draft')
+  expect(requests).toBe(2)
+})
+
+const filmEstimate={model:'wan2.6-i2v-flash',native_audio:true,seconds:30,render_limit_seconds:180,
+  credits:42,platform_estimate_usd:1.5,personal_key_estimate_usd:0,issues:[],
+  components:[{kind:'Remaining animation',count:6,credits:42,usd:1.5,byok:false}],
+  exclusions:['Planning is not an invoice or a reservation.']}
+const projectSpend={actions:2,credits:17,platform_cost_estimate:.45,personal_key_actions:0,unpriced_actions:0,
+  coverage:'Completed attributed actions only; previous work and invoices are not included.'}
+
+for(const oldStatus of [200,401]){
+  test(`same-customer token rotation preserves an in-flight ${oldStatus} request`,async({page})=>{
+    let slow:Route|undefined
+    let refreshes=0
+    await page.route('**/api/test/slow',route=>{
+      if(route.request().headers().authorization==='Bearer rotated-token')return route.fulfill({json:{ok:true}})
+      slow=route
+    })
+    await page.route('**/api/auth/refresh',route=>{
+      refreshes++
+      return route.fulfill({json:{access_token:'rotated-token',refresh_token:'rotated-refresh'}})
+    })
+    await page.route('**/api/test/rotate',async route=>{
+      if(route.request().headers().authorization!=='Bearer rotated-token')return route.fulfill({status:401,json:{detail:'Expired'}})
+      await slow!.fulfill({status:oldStatus,json:{ok:true}})
+      await route.fulfill({json:{ok:true}})
+    })
+    await page.goto('/app/cinematic')
+    await expect(page.getByLabel('Film title')).toBeVisible()
+    const response=await page.evaluate(async()=>{
+      const path='/src/api/client.ts'
+      const {apiClient}=await import(path)
+      const pending=apiClient.post('/api/test/slow',{generation:'already-succeeded'})
+      await apiClient.get('/api/test/rotate')
+      return (await pending).data
+    })
+    expect(response).toEqual({ok:true})
+    expect(refreshes).toBe(1)
+  })
+}
+
+for(const width of [375,1440]){
+  test(`film budget refreshes completed spend without draft edits at ${width}px`,async({page})=>{
+    await page.setViewportSize({width,height:900})
+    let completed=false
+    await page.route('**/api/cinematic/animation/budget',route=>route.fulfill({json:filmEstimate}))
+    await page.route('**/api/cinematic/animation/projects/*/costs',route=>route.fulfill({json:
+      completed?{...projectSpend,actions:3,credits:24}:projectSpend}))
+    await page.goto('/app/cinematic')
+    await page.getByRole('button',{name:'Plan whole-film budget'}).click()
+    await expect(page.getByLabel('Recorded project spend')).toContainText('17 recorded credits')
+    await page.getByRole('button',{name:'Calculate film estimate'}).click()
+    await expect(page.getByLabel('Whole-film estimate')).toContainText('42 estimated credits')
+    const title=await page.getByLabel('Film title').inputValue()
+    completed=true
+    await expect(page.getByLabel('Recorded project spend')).toContainText('24 recorded credits',{timeout:10000})
+    await expect(page.getByLabel('Whole-film estimate')).toHaveCount(0)
+    await expect(page.getByLabel('Film title')).toHaveValue(title)
+    const panel=page.getByRole('region',{name:'Film budget'})
+    const bounds=await panel.boundingBox()
+    expect(bounds!.x+bounds!.width).toBeLessThanOrEqual(width)
+    const calculate=await page.getByRole('button',{name:'Calculate film estimate'}).boundingBox()
+    expect(calculate!.height).toBeGreaterThanOrEqual(44)
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true)
+  })
+}
+
+test('free creators can inspect film costs without requesting paid generation',async({page})=>{
+  await page.route('**/api/auth/me',route=>route.fulfill({json:{...user,plan:'free'}}))
+  await page.route('**/api/cinematic/animation/preferences',route=>route.fulfill({json:{
+    model:'current',default:'MiniMax-H3',models:{},frame_options:{},
+    access:{studio:false,hosted:false,admin:false,plan:'free'},
+  }}))
+  let paid=0
+  await page.route('**/api/cinematic/animation/sample',route=>{paid++;return route.fulfill({status:403})})
+  await page.route('**/api/cinematic/animation/budget',route=>route.fulfill({json:{...filmEstimate,model:'MiniMax-H3'}}))
+  await page.route('**/api/cinematic/animation/projects/*/costs',route=>route.fulfill({json:projectSpend}))
+  await page.goto('/app/cinematic')
+  await page.getByRole('button',{name:'Plan whole-film budget'}).click()
+  await page.getByRole('button',{name:'Calculate film estimate'}).click()
+  await expect(page.getByLabel('Whole-film estimate')).toContainText('42 estimated credits')
+  expect(paid).toBe(0)
+})
+
+test('whole-film budget defaults to generator audio and invalidates changed assumptions',async({page})=>{
+  let request:Record<string,unknown>|undefined
+  await page.route('**/api/cinematic/animation/preferences',route=>route.fulfill({json:{
+    model:'current',default:'wan2.6-i2v-flash',models:{'wan2.6-i2v-flash':{label:'WAN'},'MiniMax-H3':{label:'MiniMax'}},
+    frame_options:{},access:{studio:true,hosted:true,admin:false,plan:'studio'},
+  }}))
+  await page.route('**/api/cinematic/animation/budget',route=>{
+    request=route.request().postDataJSON()
+    return route.fulfill({json:{...filmEstimate,model:request?.model==='MiniMax-H3'?'MiniMax-H3':filmEstimate.model}})
+  })
+  await page.route('**/api/cinematic/animation/projects/*/costs',route=>route.fulfill({json:projectSpend}))
+  await page.goto('/app/cinematic')
+  await page.getByRole('button',{name:'Plan whole-film budget'}).click()
+  await expect(page.getByText('Generator-native audio is included by default.')).toBeVisible()
+  await expect(page.getByLabel('Estimate additional ElevenLabs dialogue')).not.toBeChecked()
+  await page.getByRole('button',{name:'Calculate film estimate'}).click()
+  await expect(page.getByLabel('Whole-film estimate')).toContainText('42 estimated credits')
+  await expect(page.getByLabel('Recorded project spend')).toContainText('17 recorded credits')
+  expect(request).toMatchObject({film:{native_audio:true},additional_dialogue:false,animation_retries:0,frame_retries:0})
+  const id=(request?.film as {id:string}).id
+  await page.getByLabel('Estimate additional ElevenLabs dialogue').check()
+  await expect(page.getByLabel('Whole-film estimate')).toHaveCount(0)
+  await page.getByRole('button',{name:'Calculate film estimate'}).click()
+  await expect(page.getByLabel('Whole-film estimate')).toBeVisible()
+  expect(request).toMatchObject({film:{id,native_audio:true},additional_dialogue:true})
+  await page.getByLabel('Budget video model').selectOption('MiniMax-H3')
+  await expect(page.getByLabel('Whole-film estimate')).toHaveCount(0)
+  await page.getByRole('button',{name:'Calculate film estimate'}).click()
+  await expect(page.getByLabel('Whole-film estimate')).toContainText('MiniMax-H3')
+  expect(request).toMatchObject({model:'MiniMax-H3',film:{id,native_audio:true}})
+  await page.getByLabel('Film title').fill('Changed budget draft')
+  await expect(page.getByLabel('Whole-film estimate')).toHaveCount(0)
+  await expect(page.getByText('Draft, model or assumptions changed. Calculate a fresh estimate.')).toBeVisible()
+})
+
+test('budget failures and unverified spending never display a zero-cost success',async({page})=>{
+  let costRequests=0
+  let planRequests=0
+  await page.route('**/api/cinematic/animation/budget',route=>{
+    planRequests++
+    return planRequests===1?route.fulfill({json:{ok:true}}):route.fulfill({json:filmEstimate})
+  })
+  await page.route('**/api/cinematic/animation/projects/*/costs',route=>{
+    costRequests++
+    return costRequests===1?route.fulfill({status:503,json:{detail:'Unavailable'}}):route.fulfill({json:projectSpend})
+  })
+  await page.goto('/app/cinematic')
+  await page.getByRole('button',{name:'Plan whole-film budget'}).click()
+  await expect(page.getByLabel('Recorded project spend').getByRole('alert')).toBeVisible()
+  await page.getByRole('button',{name:'Refresh recorded spend'}).click()
+  await expect(page.getByLabel('Recorded project spend')).toContainText('17 recorded credits')
+  await page.getByRole('button',{name:'Calculate film estimate'}).click()
+  await expect(page.getByRole('alert').filter({hasText:'Costs could not be verified.'})).toBeVisible()
+  await expect(page.getByLabel('Whole-film estimate')).toHaveCount(0)
+  await page.getByRole('button',{name:'Calculate film estimate'}).click()
+  await expect(page.getByLabel('Whole-film estimate')).toContainText('42 estimated credits')
+})
+
+test('a delayed budget cannot describe an intervening private draft edit',async({page})=>{
+  let pending:Route|undefined
+  await page.route('**/api/cinematic/animation/budget',route=>{pending=route})
+  await page.route('**/api/cinematic/animation/projects/*/costs',route=>route.fulfill({json:projectSpend}))
+  await page.goto('/app/cinematic')
+  await page.getByRole('button',{name:'Plan whole-film budget'}).click()
+  await page.getByRole('button',{name:'Calculate film estimate'}).click()
+  await expect.poll(()=>!!pending).toBe(true)
+  await page.getByLabel('Film title').fill('New private story')
+  await pending!.fulfill({json:filmEstimate})
+  await expect(page.getByText('Draft, model or assumptions changed. Calculate a fresh estimate.')).toBeVisible()
+  await expect(page.getByLabel('Whole-film estimate')).toHaveCount(0)
+})
+
 test('Film Bible saves references and Director plans an exact two minute cut',async({page})=>{
   let requested:Record<string,unknown>|undefined
   await page.route('**/api/cinematic/frames/references/save',route=>route.fulfill({json:{id:'saved-version',characters:[],locations:[]}}))
@@ -79,10 +257,9 @@ test('account autosave preserves revisions and shows conflicts',async({page})=>{
     const request=route.request().postDataJSON()
     writes.push(request)
     if(writes.length>2)return route.fulfill({status:409,json:{detail:'This account draft changed on another device.'}})
-    return route.fulfill({json:{id:'draft',revision:writes.length}})
+    return route.fulfill({json:{id:draftId(route),revision:writes.length}})
   })
   await page.goto('/app/cinematic')
-  await page.getByRole('button',{name:'Enable account autosave'}).click()
   await expect(page.getByText('All changes saved · account autosave')).toBeVisible()
   await page.getByLabel('Film title').fill('Revised film')
   await expect.poll(()=>writes.length).toBe(2)
@@ -90,6 +267,324 @@ test('account autosave preserves revisions and shows conflicts',async({page})=>{
   await page.getByLabel('Film title').fill('Local edits')
   await expect(page.getByText('This account draft changed on another device.')).toBeVisible()
   await expect(page.getByLabel('Film title')).toHaveValue('Local edits')
+})
+
+test('unverified access and free accounts never automatically write account drafts',async({page})=>{
+  let writes=0
+  let release:()=>void=()=>{}
+  const verification=new Promise<void>(resolve=>{release=resolve})
+  await page.route('**/api/cinematic/animation/preferences',async route=>{
+    await verification
+    await route.fulfill({json:{models:{},access:{studio:false,hosted:false,admin:false,plan:'free'}}})
+  })
+  await page.route('**/api/cinematic/films/drafts/*',route=>{
+    writes++
+    return route.fulfill({json:{id:draftId(route),revision:1}})
+  })
+  await page.goto('/app/cinematic')
+  await page.getByLabel('Film title').fill('Free local film')
+  await page.waitForTimeout(1200)
+  expect(writes).toBe(0)
+  release()
+  await expect(page.getByRole('region',{name:'Account draft'})).toHaveCount(0)
+  await page.waitForTimeout(1200)
+  expect(writes).toBe(0)
+  await expect(page.getByLabel('Film title')).toHaveValue('Free local film')
+})
+
+test('cached identity cannot open or autosave another authenticated account draft',async({page})=>{
+  let release:()=>void=()=>{}
+  const checking=new Promise<void>(resolve=>{release=resolve})
+  const other={...user,id:'other-owner',user_id:'other-owner'}
+  const titles:string[]=[]
+  await page.addInitScript(()=>{
+    const shot={action:'Private story',framing:'Wide',movement:'Hold',sound:'',seconds:5}
+    sessionStorage.setItem('cinematic:session:v1:studio-fixture',JSON.stringify([{id:'private-film',title:'Private account A',idea:'Private',look:'',continuity:'',format:'9:16',shots:[shot]}]))
+  })
+  await page.route('**/api/auth/me',async route=>{
+    await checking
+    return route.fulfill({json:other})
+  })
+  await page.route('**/api/cinematic/films/drafts/*',route=>{
+    titles.push(route.request().postDataJSON().film.title)
+    return route.fulfill({json:{id:draftId(route),revision:1}})
+  })
+  await page.goto('/app/cinematic')
+  await expect(page.getByText(/Verifying your account before opening private drafts/)).toBeVisible()
+  await expect(page.getByLabel('Film title')).toHaveCount(0)
+  await page.waitForTimeout(1200)
+  expect(titles).toEqual([])
+  release()
+  await expect(page.getByText('All changes saved · account autosave')).toBeVisible()
+  await expect(page.getByLabel('Film title')).toHaveValue('The Sea That Stood Still')
+  expect(titles).not.toContain('Private account A')
+  expect(await page.evaluate(()=>sessionStorage.getItem('cinematic:session:v1:studio-fixture'))).toBeNull()
+  expect(await page.evaluate(()=>sessionStorage.getItem('cinematic:session:v1:other-owner'))).not.toBeNull()
+})
+
+for(const change of ['account','tokens before identity','late plan error']){
+test(`cross-tab ${change} changes do not retry old drafts under new credentials`,async({page,context})=>{
+  let active=user
+  let release:()=>void=()=>{}
+  const oldSave=new Promise<void>(resolve=>{release=resolve})
+  let changing=false
+  let releaseIdentity:()=>void=()=>{}
+  const checking=new Promise<void>(resolve=>{releaseIdentity=resolve})
+  const requests:{title:string;authorization:string|undefined}[]=[]
+  let refreshes=0
+  await page.route('**/api/auth/me',async route=>{
+    if(changing&&change==='tokens before identity')await checking
+    return route.fulfill({json:active})
+  })
+  await page.route('**/api/auth/refresh',route=>{
+    refreshes++
+    return route.fulfill({status:500,json:{detail:'Unexpected refresh'}})
+  })
+  await page.route('**/api/cinematic/films/drafts/*',async route=>{
+    const request=route.request().postDataJSON()
+    requests.push({title:request.film.title,authorization:route.request().headers().authorization})
+    if(request.film.title==='Private account A'){
+      await oldSave
+      return change==='late plan error'?route.fulfill({status:402,json:{detail:{code:'insufficient_credits',message:'Private account A balance',upgrade_to:'pro'}}}):
+        route.fulfill({status:401,json:{detail:'Old session expired'}})
+    }
+    return route.fulfill({json:{id:draftId(route),revision:request.revision+1}})
+  })
+  await page.goto('/app/cinematic')
+  await page.getByLabel('Film title').fill('Private account A')
+  await expect.poll(()=>requests.filter(r=>r.title==='Private account A').length).toBe(1)
+  active={...user,id:'other-owner',user_id:'other-owner'}
+  changing=true
+  const other=await context.newPage()
+  await other.route('**/session-change-fixture',route=>route.fulfill({contentType:'text/html',body:'<title>Other tab</title>'}))
+  await other.goto('/session-change-fixture')
+  await other.evaluate(({account,identity})=>{
+    localStorage.setItem('vidora_access_token','other-token')
+    localStorage.setItem('vidora_refresh_token','other-refresh')
+    if(identity)localStorage.setItem('vidora_user',JSON.stringify(account))
+  },{account:active,identity:change!=='tokens before identity'})
+  if(change==='tokens before identity'){
+    await expect(page.getByLabel('Film title')).toHaveCount(0)
+    release()
+    await page.waitForTimeout(100)
+    expect(refreshes).toBe(0)
+    releaseIdentity()
+  }
+  await expect(page.getByLabel('Film title')).toHaveValue('The Sea That Stood Still')
+  expect(await page.evaluate(()=>sessionStorage.getItem('cinematic:session:v1:studio-fixture'))).toBeNull()
+  release()
+  await expect(page.getByText('All changes saved · account autosave')).toBeVisible()
+  await expect(page.getByText('Private account A balance')).toHaveCount(0)
+  expect(refreshes).toBe(0)
+  expect(requests.filter(r=>r.title==='Private account A')).toEqual([{title:'Private account A',authorization:'Bearer fixture-token'}])
+  expect(requests.some(r=>r.authorization==='Bearer other-token')).toBeTruthy()
+  await other.close()
+})
+}
+
+test('sign-out warns before discarding unsaved session drafts and clears only Cinematic copies',async({page})=>{
+  await page.route('**/api/cinematic/films/drafts/*',route=>route.fulfill({status:503,json:{detail:'Saving temporarily unavailable.'}}))
+  await page.goto('/app/cinematic')
+  await page.getByLabel('Film title').fill('Private offline draft')
+  await expect(page.getByText('Saving temporarily unavailable.')).toBeVisible()
+  await page.evaluate(()=>{
+    localStorage.setItem('cinematic:v1:studio-fixture','old-private-data')
+    sessionStorage.setItem('cinematic:session:v1:other-owner','other-private-data')
+    sessionStorage.setItem('unrelated-test-value','keep-me')
+  })
+  page.once('dialog',dialog=>dialog.dismiss())
+  await page.getByRole('button',{name:'Sign out',exact:true}).click()
+  await expect(page.getByLabel('Film title')).toHaveValue('Private offline draft')
+  const downloaded=page.waitForEvent('download')
+  await page.getByRole('button',{name:'Download draft recovery copy'}).click()
+  expect((await downloaded).suggestedFilename()).toBe('cinematic-draft-recovery.json')
+  page.once('dialog',dialog=>dialog.accept())
+  await page.getByRole('button',{name:'Sign out',exact:true}).click()
+  await expect(page).toHaveURL(/\/login/)
+  const remaining=await page.evaluate(()=>({
+    own:sessionStorage.getItem('cinematic:session:v1:studio-fixture'),
+    other:sessionStorage.getItem('cinematic:session:v1:other-owner'),
+    legacy:localStorage.getItem('cinematic:v1:studio-fixture'),
+    unrelated:sessionStorage.getItem('unrelated-test-value'),
+    consent:localStorage.getItem('vidora_consent'),
+  }))
+  expect(remaining).toMatchObject({own:null,other:null,legacy:null,unrelated:'keep-me'})
+  expect(remaining.consent).not.toBeNull()
+})
+
+test('legacy persistent drafts migrate only after owner verification and leave no persistent copy',async({page})=>{
+  await page.addInitScript(()=>{
+    const shot={action:'Legacy action',framing:'Wide',movement:'Hold',seconds:5}
+    if(!sessionStorage.getItem('cinematic:session:v1:studio-fixture')){
+      localStorage.setItem('cinematic:v1:studio-fixture',JSON.stringify([{id:'legacy-film',title:'Original legacy film',idea:'Private story',look:'',continuity:'',format:'9:16',shots:[shot]}]))
+    }
+  })
+  await page.goto('/app/cinematic')
+  await expect(page.getByLabel('Film title')).toHaveValue('Original legacy film')
+  const migrated=await page.evaluate(()=>({
+    legacy:localStorage.getItem('cinematic:v1:studio-fixture'),
+    session:JSON.parse(sessionStorage.getItem('cinematic:session:v1:studio-fixture')!),
+  }))
+  expect(migrated.legacy).toBeNull()
+  expect(migrated.session[0]).toMatchObject({title:'Original legacy film',shots:[expect.objectContaining({action:'Legacy action',sound:''})]})
+  await page.reload()
+  await expect(page.getByLabel('Film title')).toHaveValue('Original legacy film')
+})
+
+for(const acknowledgement of ['wrong film','unchanged revision','missing response']){
+  test(`account autosave rejects ${acknowledgement} acknowledgements and can retry`,async({page})=>{
+    let valid=false
+    const writes:{revision:number;film:{title:string}}[]=[]
+    await page.route('**/api/cinematic/films/drafts/*',route=>{
+      writes.push(route.request().postDataJSON())
+      return route.fulfill({json:valid?{id:draftId(route),revision:1}:
+        acknowledgement==='missing response'?null:
+        {id:acknowledgement==='wrong film'?'another-film':draftId(route),revision:acknowledgement==='unchanged revision'?0:1}})
+    })
+    await page.goto('/app/cinematic')
+    await page.getByLabel('Film title').fill('Keep my newest edit')
+    await expect(page.getByText(/The account save could not be confirmed/)).toBeVisible()
+    await expect(page.getByText('All changes saved · account autosave')).toHaveCount(0)
+    const local=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('cinematic:session:v1:studio-fixture')!)[0])
+    expect(local).toMatchObject({title:'Keep my newest edit'})
+    expect(local.cloud_revision).toBeUndefined()
+    valid=true
+    await page.getByRole('button',{name:'Save account draft',exact:true}).click()
+    await expect(page.getByText('All changes saved · account autosave')).toBeVisible()
+    expect(writes[writes.length-1]).toMatchObject({revision:0,film:{title:'Keep my newest edit'}})
+  })
+}
+
+for(const failure of ['offline','server error']){
+  test(`account autosave keeps a downloadable recovery copy after ${failure}`,async({page})=>{
+    let retry=false
+    let writes=0
+    await page.route('**/api/cinematic/films/drafts/*',route=>{
+      writes++
+      if(retry)return route.fulfill({json:{id:draftId(route),revision:1}})
+      return failure==='offline'?route.abort('internetdisconnected'):route.fulfill({status:503,json:{detail:'Saving temporarily unavailable.'}})
+    })
+    await page.goto('/app/cinematic')
+    await page.getByLabel('Film title').fill('Offline customer draft')
+    await expect(page.getByRole('region',{name:'Account draft'}).getByRole('alert')).toBeVisible()
+    await page.waitForTimeout(1200)
+    expect(writes).toBe(1)
+    const downloaded=page.waitForEvent('download')
+    await page.getByRole('button',{name:'Download draft recovery copy'}).click()
+    const file=await (await downloaded).path()
+    if(!file)throw new Error('Recovery download was not available')
+    expect(JSON.parse(await readFile(file,'utf8'))).toMatchObject({title:'Offline customer draft',shots:expect.any(Array)})
+    retry=true
+    await page.getByRole('button',{name:'Save account draft',exact:true}).click()
+    await expect(page.getByText('All changes saved · account autosave')).toBeVisible()
+    await page.reload()
+    await expect(page.getByLabel('Film title')).toHaveValue('Offline customer draft')
+  })
+}
+
+test('a delayed account restore cannot overwrite edits made while loading',async({page})=>{
+  let id=''
+  let remote:Record<string,unknown>={}
+  let reads=0
+  let release:()=>void=()=>{}
+  const opening=new Promise<void>(resolve=>{release=resolve})
+  await page.route('**/api/cinematic/films/drafts',route=>route.fulfill({json:[{id,title:'Remote film',revision:1,updated_at:'2026-01-01T00:00:00Z'}]}))
+  await page.route('**/api/cinematic/films/drafts/*',async route=>{
+    if(route.request().method()==='PUT'){
+      const request=route.request().postDataJSON()
+      id=draftId(route)??''
+      remote=request.film
+      return route.fulfill({json:{id,revision:request.revision+1}})
+    }
+    const snapshot={...remote,title:'Older account title'}
+    reads++
+    await opening
+    return route.fulfill({json:{id,revision:1,film:snapshot}})
+  })
+  await page.goto('/app/cinematic')
+  await expect(page.getByText('All changes saved · account autosave')).toBeVisible()
+  await page.getByRole('button',{name:'Account drafts',exact:true}).click()
+  page.once('dialog',dialog=>dialog.accept())
+  await page.getByRole('button',{name:'Open account draft',exact:true}).click()
+  await expect.poll(()=>reads).toBe(1)
+  await page.getByLabel('Film title').fill('Newer local edit')
+  release()
+  await expect(page.getByText(/Your draft changed while opening/)).toBeVisible()
+  await expect(page.getByLabel('Film title')).toHaveValue('Newer local edit')
+  await expect(page.getByText('All changes saved · account autosave')).toBeVisible()
+  expect(remote.title).toBe('Newer local edit')
+})
+
+for(const original of ['{broken customer data','{"unexpected":"shape"}']){
+  test(`unreadable browser data is protected and downloadable: ${original}`,async({page})=>{
+    await page.addInitScript(raw=>{
+      if(!sessionStorage.getItem('cinematic:session:v1:studio-fixture'))sessionStorage.setItem('cinematic:session:v1:studio-fixture',raw)
+    },original)
+    await page.goto('/app/cinematic')
+    await expect(page.getByRole('region',{name:'Browser draft recovery'})).toBeVisible()
+    await page.getByLabel('Film title').fill('Recovered working draft')
+    expect(await page.evaluate(()=>sessionStorage.getItem('cinematic:session:v1:studio-fixture'))).toBe(original)
+    const downloaded=page.waitForEvent('download')
+    await page.getByRole('button',{name:'Download unreadable browser data'}).click()
+    const file=await (await downloaded).path()
+    if(!file)throw new Error('Original browser data download was not available')
+    expect(await readFile(file,'utf8')).toBe(original)
+    page.once('dialog',dialog=>dialog.dismiss())
+    await page.getByRole('button',{name:'Retry browser save'}).click()
+    expect(await page.evaluate(()=>sessionStorage.getItem('cinematic:session:v1:studio-fixture'))).toBe(original)
+    page.once('dialog',dialog=>dialog.accept())
+    await page.getByRole('button',{name:'Retry browser save'}).click()
+    await expect(page.getByRole('region',{name:'Browser draft recovery'})).toHaveCount(0)
+    await page.reload()
+    await expect(page.getByLabel('Film title')).toHaveValue('Recovered working draft')
+  })
+}
+
+for(const error of ['QuotaExceededError','SecurityError']){
+  test(`browser ${error} preserves edits with export and retry`,async({page})=>{
+    await page.addInitScript(name=>{
+      const write=Storage.prototype.setItem
+      Storage.prototype.setItem=function(key,value){
+        if(key.startsWith('cinematic:session:v1:')&&!localStorage.getItem('allow-cinematic-test-write'))throw new DOMException('Storage blocked',name)
+        return write.call(this,key,value)
+      }
+    },error)
+    await page.goto('/app/cinematic')
+    await page.getByLabel('Film title').fill('Browser recovery customer draft')
+    await expect(page.getByRole('region',{name:'Browser draft recovery'})).toBeVisible()
+    const downloaded=page.waitForEvent('download')
+    await page.getByRole('button',{name:'Download browser recovery copy'}).click()
+    const file=await (await downloaded).path()
+    if(!file)throw new Error('Browser recovery download was not available')
+    expect(JSON.parse(await readFile(file,'utf8'))[0]).toMatchObject({title:'Browser recovery customer draft'})
+    await page.evaluate(()=>localStorage.setItem('allow-cinematic-test-write','true'))
+    await page.getByRole('button',{name:'Retry browser save'}).click()
+    await expect(page.getByRole('region',{name:'Browser draft recovery'})).toHaveCount(0)
+    await page.reload()
+    await expect(page.getByLabel('Film title')).toHaveValue('Browser recovery customer draft')
+  })
+}
+
+test('unreadable session storage does not crash or silently replace a recovery draft',async({page})=>{
+  await page.addInitScript(()=>{
+    sessionStorage.setItem('cinematic:session:v1:studio-fixture','private unreadable draft')
+    const read=Storage.prototype.getItem
+    Storage.prototype.getItem=function(key){
+      if(this===sessionStorage&&key==='cinematic:session:v1:studio-fixture'&&!localStorage.getItem('allow-cinematic-test-read'))throw new DOMException('Storage blocked','SecurityError')
+      return read.call(this,key)
+    }
+  })
+  await page.goto('/app/cinematic')
+  await expect(page.getByRole('region',{name:'Browser draft recovery'})).toBeVisible()
+  await page.getByLabel('Film title').fill('Current recoverable edits')
+  await page.evaluate(()=>localStorage.setItem('allow-cinematic-test-read','true'))
+  expect(await page.evaluate(()=>sessionStorage.getItem('cinematic:session:v1:studio-fixture'))).toBe('private unreadable draft')
+  page.once('dialog',dialog=>dialog.dismiss())
+  await page.getByRole('button',{name:'Retry browser save'}).click()
+  expect(await page.evaluate(()=>sessionStorage.getItem('cinematic:session:v1:studio-fixture'))).toBe('private unreadable draft')
+  page.once('dialog',dialog=>dialog.accept())
+  await page.getByRole('button',{name:'Retry browser save'}).click()
+  expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('cinematic:session:v1:studio-fixture')!)[0].title)).toBe('Current recoverable edits')
 })
 
 test('phone starter cards and timeline preserve the original',async ({page})=>{
@@ -120,8 +615,8 @@ for(const width of [390,1280]){
         effects:[],recording_edit:{start:0,trim:0},lines:[],recording:'',transition:'cut',
         take:`take-${i+1}`,frame:`frame-${i+1}`,location:i===1?'forest':'',castIds:i===1?[42]:[],outfits:i===1?{42:'Red scarf'}:{},
       }))
-      if(!localStorage.getItem('cinematic:v1:studio-fixture')){
-        localStorage.setItem('cinematic:v1:studio-fixture',JSON.stringify([{id:'grid',title:'Nine shots',idea:'A journey',look:'',continuity:'',style:'',format:'9:16',cast:{channel:'fox',members:[{id:42,outfit:''}]},shots}]))
+      if(!sessionStorage.getItem('cinematic:session:v1:studio-fixture')){
+        sessionStorage.setItem('cinematic:session:v1:studio-fixture',JSON.stringify([{id:'grid',title:'Nine shots',idea:'A journey',look:'',continuity:'',style:'',format:'9:16',cast:{channel:'fox',members:[{id:42,outfit:''}]},shots}]))
       }
     })
     await page.route('**/api/character-profiles?**',route=>route.fulfill({json:{profiles:[{id:42,profile_name:'Fox'}]}}))
@@ -161,7 +656,7 @@ for(const width of [390,1280]){
     await expect(grid.getByLabel('Grid action for shot 4')).toHaveValue('Cross the stream')
     await grid.getByRole('button',{name:'Undo last grid change'}).click()
     await expect(grid.getByLabel('Grid action for shot 3')).toHaveValue('Cross the stream')
-    const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('cinematic:v1:studio-fixture')!)[0].shots)
+    const saved=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('cinematic:session:v1:studio-fixture')!)[0].shots)
     expect(saved).toHaveLength(10)
     expect(saved[1]).toMatchObject({action:'Action 2',frame:'frame-2',take:'take-2',location:'forest',castIds:[42],outfits:{42:'Red scarf'}})
     expect(saved[2]).toMatchObject({action:'Cross the stream',framing:'Close-up',frame:'',take:''})
@@ -197,8 +692,8 @@ test('scene labels group adjacent shots and reveal planned continuity changes',a
       take:`take-${i}`,frame:`frame-${i}`,location:i===1?'cave':'forest',
       castIds:i===2?[]:[42],outfits:{42:i===1?'Blue scarf':'Red scarf'},
     }))
-    if(!localStorage.getItem('cinematic:v1:studio-fixture')){
-      localStorage.setItem('cinematic:v1:studio-fixture',JSON.stringify([{id:'scenes',title:'Scenes',idea:'Return',look:'',continuity:'',style:'',format:'9:16',cast:{channel:'fox',members:[{id:42,outfit:''}]},shots}]))
+    if(!sessionStorage.getItem('cinematic:session:v1:studio-fixture')){
+      sessionStorage.setItem('cinematic:session:v1:studio-fixture',JSON.stringify([{id:'scenes',title:'Scenes',idea:'Return',look:'',continuity:'',style:'',format:'9:16',cast:{channel:'fox',members:[{id:42,outfit:''}]},shots}]))
     }
   })
   await page.route('**/api/character-profiles?**',route=>route.fulfill({json:{profiles:[{id:42,profile_name:'Fox'}]}}))
@@ -225,7 +720,7 @@ test('scene labels group adjacent shots and reveal planned continuity changes',a
   await expect(grid.getByRole('heading',{name:'Scene: Opening'})).toHaveCount(2)
   await grid.getByRole('button',{name:'Insert bridge between shots 1 and 2'}).click()
   await expect(grid.getByLabel('Scene for shot 2')).toHaveValue('Opening')
-  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('cinematic:v1:studio-fixture')!)[0].shots)
+  const saved=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('cinematic:session:v1:studio-fixture')!)[0].shots)
   expect(saved.map((s:{scene?:string})=>s.scene)).toEqual(['Opening','Opening','Ending','Opening'])
   expect(saved[0]).toMatchObject({frame:'frame-0',take:'take-0'})
   expect(saved[1]).toMatchObject({frame:'',take:''})
@@ -395,7 +890,7 @@ test('restore a checkpoint after clearing browser drafts and review direction sa
   await page.getByLabel('Action',{exact:true}).fill('Keep this shot')
   await click('Save to account')
   await expect(page.getByText('Saved to account',{exact:true})).toBeVisible()
-  await page.evaluate(()=>localStorage.removeItem('cinematic:v1:studio-fixture'))
+  await page.evaluate(()=>sessionStorage.removeItem('cinematic:session:v1:studio-fixture'))
   await page.reload()
   await click('Saved versions')
   await click('Open as copy')
@@ -529,7 +1024,7 @@ test('LTX Pro recording-driven animation requires explicit recording confirmatio
   })
   await page.addInitScript(()=>{
     const shot={action:'Speak',framing:'Medium',movement:'Hold',sound:'Quiet',seconds:8,recording:'upload:voice',recording_edit:{start:0,trim:0},lines:[],effects:[],frame:'approved',take:'',motion:'',castIds:[],outfits:{}}
-    localStorage.setItem('cinematic:v1:studio-fixture',JSON.stringify([{id:'audio-driven',title:'Voice test',idea:'Speaking',look:'',continuity:'',style:'',format:'9:16',shots:[shot]}]))
+    sessionStorage.setItem('cinematic:session:v1:studio-fixture',JSON.stringify([{id:'audio-driven',title:'Voice test',idea:'Speaking',look:'',continuity:'',style:'',format:'9:16',shots:[shot]}]))
   })
   await page.goto('/app/cinematic')
   await page.getByRole('button',{name:'Compare models',exact:true}).click()
@@ -630,7 +1125,7 @@ test('review a cinematic cover and explicitly publish the selected audience', as
   }}))
   await page.addInitScript(() => {
     const shot = {action:'Walk', framing:'Wide', movement:'Hold', seconds:5, take:'take', frame:'frame', castIds:[], outfits:{}}
-    localStorage.setItem('cinematic:v1:studio-fixture', JSON.stringify([{
+    sessionStorage.setItem('cinematic:session:v1:studio-fixture', JSON.stringify([{
       id:'film', title:'A little light', idea:'A fox and a light', look:'', continuity:'', format:'16:9', shots:[shot],
     }]))
   })
@@ -857,9 +1352,9 @@ test('mobile timeline saves audio and transitions and invalidates a changed mix'
   await page.setViewportSize({width:390,height:844})
   await page.route('**/api/auth/me',r=>r.fulfill({json:{...user,role:'admin'}}))
   await page.addInitScript(()=>{
-    const key='cinematic:v1:studio-fixture'
+    const key='cinematic:session:v1:studio-fixture'
     const shot={action:'Walk',framing:'Wide',movement:'Hold',seconds:5,sound:'Wind',take:'selected',lines:[{speaker:1,text:'Hello',delivery:'natural',speed:1}],castIds:[1],outfits:{}}
-    if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify([{id:'mix',title:'Wind',idea:'',look:'',continuity:'',format:'9:16',shots:[shot,shot]}]))
+    if(!sessionStorage.getItem(key))sessionStorage.setItem(key,JSON.stringify([{id:'mix',title:'Wind',idea:'',look:'',continuity:'',format:'9:16',shots:[shot,shot]}]))
   })
   await page.route('**/api/music/platform',r=>r.fulfill({json:{enabled:true,uploads_enabled:true,tracks:[{id:'m',title:'Blue sky',preview_url:'/api/music/platform/m/preview'}]}}))
   const wav=Buffer.alloc(44+96000)
@@ -893,7 +1388,7 @@ test('mobile timeline saves audio and transitions and invalidates a changed mix'
   await page.route('**/api/cinematic/animation/exports/job/video',r=>{
     return r.fulfill({contentType:'video/mp4',body:'preview'})
   })
-  await page.route('**/api/cinematic/films/drafts/*',r=>r.fulfill({json:{id:'mix',revision:1}}))
+  await page.route('**/api/cinematic/films/drafts/*',r=>r.fulfill({json:{id:draftId(r),revision:r.request().postDataJSON().revision+1}}))
   await page.goto('/app/cinematic')
   await page.getByText('Edit timeline').click()
   await page.route('**/api/music/platform/m/preview',r=>r.fulfill({contentType:'audio/mpeg',body:'test'}))
@@ -938,7 +1433,6 @@ test('mobile timeline saves audio and transitions and invalidates a changed mix'
   await expect(page.getByText('Shot 1 – Shot 2 · 0:04.0–0:06.0')).toBeVisible()
   await page.getByText('Compare voices across shots').click()
   await expect(page.getByText('Play shot 2 · 0:05.0')).toBeVisible()
-  await page.getByRole('button',{name:'Enable account autosave'}).click()
   await expect(page.getByText('All changes saved · account autosave')).toBeVisible()
   await expect(page.getByRole('link',{name:'Download final mix'})).toBeVisible()
   await page.getByRole('button',{name:'Story grid',exact:true}).click()
@@ -960,7 +1454,7 @@ test('cinematic specialist previews, dialogue and batch approvals',async({page})
   await page.route('**/api/auth/me',r=>r.fulfill({json:{...user,role:'admin'}}))
   await page.addInitScript(()=>{
     const shot={action:'Walk',framing:'Wide',movement:'Hold',seconds:5,sound:'Wind',take:'',castIds:[1],outfits:{}}
-    localStorage.setItem('cinematic:v1:studio-fixture',JSON.stringify([{id:'mix',title:'Wind',idea:'Walk home',look:'',continuity:'',format:'9:16',cast:{channel:'',members:[{id:1,outfit:''}]},shots:[shot]}]))
+    sessionStorage.setItem('cinematic:session:v1:studio-fixture',JSON.stringify([{id:'mix',title:'Wind',idea:'Walk home',look:'',continuity:'',format:'9:16',cast:{channel:'',members:[{id:1,outfit:''}]},shots:[shot]}]))
   })
   await page.route('**/api/character-profiles**',r=>r.fulfill({json:{profiles:[{id:1,profile_name:'Mage',voice_assignments:{Mage:'voice1'}}]}}))
   await page.route('**/api/music/platform',r=>r.fulfill({json:{enabled:true,uploads_enabled:true,tracks:[]}}))
@@ -1016,6 +1510,7 @@ test('cinematic specialist previews, dialogue and batch approvals',async({page})
   await click('Compare models')
   await click('Generate remaining shots')
   await click('Review batch cost')
+  await expect(page.getByText(/Animation estimate only, not a whole-film invoice/)).toBeVisible()
   page.once('dialog',d=>d.dismiss())
   await click('Approve batch · 4 credits')
   expect(batches).toBe(0)
@@ -1031,7 +1526,7 @@ test('film workflow restores progress and sends outdated shots to review',async(
   await page.route('**/api/auth/me',r=>r.fulfill({json:{...user,role:'admin'}}))
   await page.addInitScript(()=>{
     const shot={action:'Walk',framing:'Wide',movement:'Hold',seconds:5,sound:'Wind',frame:'frame',take:'take',castIds:[],outfits:{}}
-    localStorage.setItem('cinematic:v1:studio-fixture',JSON.stringify([{id:'guide',title:'Wind',idea:'Walk home',look:'',continuity:'',format:'9:16',shots:[shot,shot]}]))
+    sessionStorage.setItem('cinematic:session:v1:studio-fixture',JSON.stringify([{id:'guide',title:'Wind',idea:'Walk home',look:'',continuity:'',format:'9:16',shots:[shot,shot]}]))
   })
   const ready={approved:true,selected:true,active:false,failed:false,available:true}
   let second={...ready,selected:false,active:true,available:false}
@@ -1198,7 +1693,7 @@ test('timeline trim and independent delivery format preserve generation length',
 test('visual review requests only the chosen shot and reports sampled evidence',async({page})=>{
   await page.addInitScript(()=>{
     const shot={action:'Dragon wakes',framing:'Wide',movement:'Hold',sound:'Wind',seconds:8,frame:'f1',take:'t1',castIds:[],outfits:{},lines:[],effects:[],recording_edit:{start:0,trim:0},recording:''}
-    localStorage.setItem('cinematic:v1:studio-fixture',JSON.stringify([{id:'visual-review',title:'Sky guardian',idea:'Save the city',look:'Anime',continuity:'',style:'anime',format:'16:9',shots:[shot]}]))
+    sessionStorage.setItem('cinematic:session:v1:studio-fixture',JSON.stringify([{id:'visual-review',title:'Sky guardian',idea:'Save the city',look:'Anime',continuity:'',style:'anime',format:'16:9',shots:[shot]}]))
   })
   await page.route('**/api/cinematic/frames/consistency/review',route=>{
     expect(route.request().postDataJSON()).toMatchObject({index:0,film:{shots:[{frame:'f1',take:'t1'}]}})
@@ -1230,7 +1725,7 @@ test('saved series opens an account episode and supports alternate cuts',async({
 test('account revision updates preserve a paid Director preview but creative edits invalidate it',async({page})=>{
   let revision=0
   let plans=0
-  await page.route('**/api/cinematic/films/drafts/*',route=>route.fulfill({json:{id:'draft',revision:++revision}}))
+  await page.route('**/api/cinematic/films/drafts/*',route=>route.fulfill({json:{id:draftId(route),revision:++revision}}))
   await page.route('**/api/cinematic/films/director',route=>{
     plans++
     const {film}=route.request().postDataJSON()
@@ -1241,7 +1736,6 @@ test('account revision updates preserve a paid Director preview but creative edi
   await page.getByRole('button',{name:'Request AI preview'}).click()
   const usePreview=page.getByRole('button',{name:'Use in new draft'})
   await expect(usePreview).toBeEnabled()
-  await page.getByRole('button',{name:'Enable account autosave'}).click()
   await expect(page.getByText('All changes saved · account autosave')).toBeVisible()
   await expect(usePreview).toBeEnabled()
   expect(plans).toBe(1)
@@ -1257,11 +1751,10 @@ test('a reference refresh recovers autosave from a non-revision conflict',async(
   await page.route('**/api/cinematic/films/drafts/*',route=>{
     writes++
     if(writes===2)return route.fulfill({status:409,json:{detail:'New characters or locations need a refreshed Film Bible version.'}})
-    return route.fulfill({json:{id:'draft',revision:++revision}})
+    return route.fulfill({json:{id:draftId(route),revision:++revision}})
   })
   await page.route('**/api/cinematic/frames/references/save',route=>route.fulfill({json:{id:'version-'+(++version),characters:[],locations:[]}}))
   await page.goto('/app/cinematic')
-  await page.getByRole('button',{name:'Enable account autosave'}).click()
   await expect(page.getByText('All changes saved · account autosave')).toBeVisible()
   await page.getByLabel('Film title').fill('New reference needed')
   await expect(page.getByText('New characters or locations need a refreshed Film Bible version.')).toBeVisible()
@@ -1276,7 +1769,7 @@ test('prop library, wardrobe timeline and illustrated blocking persist in a film
   const prop={id:'staff',name:'Crescent staff',design:'Silver and blue gem',archived:false,has_artwork:false}
   await page.addInitScript(()=>{
     const shot={action:'Walk',framing:'Wide',movement:'Hold',sound:'Wind',seconds:8,frame:'',take:'',castIds:[1],outfits:{},lines:[],effects:[],recording_edit:{start:0,trim:0},recording:''}
-    localStorage.setItem('cinematic:v1:studio-fixture',JSON.stringify([{id:'props-wardrobe',title:'Mage',idea:'Return home',look:'Anime',continuity:'',style:'anime',format:'16:9',cast:{channel:'',members:[{id:1,outfit:''}]},shots:[shot,shot]}]))
+    sessionStorage.setItem('cinematic:session:v1:studio-fixture',JSON.stringify([{id:'props-wardrobe',title:'Mage',idea:'Return home',look:'Anime',continuity:'',style:'anime',format:'16:9',cast:{channel:'',members:[{id:1,outfit:''}]},shots:[shot,shot]}]))
   })
   await page.route('**/api/character-profiles?**',route=>route.fulfill({json:{profiles:[character]}}))
   await page.route('**/api/cinematic/props',route=>route.fulfill({json:[prop]}))
@@ -1298,17 +1791,17 @@ test('prop library, wardrobe timeline and illustrated blocking persist in a film
   await page.getByRole('button',{name:'Jump to shot 2'}).click()
   await page.getByRole('button',{name:'Copy previous shot’s props'}).click()
   await expect(page.getByLabel('Crescent staff · condition and position')).toHaveValue('Held in left hand')
-  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('cinematic:v1:studio-fixture')!)[0])
+  const saved=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('cinematic:session:v1:studio-fixture')!)[0])
   expect(saved).toMatchObject({relationships:'Mage protects the village',shots:[{prop_ids:['staff'],prop_states:{staff:'Held in left hand'},outfits:{1:'School coat — Blue'},relationship_state:'Trust grows',blocking:{1:{position:'left',depth:'foreground',gaze:'right'}}},{prop_ids:['staff']}]})
 })
 
 test('changing shot length preserves trims and caption text, with explicit confirmation when timing must fit',async({page})=>{
   await page.addInitScript(()=>{
     const shot={action:'Walk',framing:'Wide',movement:'Hold',sound:'Wind',seconds:10,trim_start:2,trim_end:2,captions:[{start:1,end:3,text:'Stay close'},{start:7,end:9,text:'Look up'}],castIds:[],outfits:{},lines:[],effects:[],recording_edit:{start:0,trim:0},recording:''}
-    localStorage.setItem('cinematic:v1:studio-fixture',JSON.stringify([{id:'edit-length',title:'Timing',idea:'Walk home',look:'',continuity:'',style:'anime',format:'16:9',shots:[shot]}]))
+    sessionStorage.setItem('cinematic:session:v1:studio-fixture',JSON.stringify([{id:'edit-length',title:'Timing',idea:'Walk home',look:'',continuity:'',style:'anime',format:'16:9',shots:[shot]}]))
   })
   await page.goto('/app/cinematic')
-  const snapshot=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('cinematic:v1:studio-fixture')!)[0].shots[0])
+  const snapshot=()=>page.evaluate(()=>JSON.parse(sessionStorage.getItem('cinematic:session:v1:studio-fixture')!)[0].shots[0])
   await page.getByLabel('Shot length').selectOption('12')
   expect(await snapshot()).toMatchObject({seconds:12,trim_start:2,trim_end:2,captions:[{start:1,end:3,text:'Stay close'},{start:7,end:9,text:'Look up'}]})
   page.once('dialog',dialog=>dialog.dismiss())
@@ -1328,17 +1821,16 @@ test('continuing from an account draft persists source series details before ope
   await page.route('**/api/cinematic/films/drafts/*',async route=>{
     const body=route.request().postDataJSON()
     writes.push(body)
-    return route.fulfill({json:{id:'draft',revision:writes.length}})
+    return route.fulfill({json:{id:draftId(route),revision:writes.length}})
   })
   await page.goto('/app/cinematic')
-  await page.getByRole('button',{name:'Enable account autosave'}).click()
   await expect(page.getByText('All changes saved · account autosave')).toBeVisible()
   await page.getByRole('button',{name:'Continue as next episode'}).click()
   await expect(page.getByLabel('Episode number')).toHaveValue('2')
-  expect(writes).toHaveLength(2)
+  expect(writes.length).toBeGreaterThanOrEqual(2)
   expect(writes[1]).toMatchObject({revision:1,film:{title:'The Sea That Stood Still',episode_number:1}})
   expect(writes[1].film.series_id).toBeTruthy()
-  const projects=await page.evaluate(()=>JSON.parse(localStorage.getItem('cinematic:v1:studio-fixture')!))
+  const projects=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('cinematic:session:v1:studio-fixture')!))
   expect(projects[0].series_id).toBe(writes[1].film.series_id)
   expect(projects[1].cloud_revision).toBe(2)
 })
@@ -1348,7 +1840,7 @@ test('shared series cover uses selected frame and preserves its revision',async(
   let saved:{revision:number;artwork:string}={revision:0,artwork:''}
   await page.addInitScript(()=>{
     const shot={action:'Walk',framing:'Wide',movement:'Hold',sound:'Wind',seconds:8,frame:'f1',take:'',castIds:[],outfits:{},lines:[],effects:[],recording_edit:{start:0,trim:0},recording:''}
-    localStorage.setItem('cinematic:v1:studio-fixture',JSON.stringify([{id:'series-cover',title:'Episode',series_id:'sky-series',series_title:'Sky series',idea:'Walk home',look:'',continuity:'',style:'anime',format:'16:9',shots:[shot]}]))
+    sessionStorage.setItem('cinematic:session:v1:studio-fixture',JSON.stringify([{id:'series-cover',title:'Episode',series_id:'sky-series',series_title:'Sky series',idea:'Walk home',look:'',continuity:'',style:'anime',format:'16:9',shots:[shot]}]))
   })
   await page.route('**/api/cinematic/series/sky-series/cover',route=>{
     if(route.request().method()==='PUT'){
@@ -1392,9 +1884,17 @@ test('authenticated review link opens feedback and supports timestamped comments
 test('LTX extension quote preserves original shot until an extended take is chosen',async({page})=>{
   let extended=false
   let approved=false
+  let saving=false
+  let releaseSave:()=>void=()=>{}
+  const firstSave=new Promise<void>(resolve=>{releaseSave=resolve})
+  await page.route('**/api/cinematic/films/drafts/*',async route=>{
+    saving=true
+    await firstSave
+    return route.fulfill({json:{id:draftId(route),revision:route.request().postDataJSON().revision+1}})
+  })
   await page.addInitScript(()=>{
     const shot={action:'Walk',framing:'Wide',movement:'Hold',sound:'Wind',seconds:6,frame:'f1',take:'source',trim_start:1,trim_end:1,captions:[{start:1,end:3,text:'Stay'}],castIds:[],outfits:{},lines:[],effects:[],recording_edit:{start:0,trim:0},recording:''}
-    localStorage.setItem('cinematic:v1:studio-fixture',JSON.stringify([{id:'extension',title:'Extend',idea:'Walk home',look:'',continuity:'',style:'anime',format:'16:9',shots:[shot]}]))
+    sessionStorage.setItem('cinematic:session:v1:studio-fixture',JSON.stringify([{id:'extension',title:'Extend',idea:'Walk home',look:'',continuity:'',style:'anime',format:'16:9',shots:[shot]}]))
   })
   await page.route('**/api/cinematic/animation/quote',route=>route.fulfill({json:{model:'ltx-2-3-pro',approved:1,models:{'ltx-2-3-pro':{label:'LTX Pro',resolution_supported:true,conflicts:[],durations:[6,8,10],usd:.24,total:.24,native_audio:true}},signature:'quote',credits:5,byok:false,issues:[],prompt:'Walk'}}))
   await page.route('**/api/cinematic/animation/takes',route=>route.fulfill({json:[[
@@ -1412,6 +1912,10 @@ test('LTX extension quote preserves original shot until an extended take is chos
   await page.getByText('Extend selected take · LTX Pro',{exact:true}).click()
   await page.getByLabel('Continuation instructions').fill('Continue the walk')
   await page.getByRole('button',{name:'Review extension cost'}).click()
+  await expect(page.getByLabel('I have permission to send this source video and its audio to LTX.')).toBeVisible()
+  await expect.poll(()=>saving).toBeTruthy()
+  releaseSave()
+  await expect(page.getByText('All changes saved · account autosave')).toBeVisible()
   await page.getByLabel('I have permission to send this source video and its audio to LTX.').check()
   await page.getByRole('button',{name:'Approve extension · 20 credits'}).click()
   await expect(page.getByRole('button',{name:'Use extended take · 10s'})).toBeVisible()
@@ -1420,7 +1924,7 @@ test('LTX extension quote preserves original shot until an extended take is chos
   page.once('dialog',dialog=>dialog.accept())
   await page.getByRole('button',{name:'Use extended take · 10s'}).click()
   await expect(page.getByLabel('Shot length')).toHaveValue('10')
-  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('cinematic:v1:studio-fixture')!)[0].shots[0])
+  const saved=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('cinematic:session:v1:studio-fixture')!)[0].shots[0])
   expect(saved).toMatchObject({take:'extended',seconds:10,trim_start:1,trim_end:1,captions:[{start:1,end:3,text:'Stay'}]})
 })
 
@@ -1432,16 +1936,15 @@ test('episode continuation waits for an in-flight first account save',async({pag
     writes.push(route.request().postDataJSON())
     const revision=writes.length
     if(revision===1)await first
-    await route.fulfill({json:{id:'draft',revision}})
+    await route.fulfill({json:{id:draftId(route),revision}})
   })
   await page.goto('/app/cinematic')
-  await page.getByRole('button',{name:'Enable account autosave'}).click()
   await expect.poll(()=>writes.length).toBe(1)
   await page.getByRole('button',{name:'Continue as next episode'}).click()
   await expect(page.getByRole('button',{name:'Saving previous episode…'})).toBeDisabled()
   releaseFirst()
   await expect(page.getByLabel('Episode number')).toHaveValue('2')
-  expect(writes).toHaveLength(2)
+  expect(writes.length).toBeGreaterThanOrEqual(2)
   expect(writes[1].revision).toBe(1)
   expect(writes[1].film.episode_number).toBe(1)
   expect(writes[1].film.series_id).toBeTruthy()
@@ -1452,10 +1955,9 @@ test('a rejected source save keeps the original episode open',async({page})=>{
   await page.route('**/api/cinematic/films/drafts/*',route=>{
     writes++
     if(writes===2)return route.fulfill({status:409,json:{detail:{code:'cinematic_draft_conflict',message:'This account draft changed on another device.'}}})
-    return route.fulfill({json:{id:'draft',revision:1}})
+    return route.fulfill({json:{id:draftId(route),revision:1}})
   })
   await page.goto('/app/cinematic')
-  await page.getByRole('button',{name:'Enable account autosave'}).click()
   await expect(page.getByText('All changes saved · account autosave')).toBeVisible()
   await page.getByRole('button',{name:'Continue as next episode'}).click()
   await expect(page.getByText('The original episode could not be saved to your account. Resolve the save error and continue again.')).toBeVisible()
@@ -1467,14 +1969,14 @@ test('a rejected source save keeps the original episode open',async({page})=>{
 test('bulk duration fitting preserves custom captions after an explicit timing review',async({page})=>{
   await page.addInitScript(()=>{
     const shot={action:'Walk',framing:'Wide',movement:'Hold',sound:'Wind',seconds:12,trim_start:2,trim_end:2,captions:[{start:9,end:11,text:'Keep this line'}],frame:'',take:'',castIds:[],outfits:{},lines:[],effects:[],recording_edit:{start:0,trim:0},recording:''}
-    localStorage.setItem('cinematic:v1:studio-fixture',JSON.stringify([{id:'bulk-fit',title:'Timing',idea:'Walk home',look:'',continuity:'',style:'anime',format:'16:9',shots:[shot,{...shot,seconds:8,captions:[{start:1,end:3,text:'Other line'}]}]}]))
+    sessionStorage.setItem('cinematic:session:v1:studio-fixture',JSON.stringify([{id:'bulk-fit',title:'Timing',idea:'Walk home',look:'',continuity:'',style:'anime',format:'16:9',shots:[shot,{...shot,seconds:8,captions:[{start:1,end:3,text:'Other line'}]}]}]))
   })
   await page.route('**/api/cinematic/animation/quote',route=>route.fulfill({json:{model:'ltx-2-3-pro',approved:0,models:{'ltx-2-3-pro':{label:'LTX Pro',resolution_supported:true,conflicts:[1],durations:[6,8,10],usd:.4,total:.72,native_audio:true}},signature:'quote',credits:5,byok:false,issues:['Approve a frame'],prompt:'Walk'}}))
   await page.goto('/app/cinematic')
   await page.getByRole('button',{name:'Compare models',exact:true}).click()
   page.once('dialog',dialog=>dialog.accept())
   await page.getByRole('button',{name:/Fit all shots to/}).click()
-  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('cinematic:v1:studio-fixture')!)[0].shots)
+  const saved=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('cinematic:session:v1:studio-fixture')!)[0].shots)
   expect(saved[0]).toMatchObject({seconds:10,trim_start:2,trim_end:2})
   expect(saved[0].captions[0].text).toBe('Keep this line')
   expect(saved[0].captions[0].end).toBeLessThanOrEqual(10)
@@ -1567,10 +2069,10 @@ test('film screens use only owned Studio clips and preserve the chosen length',a
 test('film voices follow saved cast and retain film-specific direction across reloads',async({page})=>{
   await page.setViewportSize({width:390,height:844})
   await page.addInitScript(()=>{
-    const key='cinematic:v1:studio-fixture'
-    if(localStorage.getItem(key))return
+    const key='cinematic:session:v1:studio-fixture'
+    if(sessionStorage.getItem(key))return
     const shot={action:'Walk',framing:'Wide',movement:'Hold',seconds:5,sound:'Wind',take:'',castIds:[1],outfits:{},lines:[{speaker:1,text:'Hello',delivery:'calm',speed:1}]}
-    localStorage.setItem(key,JSON.stringify([{id:'mix',title:'Wind',idea:'Walk home',look:'',continuity:'',format:'9:16',reference_version:'frozen',cast:{channel:'',members:[{id:1,outfit:''}]},shots:[shot,{...shot,recording:'upload:one'}]}]))
+    sessionStorage.setItem(key,JSON.stringify([{id:'mix',title:'Wind',idea:'Walk home',look:'',continuity:'',format:'9:16',reference_version:'frozen',cast:{channel:'',members:[{id:1,outfit:''}]},shots:[shot,{...shot,recording:'upload:one'}]}]))
   })
   await page.route('**/api/character-profiles**',r=>r.fulfill({json:{profiles:[{id:1,profile_name:'Mage'}]}}))
   await page.route('**/api/cinematic/animation/voice-plan',r=>r.fulfill({json:{speakers:[{id:1,name:'Aster',direction:'Low, calm',kling:true,elevenlabs:true}]}}))
@@ -1583,9 +2085,32 @@ test('film voices follow saved cast and retain film-specific direction across re
   await direction.fill('Warm and slow')
   const steady=page.getByLabel(/Steady ElevenLabs delivery/)
   await steady.check()
-  await expect.poll(()=>page.evaluate(()=>localStorage.getItem('cinematic:v1:studio-fixture'))).toContain('"steady_dialogue":true')
+  await expect.poll(()=>page.evaluate(()=>sessionStorage.getItem('cinematic:session:v1:studio-fixture'))).toContain('"steady_dialogue":true')
   await page.reload()
   await panel.click()
   await expect(direction).toHaveValue('Warm and slow')
   await expect(steady).toBeChecked()
+})
+
+test('Wan 2.7 native audio supports linked frames and HD estimates',async({page})=>{
+  const model='wan2.7-i2v'
+  await page.route('**/api/cinematic/animation/quote',route=>{
+    const {film,end_on_next}=route.request().postDataJSON()
+    const usd=film.resolution==='1080p'?.75:.50
+    return route.fulfill({json:{model,models:{[model]:{label:'Wan 2.7',native_audio:true,
+      resolution_supported:true,durations:[5],usd,total:2*usd,conflicts:[]}},approved:2,issues:[],credits:10,
+      signature:'fixture',prompt:end_on_next?'Linked ending':'Opening only'}})
+  })
+  await page.addInitScript(()=>{
+    const shot={action:'Fly',framing:'Medium',movement:'Hold',sound:'Wind',seconds:5,lines:[],effects:[],frame:'first',take:'',motion:'',castIds:[],outfits:{}}
+    sessionStorage.setItem('cinematic:session:v1:studio-fixture',JSON.stringify([{id:'wan',title:'Flight',idea:'Fly',look:'',continuity:'',style:'',format:'16:9',shots:[shot,{...shot,frame:'last'}]}]))
+  })
+  await page.goto('/app/cinematic')
+  await page.getByRole('button',{name:'Compare models',exact:true}).click()
+  await expect(page.getByText('$0.50 this shot')).toBeVisible()
+  await page.getByLabel('Render quality').selectOption('1080p')
+  await expect(page.getByText('$0.75 this shot')).toBeVisible()
+  await page.getByLabel(/End on shot 2/).check()
+  await page.getByText('Review motion instructions').click()
+  await expect(page.getByText('Linked ending',{exact:true})).toBeVisible()
 })

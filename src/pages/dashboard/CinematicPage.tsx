@@ -16,16 +16,18 @@ import VisualBoard from './VisualBoard'
 import StoryGrid from './StoryGrid'
 import { Checkpoints, Director, FilmBible, AccountDraft } from './FilmTools'
 import {needsTimingAdjustment,resizeShot} from './shotTiming'
-import {sameFilmContent} from './filmInputs'
+import {sameFilmContent,filmContentKey} from './filmInputs'
 import { LocationLibrary, ShotLocation } from './CinematicLocations'
 import CinematicCast, { useLibrary, type FilmCast } from './CinematicCast'
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { Link,useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, Clapperboard, Plus, Trash2 } from 'lucide-react'
 import apiClient from '@api/client'
 import { PLAN_NAMES, upgradeHref } from '@lib/planBlock'
 import { useAuthStore } from '@store/auth'
+import {download} from './FilmHandoff'
+import {cinematicSessionKey,cinematicLegacyKey} from '@lib/cinematicDraftStorage'
 
 const demo = [
   ['An amber eye opens. A tiny mage appears in its reflection.', 'Extreme close-up', 'Slow push in', 'A single low breath'],
@@ -104,12 +106,12 @@ function project(template?:number) {
   return {
     id: crypto.randomUUID(), title: starter?.title ?? '', idea: starter?.idea ?? '',
     look: starter?.look ?? '', continuity: starter?.continuity ?? '', style: starter?.style ?? '',
-    format:'9:16', shots: starter ? starter.scenes.map(shot) : [shot()],
+    format:'9:16', native_audio:true, shots: starter ? starter.scenes.map(shot) : [shot()],
   }
 }
-export type Project = ReturnType<typeof project> & {steady_dialogue?:boolean;opening?:import('./FilmScreens').Screen|null;closing?:import('./FilmScreens').Screen|null;cloud_revision?:number;delivery_format?:""|"9:16"|"16:9";reframe?:"fit"|"fill";burn_captions?:boolean;series_id?:string;series_title?:string;episode_number?:number;previous_episode?:string;reference_version?:string;props?:string;relationships?:string;cast?:FilmCast;location?:string;music?:string;ambience?:string;ambience_db?:number;score_prompt?:string;native_audio?:boolean;music_db?:number;voice_db?:number;grade?:string;letterbox?:boolean;resolution?:'720p'|'1080p';ending?:'cut'|'fade'}
-const field = 'mt-1 w-full rounded-lg border border-neutral-300 bg-white p-2 text-sm text-neutral-900'
-const button = 'rounded-lg border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-40'
+export type Project = Omit<ReturnType<typeof project>,'native_audio'> & {steady_dialogue?:boolean;opening?:import('./FilmScreens').Screen|null;closing?:import('./FilmScreens').Screen|null;cloud_revision?:number;delivery_format?:""|"9:16"|"16:9";reframe?:"fit"|"fill";burn_captions?:boolean;series_id?:string;series_title?:string;episode_number?:number;previous_episode?:string;reference_version?:string;props?:string;relationships?:string;cast?:FilmCast;location?:string;music?:string;ambience?:string;ambience_db?:number;score_prompt?:string;native_audio?:boolean;music_db?:number;voice_db?:number;grade?:string;letterbox?:boolean;resolution?:'720p'|'1080p';ending?:'cut'|'fade'}
+const field = 'mt-1 min-h-11 w-full min-w-0 rounded-lg border border-neutral-300 bg-white p-2 text-sm text-neutral-900'
+const button = 'min-h-11 rounded-lg border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 focus-visible:ring-2 disabled:opacity-40'
 const time = (s:number) => [Math.floor(s/60),s%60].map(n=>String(n).padStart(2,'0')).join(':')
 type Genre={id:string;label:string;idea:string;look:string;continuity:string;style:string}
 type RenderStyleOption={id:string;label:string;hint:string}
@@ -169,7 +171,7 @@ function RenderStyle({film,edit}:{film:Project;edit:(patch:Partial<Project>)=>vo
 function PlanCard(){
   return <section className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-950">
     <h2 className="font-semibold">Plan your film free. Bring it to life on a paid plan.</h2>
-    <p className="mt-1">Story, characters, shots and timing save in this browser. Upgrade to create storyboard stills, use the AI Director and render video.</p>
+    <p className="mt-1">Story, characters, shots and timing save in this tab for this session. Download a storyboard before closing the tab or signing out. Upgrade to save account drafts, create storyboard stills, use the AI Director and render video.</p>
     <ul className="mt-2 list-disc space-y-1 pl-5">
       <li><strong>{PLAN_NAMES.starter}</strong>: AI Director, storyboard stills, timeline, export and publishing. Render with your own Kling or MiniMax key.</li>
       <li><strong>{PLAN_NAMES.pro}</strong> and above: rendering on our video models is included, paid from your credits.</li>
@@ -182,24 +184,59 @@ export default function CinematicPage() {
   const {hash}=useLocation()
   const review=new URLSearchParams(hash.replace(/^#/,'')).get('review')
   const owner = useAuthStore(s=>s.user?.id)
-  return owner ? review?<ReviewPage key={owner+':'+review} token={review}/>:<Editor key={owner} storage={'cinematic:v1:'+owner}/> : null
+  const verified = useAuthStore(s=>s.verifiedUserId)
+  if(owner&&verified!==owner)return <section role="status">Verifying your account before opening private drafts. <button onClick={()=>window.location.reload()}>Retry session verification</button></section>
+  return owner ? review?<ReviewPage key={owner+':'+review} token={review}/>:<Editor key={owner} storage={cinematicSessionKey(owner)} legacy={cinematicLegacyKey(owner)}/> : null
 }
 
-function Editor({storage}:{storage:string}) {
+function Editor({storage,legacy}:{storage:string;legacy:string}) {
   const access=useCinematicAccess()
   const studio=!!access?.studio
   const locked=!!access&&!access.studio
-  const [projects,setProjects] = useState<Project[]>(()=>{
+  const [initial] = useState(()=>{
+    let raw:string|null=null
     try {
-      const saved = JSON.parse(localStorage.getItem(storage) || '[]')
-      if (Array.isArray(saved) && saved.length && saved.every(p=>Array.isArray(p?.shots) && p.shots.length)) return saved
-    } catch { /* Storage may be unavailable in private browsing. */ }
-    return [project(0)]
+      raw=sessionStorage.getItem(storage)??localStorage.getItem(legacy)
+      const saved = JSON.parse(raw || '[]')
+      if (Array.isArray(saved) && saved.every(p=>typeof p?.id==='string'&&p.id&&typeof p.title==='string'&&
+          typeof p.idea==='string'&&typeof p.look==='string'&&typeof p.continuity==='string'&&
+          (p.format==='9:16'||p.format==='16:9')&&
+          Array.isArray(p.shots)&&p.shots.length&&p.shots.every((s:Project['shots'][number])=>
+            s&&typeof s.action==='string'&&typeof s.framing==='string'&&typeof s.movement==='string'&&
+            (s.sound===undefined||typeof s.sound==='string')&&Number.isInteger(s.seconds)&&s.seconds>=1&&s.seconds<=30))) {
+        return {projects:saved.length?saved.map(p=>({...p,shots:p.shots.map((s:Project['shots'][number])=>({...shot(),...s}))})):[project(0)],problem:'',raw:null}
+      }
+      return {projects:[project(0)],problem:'Browser drafts could not be read. Original browser data is protected from replacement.',raw}
+    } catch {
+      return {projects:[project(0)],problem:'Browser drafts could not be read. Download a recovery copy before closing this tab.',raw}
+    }
   })
+  const [projects,setProjects] = useState<Project[]>(initial.projects)
   const [index,select] = useState(0)
   const [storyView,setStoryView] = useState<'timeline'|'grid'>('timeline')
   const [gridUndo,setGridUndo] = useState<{draft:string;before:Project['shots'];after:Project['shots'];index:number}>()
-  const [failed,setFailed] = useState(false)
+  const [failed,setFailed] = useState(!!initial.problem)
+  const [storageMessage,setStorageMessage] = useState(initial.problem)
+  const [blocked,setBlocked] = useState(!!initial.problem)
+  const [originalData,setOriginalData] = useState(initial.raw)
+  const confirmed=useRef(new Map<string,string>())
+  useEffect(()=>{
+    const leaving=(event:Event)=>{
+      if(latest.current.some(p=>confirmed.current.get(p.id)!==filmContentKey(p))&&
+        !confirm('Sign-out clears browser draft copies. Some changes are not confirmed saved to your account. Cancel to download a recovery copy, or sign out and discard browser copies?'))event.preventDefault()
+    }
+    window.addEventListener('plotfinch:before-sign-out',leaving)
+    return ()=>window.removeEventListener('plotfinch:before-sign-out',leaving)
+  },[])
+  useEffect(()=>{
+    if(!failed)return
+    const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=''}
+    window.addEventListener('beforeunload',warn)
+    return ()=>window.removeEventListener('beforeunload',warn)
+  },[failed])
+  useEffect(()=>{
+    if(!initial.problem)writeBrowser(latest.current)
+  },[])
   const [showSavedSeries,setShowSavedSeries]=useState(false)
   const [openingEpisode,setOpeningEpisode]=useState(false)
   const [continuing,setContinuing]=useState(false)
@@ -227,8 +264,25 @@ function Editor({storage}:{storage:string}) {
   function save(next:Project[]) {
     latest.current=next
     setProjects(next)
-    try {localStorage.setItem(storage, JSON.stringify(next)); setFailed(false)}
-    catch {setFailed(true)}
+    writeBrowser(next)
+  }
+  function writeBrowser(next:Project[],replace=false) {
+    if(blocked&&!replace){setFailed(true);return}
+    try {
+      sessionStorage.setItem(storage, JSON.stringify(next))
+    }catch{
+      setFailed(true)
+      setStorageMessage('Browser recovery copy could not be saved. Keep this tab open until account saving is confirmed, or download a recovery copy.')
+      return
+    }
+    try{
+      localStorage.removeItem(legacy)
+    }catch{
+      setFailed(true)
+      setStorageMessage('Session recovery saved, but the old persistent browser draft could not be removed. Clear site data before sharing this browser.')
+      return
+    }
+    setFailed(false);setBlocked(false);setOriginalData(null)
   }
   function edit(changes:Partial<Project>) {
     if (changes.idea?.trim() && changes.idea !== current.idea) milestone('story_edited')
@@ -320,7 +374,8 @@ function Editor({storage}:{storage:string}) {
   return <GuideContext.Provider value={guide}><div className="app-page space-y-5 text-sm text-neutral-800">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div><h1 className="text-xl font-semibold">Cinematic Studio</h1>
-        <p className="text-neutral-600">Local autosave · Save a version to access it on other devices</p></div>
+        <p className="text-neutral-600">{studio?'Automatic account drafts + private session recovery':'Session drafts · Account saving on paid plans'}</p>
+        <p className="text-xs text-neutral-600">Browser recovery is for this tab only. Sign-out, account changes or closing the tab clear it. Confirm account saving or download a copy first. Downloads are private files; keep them secure.</p></div>
       <div className="flex flex-wrap gap-2">
         <select aria-label="Open draft" className={button+' max-w-52'} value={current.id} onChange={e=>{
           const chosen=projects.find(p=>p.id===e.target.value)!
@@ -352,12 +407,23 @@ function Editor({storage}:{storage:string}) {
         {seriesError&&<p role="alert" className="text-red-700">{seriesError}</p>}
         <p className="text-xs text-neutral-600">Save each episode to your account to reopen the series on other devices.</p>
       </section>
-      <AccountDraft key={"AccountDraft-"+current.id} film={current} flushRef={saveEpisodeRef}
+      {studio&&<AccountDraft key={"AccountDraft-"+current.id} film={current} autoSave flushRef={saveEpisodeRef}
+        saved={film=>confirmed.current.set(film.id,filmContentKey(film))}
         revision={cloud_revision=>save(latest.current.map(p=>p.id===current.id?{...p,cloud_revision}:p))}
         open={copy=>{save([copy,...latest.current.filter(p=>p.id!==copy.id)]);select(0)}}
-        duplicate={()=>openCopy(current)}/>
+        duplicate={()=>openCopy(current)}/>}
     </>}
-    {failed && <p role="alert">Browser storage unavailable. Changes will be lost on reload.</p>}
+    {failed && <section className="rounded-lg border border-amber-300 p-3 space-y-2" aria-label="Browser draft recovery">
+      <p role="alert">{storageMessage}</p>
+      <div className="flex flex-wrap gap-2">
+        <button className={button} onClick={()=>download(new Blob([JSON.stringify(latest.current)],{type:'application/json'}),'cinematic-browser-recovery.json')}>Download browser recovery copy</button>
+        {originalData!==null&&<button className={button} onClick={()=>download(new Blob([originalData],{type:'application/json'}),'cinematic-original-browser-data.json')}>Download unreadable browser data</button>}
+        <button className={button} onClick={()=>{
+          if(blocked&&!confirm('Replace unreadable browser data with the current films? Download the original data or a recovery copy first.'))return
+          writeBrowser(latest.current,true)
+        }}>Retry browser save</button>
+      </div>
+    </section>}
     <SampleFilms open={openCopy} studio={studio} locked={locked} first={projects.length===1 && current.title===starters[0].title}/>
     <details open={projects.length===1 && current.title===starters[0].title}>
       <summary className="cursor-pointer font-semibold">Start from a story <span className="ml-2 text-xs font-normal text-neutral-600">30 seconds · 6 shots · Opens a new draft</span></summary>

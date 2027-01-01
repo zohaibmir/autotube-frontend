@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import apiClient from '@api/client'
 import { useAuthStore } from '@store/auth'
-import type { Project } from './CinematicPage'
+import type {Project} from './CinematicPage'
+import {filmContentKey} from './filmInputs'
 
 const path='/api/cinematic/frames'
 const btn='rounded-lg border border-neutral-300 px-3 py-2 text-sm disabled:opacity-50 hover:bg-neutral-100'
@@ -87,13 +88,14 @@ function ReviewBoard({film,index,select,approve}:Props){
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
   const [playing,play]=useState(false)
-  const [ready,setReady]=useState<Project>()
+  const [ready,setReady]=useState('')
+  const content=filmContentKey(film)
   useEffect(()=>{
     play(false)
-    const timer=setTimeout(()=>setReady(film),250)
+    const timer=setTimeout(()=>setReady(content),250)
     return ()=>clearTimeout(timer)
-  },[film])
-  const review=useQuery({queryKey:['frame-review',owner,film],enabled:ready===film,retry:false,
+  },[content])
+  const review=useQuery({queryKey:['frame-review',owner,content],enabled:ready===content,retry:false,
     queryFn:async()=>{
       const {data}=await apiClient.post<Review>(path+'/review',film)
       if(data.shots?.length!==film.shots.length)throw Error()
@@ -117,7 +119,7 @@ function ReviewBoard({film,index,select,approve}:Props){
     const detail=(review.error as {response?:{data?:{detail?:unknown}}})?.response?.data?.detail
     return <div className="space-y-2"><p role="alert">{typeof detail==='string'?detail:'Artwork review is unavailable.'}</p><button className={btn} onClick={()=>review.refetch()}>Retry artwork review</button></div>
   }
-  if(!data||!row||ready!==film)return <p role="status">Checking storyboard references…</p>
+  if(!data||!row||ready!==content)return <p role="status">Checking storyboard references…</p>
   async function generate(){
     if(!data||!row||busy)return
     if(!confirm('Generate one image for '+data.credits+' credits? '+(data.byok?'Your OpenAI account will also be billed.':'')+' No video will be generated.'))return

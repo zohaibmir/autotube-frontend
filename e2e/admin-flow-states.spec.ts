@@ -344,12 +344,14 @@ test('admin can stage LTX defaults and compare prices across reload', async ({pa
   await page.route('**/api/admin/video-settings', route => {
     if(route.request().method()==='PUT') settings = route.request().postDataJSON()
     return route.fulfill({json:{settings, ltx_configured:false, prices:{
+      'wan2.7-i2v':{label:'Wan 2.7', estimates:[1,6,12,1.5,9,18].map(usd=>({usd,credits:10}))},
       'wan2.6-i2v-flash':{label:'Wan 2.6 Flash', estimates:[0.5,3,6].map(usd=>({usd,credits:10}))},
       'ltx-2-3-fast':{label:'LTX 2.3 Fast', estimates:[0.3,1.8,3.6,0.6,3.6,7.2].map(usd=>({usd,credits:10}))}
     }}})
   })
   await page.goto(BASE_URL+'/app/admin')
-  await page.getByLabel('Wan Flash access').selectOption('admin')
+  await page.getByLabel('Wan access').selectOption('admin')
+  await page.getByRole('combobox',{name:/Cinematic Studio/}).selectOption('wan2.7-i2v')
   await page.getByLabel('Kids stories').selectOption('wan2.6-i2v-flash')
   await expect(page.getByText('$6.00',{exact:true})).toBeVisible()
   await page.getByLabel('LTX Fast access').selectOption('admin')

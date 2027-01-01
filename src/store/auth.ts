@@ -7,6 +7,7 @@ import type { PurchaseIntent } from '@lib/purchaseIntent'
 
 interface AuthStore {
   user: User | null
+  verifiedUserId: string | null
   isLoading: boolean
   login: (email: string, password: string) => Promise<void>
   completeEntraLogin: (accessToken: string, refreshToken: string) => Promise<void>
@@ -41,16 +42,22 @@ function _toUser(u: any, fallback?: Partial<User>): User {
  * as role='user'/plan='free' until a full page reload re-ran syncSession().
  */
 async function _refreshFromMe(set: (partial: Partial<AuthStore>) => void, fallback?: Partial<User>) {
+  const requestOwner=tokenStore.getUser()?.id
   try {
     const { data } = await apiClient.get('/api/auth/me')
+    if(typeof data?.user_id!=='string'||!data.user_id.trim())throw new Error('Invalid session verification response')
     const user = _toUser({
       id: data.user_id, email: data.email, name: data.email, plan: data.plan, role: data.role,
     }, fallback)
+    const access=tokenStore.getAccess()
+    if(!access||tokenStore.getUser()?.id!==requestOwner)return
     useCreateStore.getState().setOwner(user.id)
     tokenStore.setUser(user as StoredUser)
-    set({ user })
+    tokenStore.verifyOwner(user.id,access)
+    set({ user, verifiedUserId:user.id })
   } catch {
     // Best effort - keep whatever user state was already set from login/signup.
+    console.warn('Unable to verify current account details. Retry session verification before opening private browser drafts.')
   }
 }
 
@@ -60,12 +67,14 @@ async function _startSession(set: (partial: Partial<AuthStore>) => void, data: a
   useCreateStore.getState().reset()
   useCreateStore.getState().setOwner(user.id)
   tokenStore.set(data.access_token, data.refresh_token, user as StoredUser)
-  set({ user })
+  tokenStore.verifyOwner(user.id,data.access_token)
+  set({ user, verifiedUserId:user.id })
   await _refreshFromMe(set, { created_at: user.created_at, ...fallback })
 }
 
 export const useAuthStore = create<AuthStore>((set) => ({
   user: null,
+  verifiedUserId: null,
   isLoading: false,
 
   login: async (email, password) => {
@@ -79,7 +88,7 @@ export const useAuthStore = create<AuthStore>((set) => ({
   },
 
   completeEntraLogin: async (accessToken, refreshToken) => {
-    set({ isLoading: true })
+    set({ isLoading: true, verifiedUserId:null })
     try {
       tokenStore.set(accessToken, refreshToken)
       await _refreshFromMe(set)
@@ -142,22 +151,28 @@ export const useAuthStore = create<AuthStore>((set) => ({
       current_password: currentPassword,
       new_password: newPassword,
     })
-    if (data.access_token) tokenStore.set(data.access_token, data.refresh_token)
+    if (data.access_token) {
+      const owner=tokenStore.getUser()?.id
+      const verified=!!owner&&tokenStore.isOwnerVerified(owner)
+      tokenStore.set(data.access_token, data.refresh_token)
+      if(owner&&verified)tokenStore.verifyOwner(owner,data.access_token)
+    }
   },
 
   logout: async () => {
     try { await apiClient.post('/api/auth/logout') } catch { /* best effort */ }
     useCreateStore.getState().reset()
     tokenStore.clear()
-    set({ user: null })
+    set({ user: null, verifiedUserId:null })
   },
 
   syncSession: async () => {
+    set({verifiedUserId:null})
     const stored = tokenStore.getUser()
     if (!tokenStore.hasToken()) {
-      const user = stored ? _toUser(stored) : null
-      useCreateStore.getState().setOwner(user?.id || '')
-      set({ user })
+      tokenStore.clear()
+      useCreateStore.getState().reset()
+      set({ user:null })
       return
     }
     // Rehydrate immediately from cache, then silently verify with /api/auth/me

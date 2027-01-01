@@ -6,7 +6,7 @@ import type {Project} from './CinematicPage'
 import {filmContentKey} from './filmInputs'
 
 const btn='rounded-lg border border-neutral-300 px-3 py-2 text-sm disabled:opacity-50'
-function download(data:Blob,name:string){
+export function download(data:Blob,name:string){
   const url=URL.createObjectURL(data);const link=document.createElement('a');link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),60000)
 }
 export function FilmHandoff({film}:{film:Project}){

@@ -25,7 +25,7 @@ export default function VideoSettings() {
   const data = query.data
   if (!data) return query.isError ? <button onClick={() => query.refetch()}>Retry loading video settings</button> : <p>Loading video settings…</p>
   const values = draft ?? data.settings
-  const allowed = (id: string) => id !== 'audio' && !(id === 'wan2.6-i2v-flash' && values.wan !== 'admin') && !(id === 'ltx-2-3-fast' && values.fast === 'off') && !(id === 'ltx-2-3-pro' && values.pro === 'off')
+  const allowed = (id: string) => id !== 'audio' && !(id.startsWith('wan') && values.wan === 'off') && !(id === 'ltx-2-3-fast' && values.fast === 'off') && !(id === 'ltx-2-3-pro' && values.pro === 'off')
   const conflict = ![values.songs, values.stories, values.cinematic].every(allowed)
   function change(patch: Partial<Settings>) {save.reset(); setDraft({...values, ...patch})}
   return <section className="app-surface p-5 space-y-4 text-sm text-neutral-800">
@@ -33,7 +33,7 @@ export default function VideoSettings() {
       <p className="text-neutral-600">Cinematic Studio uses these defaults for new test shots. Kids Studio settings remain in preview.</p></div>
     <VideoKeys />
     <fieldset disabled={save.isPending} className="grid gap-3 sm:grid-cols-3">
-      {(['fast','pro','wan'] as const).map(id => <label key={id}>{id === 'wan' ? 'Wan Flash' : id === 'fast' ? 'LTX Fast' : 'LTX Pro'} access
+      {(['fast','pro','wan'] as const).map(id => <label key={id}>{id === 'wan' ? 'Wan' : id === 'fast' ? 'LTX Fast' : 'LTX Pro'} access
         <select className={input} value={values[id]} onChange={e => change({[id]:e.target.value})}>
           <option value="off">Disabled</option><option value="admin">Admin pilot</option>
         </select></label>)}
@@ -41,10 +41,10 @@ export default function VideoSettings() {
       {(['songs','stories','cinematic'] as const).map((id,i) => <label key={id}>{['Kids songs','Kids stories','Cinematic Studio'][i]}
         <select className={input} value={values[id]} onChange={e => change({[id]:e.target.value})}>
           <option value="current">Keep current provider</option>
-          {Object.entries(data.prices).filter(([k]) => k !== 'audio').map(([k,p]) => <option key={k} value={k} disabled={!allowed(k)}>{p.label}</option>)}
+          {Object.entries(data.prices).filter(([k]) => k !== 'audio').map(([k,p]) => <option key={k} value={k} disabled={!allowed(k)||(id!=='cinematic'&&['wan2.6-i2v','wan2.7-i2v'].includes(k))}>{p.label}</option>)}
         </select></label>)}
     </fieldset>
-    <p className="text-neutral-600">Use Kling for assigned voices and separate cast images. LTX needs a composed image. Pro can follow a recording. Wan 2.6 Flash uses 2–15 second 720p shots with a matching first frame, with or without native sound.</p>
+    <p className="text-neutral-600">Use Kling for assigned voices and separate cast images. LTX needs a composed image. Pro can follow a recording. Wan supports 2–15 seconds at 720p or 1080p. Use 2.7 for linked endings, or Flash for lower-cost or silent shots.</p>
     <div className="flex flex-wrap gap-3 items-center"><strong>Video cost preview</strong>
       <select aria-label="Preview resolution" value={size} onChange={e=>setSize(Number(e.target.value))}><option value={0}>720p</option><option value={1}>1080p</option></select>
       <select aria-label="Preview duration" value={length} onChange={e=>setLength(Number(e.target.value))}>{[10,60,120].map((n,i)=><option value={i} key={n}>{n} seconds</option>)}</select>

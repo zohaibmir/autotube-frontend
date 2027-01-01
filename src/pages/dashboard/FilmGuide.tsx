@@ -3,6 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import apiClient from '@api/client'
 import { useAuthStore } from '@store/auth'
 import type { Project } from './CinematicPage'
+import {filmContentKey} from './filmInputs'
+import {FilmBudget} from './FilmBudget'
 
 type Step='story'|'cast'|'board'|'animation'|'audio'|'export'|'action'
 type Status={approved:boolean;selected:boolean;available:boolean;active:boolean;failed:boolean}
@@ -26,16 +28,17 @@ export function useGuidePanel(step:Step){
 export function useFilmGuide(film:Project,select:(i:number)=>void,pilot:boolean,locked=false){
   const owner=useAuthStore(s=>s.user?.id)
   const [request,jump]=useState<{step:Step;draft:string}>()
-  const [ready,setReady]=useState<Project>()
+  const [ready,setReady]=useState('')
+  const content=filmContentKey(film)
   const hasFrames=film.shots.some(s=>s.frame||s.take)
   useEffect(()=>{
     if(!pilot||!hasFrames)return
-    const timer=setTimeout(()=>setReady(film),400)
+    const timer=setTimeout(()=>setReady(content),400)
     return ()=>clearTimeout(timer)
-  },[film,pilot,hasFrames])
+  },[content,pilot,hasFrames])
   const progress=useQuery({
-    queryKey:['cinematic-animation',owner,'progress',film],
-    enabled:pilot&&hasFrames&&ready===film,retry:false,
+    queryKey:['cinematic-animation',owner,'progress',content],
+    enabled:pilot&&hasFrames&&ready===content,retry:false,
     queryFn:async()=>{
       const {data}=await apiClient.post<{shots:Status[]}>('/api/cinematic/animation/progress',film)
       if(!Array.isArray(data.shots)||data.shots.length!==film.shots.length)throw Error()
@@ -61,6 +64,7 @@ export function useFilmGuide(film:Project,select:(i:number)=>void,pilot:boolean,
 }
 
 export function FilmGuide({film,guide}:{film:Project;guide:ReturnType<typeof useFilmGuide>}){
+  const owner=useAuthStore(s=>s.user?.id)
   const {rows,go,pilot}=guide
   const shots=film.shots
   const blank=shots.findIndex(s=>!s.action.trim())
@@ -91,7 +95,7 @@ export function FilmGuide({film,guide}:{film:Project;guide:ReturnType<typeof use
         const current=next===step||(next==='action'&&step==='board')
         return <button key={step} aria-current={current?'step':undefined}
           onClick={()=>step==='board'&&blank>=0?go('action',blank):go(step,step==='board'?artwork:step==='animation'?selection:undefined)}
-          className={'rounded-lg border p-2 text-left focus-visible:ring-2 '+(current?'border-slate-900 bg-slate-900 text-white':'border-neutral-200 hover:bg-neutral-50')}>
+          className={'min-h-11 rounded-lg border p-2 text-left focus-visible:ring-2 '+(current?'border-slate-900 bg-slate-900 text-white':'border-neutral-200 hover:bg-neutral-50')}>
           <span className="block font-medium">{i+1} · {name}</span>
           <span className={'text-xs '+(current?'text-amber-200':'text-neutral-600')}>{status}</span>
         </button>
@@ -103,5 +107,6 @@ export function FilmGuide({film,guide}:{film:Project;guide:ReturnType<typeof use
       {guide.error?<button className="underline" onClick={()=>guide.retry()}>Retry checks</button>:
         <button className="font-semibold underline underline-offset-4" onClick={()=>go(next,target)}>{prompt}{target>=0?' · Shot '+(target+1):''} →</button>}
     </div>
+    <FilmBudget key={owner+':'+film.id} film={film} enabled={!!owner} activity={JSON.stringify(rows)}/>
   </nav>
 }

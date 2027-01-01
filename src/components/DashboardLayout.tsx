@@ -176,6 +176,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
   }
 
   const handleSignOut = async () => {
+    if(!window.dispatchEvent(new Event('plotfinch:before-sign-out',{cancelable:true})))return
     await logout()
     navigate('/login')
   }

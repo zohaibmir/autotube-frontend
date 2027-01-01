@@ -48,6 +48,10 @@ export default function SampleFilms({open,studio,locked,first}:{open:(p:Project)
     }})
   const remove=useMutation({mutationFn:async(id:string)=>apiClient.delete(path+'/'+id),
     onSuccess:(_,id)=>{if(watching?.id===id)watch(undefined);void cache.invalidateQueries({queryKey:['showcase']})}})
+  if(list.isError)return <section className="rounded-lg border p-3 space-y-2" aria-label="Sample films">
+    <p role="alert">Could not load sample films. Your current draft is unchanged.</p>
+    <button className={button} disabled={list.isFetching} onClick={()=>list.refetch()}>Retry sample films</button>
+  </section>
   if(!list.data?.length)return null
   return <details open={first||undefined}>
     <summary className="cursor-pointer font-semibold">Sample films <span className="ml-2 text-xs font-normal text-neutral-600">Made with Cinematic Studio · Watch one, then open it as your template</span></summary>

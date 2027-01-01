@@ -1,10 +1,11 @@
 import { useState, useRef, useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import apiClient from '@api/client'
+import apiClient, {accountRequest} from '@api/client'
 import { useAuthStore } from '@store/auth'
 import { useLibrary } from './CinematicCast'
 import type { Project } from './CinematicPage'
 import {filmContentKey,sameFilmContent} from './filmInputs'
+import {download} from './FilmHandoff'
 
 type Version = {id:string;title:string;created_at:string;channel_slug:string}
 type Board = Project['shots']
@@ -15,6 +16,7 @@ function message(e:unknown){
   const detail=(e as {response?:{data?:{detail?:unknown}}}).response?.data?.detail
   if(typeof detail==='string')return detail
   if(detail&&typeof detail==='object'&&'message' in detail&&typeof detail.message==='string')return detail.message
+  if(e instanceof Error && !('response' in e))return e.message
   return 'Unable to complete the request. Your local draft is unchanged.'
 }
 
@@ -79,7 +81,7 @@ export function Checkpoints({film,open}:{film:Project;open:(p:Project)=>void}){
 
 type LiveDraft = {id:string;title:string;revision:number;updated_at:string;series_id?:string;series_title?:string;episode_number?:number}
 
-export function AccountDraft({film,revision,open,duplicate,flushRef}:{film:Project;revision:(value:number)=>void;open:(film:Project)=>void;duplicate:()=>void;flushRef?:React.MutableRefObject<((film:Project)=>Promise<boolean>)|null>}){
+export function AccountDraft({film,autoSave=false,saved,revision,open,duplicate,flushRef}:{film:Project;autoSave?:boolean;saved?:(film:Project)=>void;revision:(value:number)=>void;open:(film:Project)=>void;duplicate:()=>void;flushRef?:React.MutableRefObject<((film:Project)=>Promise<boolean>)|null>}){
   const owner=useAuthStore(s=>s.user?.id)
   const cache=useQueryClient()
   const key=['cinematic-account-drafts',owner]
@@ -97,17 +99,21 @@ export function AccountDraft({film,revision,open,duplicate,flushRef}:{film:Proje
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[])
   const currentRevision=film.cloud_revision
   const content=filmContentKey(film)
-  const drafts=useQuery({queryKey:key,enabled:visible,retry:false,queryFn:async()=>(await apiClient.get<LiveDraft[]>(path+'/drafts')).data})
+  const drafts=useQuery({queryKey:key,enabled:visible,retry:false,queryFn:async()=>(await apiClient.get<LiveDraft[]>(path+'/drafts',accountRequest(owner))).data})
   async function write(current:Project):Promise<boolean>{
     const {cloud_revision:_,...snapshot}=current
     setBusy(true);setError('');setConflict(false)
     try{
-      const {data}=await apiClient.put<{id:string;revision:number}>(path+'/drafts/'+current.id,{film:snapshot,revision:lastRevision.current})
+      const {data}=await apiClient.put<{id:string;revision:number}>(path+'/drafts/'+current.id,{film:snapshot,revision:lastRevision.current},accountRequest(owner))
+      if(!data||data.id!==current.id||!Number.isInteger(data.revision)||data.revision!==lastRevision.current+1){
+        throw new Error('The account save could not be confirmed. Your edits are kept. Refresh account drafts before retrying.')
+      }
       lastRevision.current=data.revision
       if(!mounted.current)return false
       lastSaved.current=filmContentKey(current)
       failedContent.current=''
       latest.current.revision(data.revision)
+      saved?.(current)
       void cache.invalidateQueries({queryKey:key})
       return true
     }catch(e){if(mounted.current){failedContent.current=filmContentKey(current);setError(message(e));setConflict(draftConflict(e))}return false}
@@ -125,40 +131,50 @@ export function AccountDraft({film,revision,open,duplicate,flushRef}:{film:Proje
     flushRef.current=async(snapshot)=>{
       if(pending.current&&!(await pending.current))return false
       if(!mounted.current||conflict)return false
-      if(lastRevision.current===0&&snapshot.cloud_revision==null)return true
+      if(!autoSave&&lastRevision.current===0&&snapshot.cloud_revision==null)return true
       if(lastSaved.current===filmContentKey(snapshot))return true
       return saveAccount(snapshot)
     }
     return ()=>{flushRef.current=null}
-  },[flushRef,conflict])
+  },[flushRef,conflict,autoSave])
   useEffect(()=>{
-    if(currentRevision==null||busy||conflict||(error&&failedContent.current===content)||lastSaved.current===content)return
+    if((!autoSave&&currentRevision==null)||busy||conflict||(error&&failedContent.current===content)||lastSaved.current===content)return
     const timer=setTimeout(()=>void saveAccount(),1000)
     return ()=>clearTimeout(timer)
-  },[content,currentRevision,busy,error,conflict])
+  },[content,currentRevision,busy,error,conflict,autoSave])
   async function restore(id:string){
     if(!confirm('Open the account version? Save a copy first if you want to keep different local edits.'))return
+    const before=latest.current.film
     setBusy(true);setError('')
     try{
-      const {data}=await apiClient.get<{id:Project["id"];revision:number;film:Project}>(path+'/drafts/'+id)
+      const {data}=await apiClient.get<{id:Project["id"];revision:number;film:Project}>(path+'/drafts/'+id,accountRequest(owner))
       if(!mounted.current)return
+      if(!data?.film?.shots?.length||!Number.isInteger(data.revision)||data.revision<1||data.id!==id){
+        throw new Error('The account draft could not be verified. Your current edits are kept.')
+      }
+      if(!sameFilmContent(before,latest.current.film)){
+        setError('Your draft changed while opening the account version. Your edits are kept; try again.')
+        return
+      }
       const restored={...data.film,id:data.id,cloud_revision:data.revision}
       lastRevision.current=data.revision
       lastSaved.current=filmContentKey(restored)
       failedContent.current=''
       setConflict(false)
       latest.current.open(restored)
+      saved?.(restored)
     }catch(e){if(mounted.current)setError(message(e))}
     finally{if(mounted.current)setBusy(false)}
   }
   return <section aria-label="Account draft" className="space-y-2">
     <div className="flex flex-wrap gap-2 items-center">
-      <button className={button} disabled={busy||conflict} onClick={()=>void saveAccount()}>{busy?'Saving account draft…':currentRevision!=null?'Save account draft':'Enable account autosave'}</button>
+      <button className={button} disabled={busy||conflict} onClick={()=>void saveAccount()}>{busy?'Saving account draft…':autoSave||currentRevision!=null?'Save account draft':'Enable account autosave'}</button>
       <button className={button} aria-expanded={visible} onClick={()=>show(!visible)}>Account drafts</button>
-      <span className="text-xs text-neutral-600">{currentRevision!=null?(lastSaved.current===content?'All changes saved · account autosave':'Account autosave enabled'):'Save editable drafts across devices.'}</span>
+      <span role="status" className="text-xs text-neutral-600">{busy?'Saving changes to your account…':error?'Account save needs attention; your current edits are kept.':autoSave||currentRevision!=null?(lastSaved.current===content?'All changes saved · account autosave':'Account autosave enabled · changes pending'):'Save editable drafts across devices.'}</span>
     </div>
     {error&&<p role="alert" className="text-xs text-amber-900">{error}</p>}
-    {conflict&&<div className="flex gap-2 flex-wrap"><button className={button} onClick={()=>restore(film.id)}>Open latest account version</button><button className={button} onClick={duplicate}>Keep local edits as new film</button></div>}
+    <button className={button} onClick={()=>download(new Blob([JSON.stringify(film)],{type:'application/json'}),'cinematic-draft-recovery.json')}>Download draft recovery copy</button>
+    {error&&<div className="flex gap-2 flex-wrap">{conflict&&<button className={button} disabled={busy} onClick={()=>restore(film.id)}>Open latest account version</button>}<button className={button} onClick={duplicate}>Keep local edits as new film</button></div>}
     {visible&&<div className="app-surface space-y-2 p-3">
       {drafts.isError?<button className={button} onClick={()=>drafts.refetch()}>Retry account drafts</button>:drafts.isLoading?<p>Loading account drafts…</p>:
       (Array.isArray(drafts.data)?[...drafts.data].sort((a,b)=>(a.series_title??'').localeCompare(b.series_title??'')||(a.episode_number??1)-(b.episode_number??1)):[]).map(draft=><div key={draft.id} className="flex flex-wrap items-center justify-between gap-2 border-b py-2"><span>{draft.series_id&&<span className="block text-xs text-neutral-600">{draft.series_title} · Episode {draft.episode_number??1}</span>}{draft.title}</span><button className={button} disabled={busy} onClick={()=>restore(draft.id)}>Open account draft</button></div>)}

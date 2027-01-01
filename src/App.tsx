@@ -48,6 +48,22 @@ function App() {
       }
     }
     void syncSession()
+    const changed=async(event:StorageEvent)=>{
+      if(event.storageArea!==localStorage||!tokenStore.isSessionKey(event.key))return
+      try{
+        const {useAuthStore}=await import('@store/auth')
+        const owner=useAuthStore.getState().verifiedUserId
+        if(tokenStore.hasToken()&&owner&&tokenStore.getUser()?.id===owner&&tokenStore.isOwnerVerified(owner))return
+        useAuthStore.setState({user:null,verifiedUserId:null})
+        const {clearCinematicDrafts}=await import('@lib/cinematicDraftStorage')
+        if((!tokenStore.hasToken()||tokenStore.getUser()?.id!==owner)&&!clearCinematicDrafts())window.alert('Browser draft copies could not be cleared. Close this tab before sharing this browser.')
+        await syncSession()
+      }catch{
+        console.error('Unable to synchronize an account change. Reload and verify your current account.')
+      }
+    }
+    window.addEventListener('storage',changed)
+    return ()=>window.removeEventListener('storage',changed)
   }, [])
 
   return (
