@@ -1,7 +1,7 @@
 import {useMutation} from '@tanstack/react-query'
 import apiClient from '@api/client'
 import type {Project} from './CinematicPage'
-import {sameFilmContent} from './filmInputs'
+import {sameFilmCreativeContent} from './filmInputs'
 
 type Shot=Project['shots'][number]
 type Props={film:Project;index:number;mode:'next'|'motion';apply:(patch:Partial<Shot>)=>void}
@@ -17,7 +17,7 @@ export default function ShotSuggestion({film,index,mode,apply}:Props){
       throw new Error('Missing direction')
     }
   })
-  const item=sameFilmContent(suggestion.variables?.film,film)&&suggestion.variables?.index===index&&suggestion.variables?.mode===mode&&suggestion.data
+  const item=sameFilmCreativeContent(suggestion.variables?.film,film)&&suggestion.variables?.index===index&&suggestion.variables?.mode===mode&&suggestion.data
   const error=(suggestion.error as {response?:{data?:{detail?:unknown}}})?.response?.data?.detail
   return <div className="space-y-2 text-sm">
     <div className="flex flex-wrap items-center gap-2">

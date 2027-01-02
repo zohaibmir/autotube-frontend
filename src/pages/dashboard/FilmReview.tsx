@@ -1,9 +1,11 @@
 import {card} from './FilmScreens'
-import {useState} from 'react'
+import {useContext,useState} from 'react'
 import {useMutation} from '@tanstack/react-query'
 import apiClient from '@api/client'
 import type {Project} from './CinematicPage'
-import {filmContentKey} from './filmInputs'
+import {filmCreativeKey} from './filmInputs'
+import {GuideContext} from './FilmGuide'
+import {FilmBoundaryPreview} from './FilmBoundaryPreview'
 
 type Finding={shot:number;category:string;severity:'review'|'minor';observation:string;suggestion:string}
 type Review={opening_line?:string;caption_ideas?:{shot:number;text:string}[];summary:string;findings:Finding[];images?:string[]}
@@ -33,20 +35,23 @@ function DialogueGaps({film,select}:{film:Project;select:(index:number)=>void}){
 }
 
 export default function FilmReview({film,index,select,edit,visual=false}:{film:Project;edit?:(patch:Partial<Project>)=>void;index:number;select:(index:number)=>void;visual?:boolean}){
+  const guide=useContext(GuideContext)
   const [dismissed,setDismissed]=useState<number[]>([])
   const [ideas,setIdeas]=useState<Record<number,string>>({})
   const [opening,setOpening]=useState('')
-  const content=filmContentKey(film)
+  const content=filmCreativeKey(film)
   const snapshot=visual?JSON.stringify({film:JSON.parse(content),index}):content
-  const review=useMutation({mutationFn:async(value:string)=>{
+  const review=useMutation({mutationFn:async(request:{snapshot:string;fingerprint:string;index:number})=>{
     const path=visual?'/api/cinematic/frames/consistency/review':'/api/cinematic/films/story-review'
-    return (await apiClient.post<Review>(path,JSON.parse(value),{timeout:240000})).data
-  },onSuccess:result=>{
+    return (await apiClient.post<Review>(path,JSON.parse(request.snapshot),{timeout:240000})).data
+  },onSuccess:(result,request)=>{
+    guide.recordReview?.({fingerprint:request.fingerprint,kind:visual?'visual':'story',index:visual?request.index:-1,
+      summary:result.summary,findings:result.findings})
     setDismissed([])
     setIdeas(Object.fromEntries((result.caption_ideas??[]).map(i=>[i.shot,i.text])))
     setOpening(film.opening?'':result.opening_line??'')
   }})
-  const current=review.variables===snapshot
+  const current=review.variables?.snapshot===snapshot
   const data=current?review.data:undefined
   const ready=visual?!!film.shots[index]?.frame:!!film.idea.trim()&&film.shots.some(s=>s.action.trim())&&film.shots.length<=30
   return <section className="app-surface rounded-xl p-4 space-y-3" aria-label={visual?'Visual consistency review':'AI story review'}>
@@ -54,10 +59,11 @@ export default function FilmReview({film,index,select,edit,visual=false}:{film:P
       <div><h2 className="font-semibold">{visual?`Visual consistency · Shot ${index+1}`:'AI story review'}</h2>
         <p className="text-xs text-neutral-600">{visual?'Compare the previous take’s ending with this shot, its references and sampled frames.':'Review story, pacing, action handoffs and the ending before rendering.'}</p></div>
       <button className={button} disabled={!ready||review.isPending} onClick={()=>{
-        if(confirm('Run one AI review using your configured AI model? This uses utility credits or your own key.'))review.mutate(snapshot)
+        if(confirm('Run one AI review using your configured AI model? This uses utility credits or your own key.'))review.mutate({snapshot,fingerprint:content,index})
       }}>{review.isPending?'Reviewing…':data?'Review again':visual?'Review selected shot':'Review story'}</button>
     </div>
     {!visual&&<DialogueGaps film={film} select={select}/>}
+    {visual&&<FilmBoundaryPreview key={film.id+':'+index} film={film} index={index}/>}
     {review.isError&&current&&<p role="alert" className="text-sm text-red-700">{typeof (review.error as any)?.response?.data?.detail==='string'?(review.error as any).response.data.detail:'Review failed. Check your AI model settings and selected assets.'}</p>}
     {review.data&&!current&&<p className="text-xs text-amber-800">The draft changed. Run a fresh review when ready.</p>}
     {data&&<div className="space-y-2">
@@ -82,7 +88,11 @@ export default function FilmReview({film,index,select,edit,visual=false}:{film:P
       {data.findings.map((item,i)=>dismissed.includes(i)?null:<article key={i} className="rounded-lg border p-3 space-y-1">
         <div className="flex flex-wrap justify-between gap-2"><strong>{item.category} · {item.shot?`Shot ${item.shot}`:'Whole story'}</strong><span className="text-xs text-amber-800">{item.severity==='review'?'Review suggested':'Minor detail'}</span></div>
         <p>{item.observation}</p><p className="text-neutral-700">{item.suggestion}</p>
+        {visual&&/identity|character|wardrobe|costume|outfit/i.test(item.category)&&<p className="rounded bg-neutral-50 p-2 text-xs">
+          Verify this observation in the retained boundary and playback first. Confirm any costume change is intentional. Choose an existing usable take or trim only an unwanted edge before requesting a paid repair. For a confirmed interior defect, quote picture-only repair for the smallest affected interval; keep the original and its audio.
+        </p>}
         <div className="flex gap-2">{item.shot>0&&item.shot<=film.shots.length&&<button className={button} onClick={()=>select(item.shot-1)}>Open shot</button>}<button className={button} onClick={()=>setDismissed(old=>[...old,i])}>Dismiss</button></div>
+        {visual&&item.shot>0&&item.shot<=film.shots.length&&<button className={button+' min-h-11'} onClick={()=>guide.go('animation',item.shot-1)}>Review takes and repair options</button>}
       </article>)}
       {dismissed.length>0&&<button className={button} onClick={()=>setDismissed([])}>Show dismissed findings</button>}
     </div>}

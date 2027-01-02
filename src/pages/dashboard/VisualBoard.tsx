@@ -4,7 +4,8 @@ import { useQuery } from '@tanstack/react-query'
 import apiClient from '@api/client'
 import { useAuthStore } from '@store/auth'
 import type {Project} from './CinematicPage'
-import {filmContentKey} from './filmInputs'
+import {filmCreativeKey} from './filmInputs'
+import {plannedBoundaryChanges} from './FilmHealth'
 
 const path='/api/cinematic/frames'
 const btn='rounded-lg border border-neutral-300 px-3 py-2 text-sm disabled:opacity-50 hover:bg-neutral-100'
@@ -89,7 +90,7 @@ function ReviewBoard({film,index,select,approve}:Props){
   const [error,setError]=useState('')
   const [playing,play]=useState(false)
   const [ready,setReady]=useState('')
-  const content=filmContentKey(film)
+  const content=filmCreativeKey(film)
   useEffect(()=>{
     play(false)
     const timer=setTimeout(()=>setReady(content),250)
@@ -151,13 +152,7 @@ function ReviewBoard({film,index,select,approve}:Props){
   const previous=film.shots[index-1]
   const prior=data.shots[index-1]
   const priorId=prior?.approved?previous?.frame:prior?.takes[0]
-  const changes:string[]=[]
-  if(previous){
-    if((previous.location||film.location)!==(shot.location||film.location))changes.push('Location')
-    const before=previous.castIds??[], now=shot.castIds??[]
-    if(before.some(id=>!now.includes(id))||now.some(id=>!before.includes(id)))changes.push('Cast')
-    if(now.some(id=>before.includes(id)&&previous.outfits?.[id]!==shot.outfits?.[id]))changes.push('Outfit override')
-  }
+  const changes=plannedBoundaryChanges(film,index)
   const jump=(i:number)=>{play(false);select(i)}
   return <>
     <div className="flex flex-wrap gap-3 items-center">

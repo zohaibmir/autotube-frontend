@@ -4,7 +4,7 @@ import apiClient, {accountRequest} from '@api/client'
 import { useAuthStore } from '@store/auth'
 import { useLibrary } from './CinematicCast'
 import type { Project } from './CinematicPage'
-import {filmContentKey,sameFilmContent} from './filmInputs'
+import {filmContentKey,sameFilmContent,sameFilmCreativeContent} from './filmInputs'
 import {download} from './FilmHandoff'
 
 type Version = {id:string;title:string;created_at:string;channel_slug:string}
@@ -226,7 +226,7 @@ export function Director({film,open}:{film:Project;open:(p:Project)=>void}){
   const [skip,setSkip]=useState<number[]>([])
   const library=useLibrary(film.cast?.channel??'')
   const refine=mode!=='new'
-  const stale=preview&&!sameFilmContent(preview.base,film)
+  const stale=preview&&!sameFilmCreativeContent(preview.base,film)
   async function direct(){
     setBusy(true);setError('')
     try {

@@ -1,18 +1,24 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import apiClient from '@api/client'
 import { useAuthStore } from '@store/auth'
 import type { Project } from './CinematicPage'
-import {filmContentKey} from './filmInputs'
+import {filmCreativeKey,filmExportKey} from './filmInputs'
 import {FilmBudget} from './FilmBudget'
+import {FilmHealth,type ReviewEvidence,type InspectionEvidence,type ExportIdentity} from './FilmHealth'
 
 type Step='story'|'cast'|'board'|'animation'|'audio'|'export'|'action'
 type Status={approved:boolean;selected:boolean;available:boolean;active:boolean;failed:boolean}
-type GuideState={
+export type GuideState={
   request?:{step:Step}
   go:(step:Step,index?:number)=>void
   rows?:Status[]
   pilot:boolean
+  reviews?:ReviewEvidence[]
+  inspection?:InspectionEvidence
+  recordReview?:(review:ReviewEvidence)=>void
+  recordInspection?:(inspection:InspectionEvidence)=>void
+  recordExport?:(identity:ExportIdentity)=>void
 }
 export const GuideContext=createContext<GuideState>({go:()=>{},pilot:false})
 
@@ -29,7 +35,21 @@ export function useFilmGuide(film:Project,select:(i:number)=>void,pilot:boolean,
   const owner=useAuthStore(s=>s.user?.id)
   const [request,jump]=useState<{step:Step;draft:string}>()
   const [ready,setReady]=useState('')
-  const content=filmContentKey(film)
+  const [reviews,setReviews]=useState<ReviewEvidence[]>([])
+  const [inspection,setInspection]=useState<InspectionEvidence>()
+  const [readyExport,recordExport]=useState<ExportIdentity>()
+  const exportContent=filmExportKey(film)
+  const currentExport=readyExport?.fingerprint===exportContent?readyExport:undefined
+  const inspectionTarget=useRef(currentExport)
+  inspectionTarget.current=currentExport
+  const recordReview=useCallback((review:ReviewEvidence)=>setReviews(old=>[
+    ...old.filter(r=>r.kind!==review.kind||r.index!==review.index),review,
+  ]),[])
+  const recordInspection=useCallback((evidence:InspectionEvidence)=>{
+    const target=inspectionTarget.current
+    if(target&&evidence.fingerprint===target.fingerprint&&evidence.exportId===target.exportId)setInspection(evidence)
+  },[])
+  const content=filmCreativeKey(film)
   const hasFrames=film.shots.some(s=>s.frame||s.take)
   useEffect(()=>{
     if(!pilot||!hasFrames)return
@@ -60,10 +80,13 @@ export function useFilmGuide(film:Project,select:(i:number)=>void,pilot:boolean,
     return ()=>cancelAnimationFrame(frame)
   },[request,film.id])
   return {request:request?.draft===film.id?request:undefined,go,pilot,locked,rows:progress.data,
-    checking:pilot&&hasFrames&&!progress.data&&!progress.isError,error:progress.isError,retry:progress.refetch}
+    checking:pilot&&hasFrames&&!progress.data&&!progress.isError,error:progress.isError,retry:progress.refetch,
+    reviews:reviews.filter(r=>r.fingerprint===content),
+    inspection:inspection?.fingerprint===exportContent&&inspection.exportId===currentExport?.exportId?inspection:undefined,
+    recordReview,recordInspection,recordExport}
 }
 
-export function FilmGuide({film,guide}:{film:Project;guide:ReturnType<typeof useFilmGuide>}){
+export function FilmGuide({film,guide,edit}:{film:Project;guide:ReturnType<typeof useFilmGuide>;edit:(patch:Partial<Project>)=>void}){
   const owner=useAuthStore(s=>s.user?.id)
   const {rows,go,pilot}=guide
   const shots=film.shots
@@ -107,6 +130,7 @@ export function FilmGuide({film,guide}:{film:Project;guide:ReturnType<typeof use
       {guide.error?<button className="underline" onClick={()=>guide.retry()}>Retry checks</button>:
         <button className="font-semibold underline underline-offset-4" onClick={()=>go(next,target)}>{prompt}{target>=0?' · Shot '+(target+1):''} →</button>}
     </div>
-    <FilmBudget key={owner+':'+film.id} film={film} enabled={!!owner} activity={JSON.stringify(rows)}/>
+    <FilmBudget key={owner+':'+film.id} film={film} edit={edit} enabled={!!owner} activity={JSON.stringify(rows)}/>
+    <FilmHealth film={film} guide={guide}/>
   </nav>
 }

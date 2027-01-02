@@ -80,6 +80,129 @@ const filmEstimate={model:'wan2.6-i2v-flash',native_audio:true,seconds:30,render
 const projectSpend={actions:2,credits:17,platform_cost_estimate:.45,personal_key_actions:0,unpriced_actions:0,
   coverage:'Completed attributed actions only; previous work and invoices are not included.'}
 
+for(const width of [390,1440]){
+  test(`approved planning budget persists and alerts while collapsed at ${width}px`,async({page})=>{
+    await page.setViewportSize({width,height:900})
+    let spent=17
+    const saved:number[]=[]
+    await page.route('**/api/cinematic/animation/projects/*/costs',r=>r.fulfill({json:{...projectSpend,credits:spent}}))
+    await page.route('**/api/cinematic/animation/budget',r=>r.fulfill({json:filmEstimate}))
+    await page.route('**/api/cinematic/films/drafts/*',r=>{
+      const body=r.request().postDataJSON()
+      if(body.film.budget)saved.push(body.film.budget.credits)
+      return r.fulfill({json:{id:draftId(r),revision:body.revision+1}})
+    })
+    await page.goto('/app/cinematic')
+    await page.getByRole('button',{name:'Plan whole-film budget'}).click()
+    await expect(page.getByLabel('Recorded project spend')).toContainText('17 recorded credits')
+    const input=page.getByLabel('Total project budget (credits)')
+    await input.fill('1.5')
+    await expect(page.getByRole('button',{name:'Approve total credit budget'})).toBeDisabled()
+    await input.fill('40')
+    await page.getByRole('button',{name:'Approve total credit budget'}).click()
+    const baseline=page.getByLabel('Approved planning budget')
+    await expect(baseline).toContainText('40 approved total project credits')
+    await expect(baseline).toContainText('23 credits remaining')
+    await page.getByRole('button',{name:'Calculate film estimate'}).click()
+    await expect(baseline).toContainText('19 credits above your planning budget')
+    await expect(page.getByLabel('Whole-film estimate')).toContainText('42 estimated credits')
+    await expect.poll(()=>saved.includes(40)).toBe(true)
+    await page.getByRole('button',{name:'Plan whole-film budget'}).click()
+    spent=45
+    await expect(baseline).toContainText('exceeds your approved planning budget by 5 credits',{timeout:10000})
+    await page.reload()
+    await expect(baseline).toContainText('40 approved total project credits')
+    await expect(baseline).toContainText('0 credits remaining')
+    if(width===1440){
+      const original=await page.getByLabel('Open draft').inputValue()
+      await page.getByRole('button',{name:'Create series from this film',exact:true}).click()
+      await page.getByRole('button',{name:'Create alternate cut',exact:true}).click()
+      await expect(baseline).toHaveCount(0)
+      await page.getByLabel('Open draft').selectOption(original)
+      await expect(baseline).toContainText('40 approved total project credits')
+      await page.getByRole('button',{name:'Continue as next episode',exact:true}).click()
+      await expect(baseline).toHaveCount(0)
+      const drafts=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('cinematic:session:v1:studio-fixture')!) as {id:string;budget:{credits:number}|null}[])
+      expect(drafts.find(p=>p.id===original)?.budget?.credits).toBe(40)
+    }
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true)
+  })
+}
+
+test('approved budget does not present stale spending as verified after an outage',async({page})=>{
+  let unavailable=false
+  await page.route('**/api/cinematic/animation/projects/*/costs',r=>unavailable?
+    r.fulfill({status:503,json:{detail:'Spending unavailable'}}):r.fulfill({json:projectSpend}))
+  await page.goto('/app/cinematic')
+  await page.getByRole('button',{name:'Plan whole-film budget'}).click()
+  await expect(page.getByLabel('Recorded project spend')).toContainText('17 recorded credits')
+  await page.getByLabel('Total project budget (credits)').fill('40')
+  await page.getByRole('button',{name:'Approve total credit budget'}).click()
+  unavailable=true
+  await page.getByRole('button',{name:'Refresh recorded spend'}).click()
+  const baseline=page.getByLabel('Approved planning budget')
+  await expect(baseline).toContainText('Budget status could not be verified')
+  await expect(baseline).not.toContainText('credits remaining')
+  await expect(page.getByRole('button',{name:'Approve total credit budget'})).toBeDisabled()
+})
+
+test('film health treats saved IDs and native dialogue as unverified evidence',async({page})=>{
+  await page.addInitScript(()=>{
+    const first={action:'Walk',framing:'Wide',movement:'Hold',sound:'Wind',seconds:5,frame:'f1',take:'t1',end_state:'At the bridge'}
+    const second={...first,frame:'f2',take:'t2',start_state:'At the tower',castIds:[9]}
+    sessionStorage.setItem('cinematic:session:v1:studio-fixture',JSON.stringify([{id:'health',title:'Journey',idea:'Return',look:'',continuity:'',format:'16:9',shots:[first,second]}]))
+  })
+  await page.route('**/api/cinematic/animation/progress',r=>r.fulfill({status:503,json:{detail:'Unavailable'}}))
+  await page.goto('/app/cinematic')
+  await page.locator('summary').filter({hasText:'Film health'}).click()
+  const health=page.getByRole('region',{name:'Film health'})
+  await expect(health).toContainText('Saved frame IDs are not verified approvals')
+  await expect(health).toContainText('Saved take IDs are not proof')
+  await expect(health).toContainText('Shot 2 references a character outside this film cast')
+  await expect(health).toContainText('different handoff text')
+  await expect(health).toContainText('Dialogue and audio · not checked')
+  await expect(health).toContainText('Generator-native audio is planned by default')
+  await expect(health).toContainText('No current finished-export scan')
+  await health.getByRole('button',{name:'Review selected takes'}).click()
+  await expect(page.getByRole('heading',{name:'Animation · Shot 1 · 5s',exact:true})).toBeVisible()
+  await expect(page.getByRole('button',{name:'Close comparison',exact:true})).toBeVisible()
+})
+
+for(const width of [390,1440]){
+  test(`free retained boundary comparison shows both shots and rejects stale images at ${width}px`,async({page})=>{
+    await page.setViewportSize({width,height:900})
+    await page.addInitScript(()=>{
+      const first={action:'Walk',framing:'Wide',movement:'Hold',sound:'Wind',seconds:5,frame:'f1',take:'t1',trim_end:1}
+      const second={...first,frame:'f2',take:'t2',trim_end:0,trim_start:2}
+      sessionStorage.setItem('cinematic:session:v1:studio-fixture',JSON.stringify([{id:'boundary',title:'Journey',idea:'Return',look:'',continuity:'',format:'16:9',shots:[first,second]}]))
+    })
+    const jpeg=await page.evaluate(()=>{
+      const canvas=document.createElement('canvas');canvas.width=2;canvas.height=2
+      return canvas.toDataURL('image/jpeg').split(',')[1]
+    })
+    let previews=0
+    await page.route('**/api/cinematic/animation/boundaries',r=>{
+      previews++
+      expect(r.request().postDataJSON()).toMatchObject({index:1,film:{shots:[{take:'t1',trim_end:1},{take:'t2',trim_start:2}]}})
+      return r.fulfill({json:{previous:{shot:1,seconds:3.9,jpeg},current:{shot:2,seconds:2,jpeg}}})
+    })
+    await page.goto('/app/cinematic')
+    await page.getByRole('button',{name:'Jump to shot 2',exact:true}).click()
+    const comparison=page.getByRole('region',{name:'Shot boundary comparison'})
+    await comparison.getByRole('button',{name:'Compare retained boundary · free'}).click()
+    await expect(comparison.getByRole('img',{name:'Shot 1 retained ending'})).toBeVisible()
+    await expect(comparison.getByRole('img',{name:'Shot 2 retained opening'})).toBeVisible()
+    expect(await comparison.getByRole('img').evaluateAll(images=>images.every(i=>(i as HTMLImageElement).naturalWidth>0))).toBe(true)
+    await page.getByLabel('Action',{exact:true}).fill('Turn back')
+    await expect(comparison).toContainText('Compare again before using the old images')
+    await expect(comparison.getByRole('img')).toHaveCount(0)
+    expect(previews).toBe(1)
+    const takes=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('cinematic:session:v1:studio-fixture')!)[0].shots.map((s:{take:string})=>s.take))
+    expect(takes).toEqual(['t1','t2'])
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true)
+  })
+}
+
 for(const oldStatus of [200,401]){
   test(`same-customer token rotation preserves an in-flight ${oldStatus} request`,async({page})=>{
     let slow:Route|undefined
@@ -249,6 +372,37 @@ test('Film Bible saves references and Director plans an exact two minute cut',as
   await expect(page.getByText('Storyboard · 15 shots · 02:00')).toBeVisible()
   await page.getByRole('button',{name:'Story grid',exact:true}).click()
   await expect(page.getByRole('region',{name:'Story grid'}).getByLabel('Opening state')).toHaveValue('Standing')
+})
+
+test('Director preview survives budget-only edits but rejects creative edits',async({page})=>{
+  let pending:Route|undefined
+  let requests=0
+  let board:unknown
+  await page.route('**/api/cinematic/films/director',route=>{
+    requests++;pending=route;board=route.request().postDataJSON().film.shots
+  })
+  await page.route('**/api/cinematic/animation/projects/*/costs',r=>r.fulfill({json:projectSpend}))
+  await page.route('**/api/cinematic/animation/budget',r=>r.fulfill({json:filmEstimate}))
+  await page.goto('/app/cinematic')
+  const original=await page.getByLabel('Action',{exact:true}).inputValue()
+  await page.getByText('AI Director · Plan or refine shots',{exact:true}).click()
+  await page.getByRole('button',{name:'Request AI preview',exact:true}).click()
+  await expect.poll(()=>!!pending).toBe(true)
+  await page.getByRole('button',{name:'Plan whole-film budget'}).click()
+  await page.getByLabel('Total project budget (credits)').fill('40')
+  await page.getByRole('button',{name:'Approve total credit budget'}).click()
+  await pending!.fulfill({json:{shots:board}})
+  const apply=page.getByRole('button',{name:'Use in new draft',exact:true})
+  await expect(apply).toBeEnabled()
+  await page.getByLabel('Total project budget (credits)').fill('50')
+  await page.getByRole('button',{name:'Approve total credit budget'}).click()
+  await expect(apply).toBeEnabled()
+  await expect(page.getByText('Your draft changed. Discard this preview to plan again.')).toHaveCount(0)
+  await page.getByLabel('Action',{exact:true}).fill('A genuinely different action')
+  await expect(apply).toBeDisabled()
+  await page.getByLabel('Action',{exact:true}).fill(original)
+  await expect(apply).toBeEnabled()
+  expect(requests).toBe(1)
 })
 
 test('account autosave preserves revisions and shows conflicts',async({page})=>{
@@ -515,7 +669,19 @@ test('a delayed account restore cannot overwrite edits made while loading',async
   expect(remote.title).toBe('Newer local edit')
 })
 
-for(const original of ['{broken customer data','{"unexpected":"shape"}']){
+for(const original of ['{broken customer data','{"unexpected":"shape"}',JSON.stringify([{
+  id:'invalid-budget',title:'Protected',idea:'Return',look:'',continuity:'',format:'16:9',
+  budget:{credits:{amount:40},approved_at:'2027-01-01T00:00:00Z'},
+  shots:[{action:'Walk',framing:'Wide',movement:'Hold',seconds:5}],
+}]),...[
+  {cast:{channel:'',members:{id:1}}},
+  {cast:{channel:'',members:[null]}},
+  {cast:{channel:'',members:[{id:1,outfit:{name:'armor'}}]}},
+  {shots:[{action:'Walk',framing:'Wide',movement:'Hold',seconds:5,lines:{text:'Stay'}}]},
+  {shots:[{action:'Walk',framing:'Wide',movement:'Hold',seconds:5,lines:[{speaker:1,text:null}]}]},
+  {shots:[{action:'Walk',framing:'Wide',movement:'Hold',seconds:5,castIds:'one'}]},
+].map(extra=>JSON.stringify([{id:'malformed-nested',title:'Protected',idea:'Return',look:'',continuity:'',
+  format:'16:9',shots:[{action:'Walk',framing:'Wide',movement:'Hold',seconds:5}],...extra}]))]){
   test(`unreadable browser data is protected and downloadable: ${original}`,async({page})=>{
     await page.addInitScript(raw=>{
       if(!sessionStorage.getItem('cinematic:session:v1:studio-fixture'))sessionStorage.setItem('cinematic:session:v1:studio-fixture',raw)
@@ -539,6 +705,27 @@ for(const original of ['{broken customer data','{"unexpected":"shape"}']){
     await expect(page.getByLabel('Film title')).toHaveValue('Recovered working draft')
   })
 }
+
+test('valid legacy browser cast and dialogue recover with safe defaults',async({page})=>{
+  const errors:string[]=[]
+  page.on('pageerror',error=>errors.push(error.message))
+  await page.addInitScript(()=>{
+    sessionStorage.setItem('cinematic:session:v1:studio-fixture',JSON.stringify([{
+      id:'legacy-cast-film',title:'Legacy dialogue',idea:'A handoff',look:'',continuity:'',format:'16:9',
+      cast:{members:[{id:1}]},legacy_note:'Preserve this',
+      shots:[{action:'Walk',framing:'Wide',movement:'Hold',seconds:5,lines:[{speaker:1,text:'Stay.'}]}],
+    }]))
+  })
+  await page.goto('/app/cinematic')
+  await expect(page.getByLabel('Film title')).toHaveValue('Legacy dialogue')
+  await expect(page.getByLabel('Line 1',{exact:true})).toHaveValue('Stay.')
+  await expect(page.getByLabel('Delivery 1',{exact:true})).toHaveValue('natural')
+  await expect(page.getByRole('region',{name:'Browser draft recovery'})).toHaveCount(0)
+  const saved=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('cinematic:session:v1:studio-fixture')!)[0])
+  expect(saved).toMatchObject({legacy_note:'Preserve this',cast:{channel:'',members:[{id:1,outfit:''}]},
+    shots:[{lines:[{speaker:1,text:'Stay.',speed:1,delivery:'natural'}]}]})
+  expect(errors).toEqual([])
+})
 
 for(const error of ['QuotaExceededError','SecurityError']){
   test(`browser ${error} preserves edits with export and retry`,async({page})=>{
@@ -1349,6 +1536,7 @@ test.describe('cinematic scheduling timezone', () => {
 })
 
 test('mobile timeline saves audio and transitions and invalidates a changed mix',async({page})=>{
+  test.setTimeout(60_000)
   await page.setViewportSize({width:390,height:844})
   await page.route('**/api/auth/me',r=>r.fulfill({json:{...user,role:'admin'}}))
   await page.addInitScript(()=>{
@@ -1431,6 +1619,8 @@ test('mobile timeline saves audio and transitions and invalidates a changed mix'
   }}))
   await page.getByText('Scan finished film').click()
   await expect(page.getByText('Shot 1 – Shot 2 · 0:04.0–0:06.0')).toBeVisible()
+  await page.locator('summary').filter({hasText:'Film health'}).click()
+  await expect(page.getByRole('region',{name:'Film health'})).toContainText('1080 × 1920; audio present; 1 technical findings')
   await page.getByText('Compare voices across shots').click()
   await expect(page.getByText('Play shot 2 · 0:05.0')).toBeVisible()
   await expect(page.getByText('All changes saved · account autosave')).toBeVisible()
@@ -1438,8 +1628,11 @@ test('mobile timeline saves audio and transitions and invalidates a changed mix'
   await page.getByRole('button',{name:'Story grid',exact:true}).click()
   await page.getByLabel('Scene for shot 1').fill('Opening')
   await expect(page.getByRole('link',{name:'Download final mix'})).toBeVisible()
+  await expect(page.getByRole('region',{name:'Film health'})).toContainText('1080 × 1920; audio present; 1 technical findings')
+  await expect(page.getByText('Shot 1 – Shot 2 · 0:04.0–0:06.0')).toBeVisible()
   await page.getByLabel('Keep original take audio').uncheck()
   await expect(page.getByRole('link',{name:'Download final mix'})).toHaveCount(0)
+  await expect(page.getByRole('region',{name:'Film health'})).toContainText('No current finished-export scan')
   await page.getByText('Preview film · No credits').click()
   await expect(page.getByRole('link',{name:'Download final mix'})).toBeVisible()
   expect(modes).toEqual([true,false])
@@ -1447,6 +1640,56 @@ test('mobile timeline saves audio and transitions and invalidates a changed mix'
   await page.getByLabel('Music level').press('ArrowRight')
   await expect(page.getByRole('link',{name:'Download final mix'})).toHaveCount(0)
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(391)
+})
+
+test('inspection identity survives budget edits and rejects late reports for another export',async({page})=>{
+  let exports=0
+  let scans=0
+  let delayed:Route|undefined
+  await page.addInitScript(()=>{
+    sessionStorage.setItem('cinematic:session:v1:studio-fixture',JSON.stringify([{
+      id:'inspection-film',title:'Inspection',idea:'A handoff',look:'',continuity:'',format:'16:9',
+      shots:[{action:'Walk',framing:'Wide',movement:'Hold',seconds:5,frame:'frame',take:'take'}],
+    }]))
+  })
+  await page.route('**/api/cinematic/animation/exports',r=>r.fulfill({json:{id:'export-'+(++exports),status:'ready',progress:100}}))
+  await page.route('**/api/cinematic/animation/exports/*/video',r=>r.fulfill({contentType:'video/mp4',body:'preview'}))
+  const first={duration:5,width:1920,height:1080,has_audio:true,issues:[]}
+  const second={...first,width:1280,height:720}
+  await page.route('**/api/cinematic/animation/exports/export-1/inspect',r=>{
+    scans++
+    if(scans===1)return r.fulfill({json:first})
+    delayed=r
+  })
+  await page.route('**/api/cinematic/animation/exports/export-2/inspect',r=>r.fulfill({json:second}))
+  await page.route('**/api/cinematic/animation/projects/*/costs',r=>r.fulfill({json:projectSpend}))
+  await page.route('**/api/cinematic/animation/budget',r=>r.fulfill({json:filmEstimate}))
+  await page.goto('/app/cinematic')
+  await page.getByRole('button',{name:'Edit timeline',exact:true}).click()
+  await page.getByRole('button',{name:'Preview film · No credits',exact:true}).click()
+  await page.getByRole('button',{name:'Scan finished film',exact:true}).click()
+  await page.locator('summary').filter({hasText:'Film health'}).click()
+  const health=page.getByRole('region',{name:'Film health'})
+  await expect(health).toContainText('1920 × 1080; audio present; 0 technical findings')
+  await page.getByRole('button',{name:'Plan whole-film budget'}).click()
+  await page.getByLabel('Total project budget (credits)').fill('40')
+  await page.getByRole('button',{name:'Approve total credit budget'}).click()
+  await expect(health).toContainText('1920 × 1080; audio present; 0 technical findings')
+  await expect(page.getByRole('button',{name:'Check again',exact:true})).toBeVisible()
+  await page.getByRole('button',{name:'Check again',exact:true}).click()
+  await expect.poll(()=>!!delayed).toBe(true)
+  await page.getByRole('button',{name:'Preview film · No credits',exact:true}).click()
+  await expect(page.getByRole('button',{name:'Scan finished film',exact:true})).toBeVisible()
+  await expect(health).toContainText('No current finished-export scan')
+  await page.getByRole('button',{name:'Scan finished film',exact:true}).click()
+  await expect(health).toContainText('1280 × 720; audio present; 0 technical findings')
+  const returned=page.waitForResponse(r=>r.url().endsWith('/exports/export-1/inspect'))
+  await delayed!.fulfill({json:{...first,width:640,height:360}})
+  await (await returned).finished()
+  await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))))
+  await expect(health).toContainText('1280 × 720; audio present; 0 technical findings')
+  expect(exports).toBe(2)
+  expect(scans).toBe(2)
 })
 
 test('cinematic specialist previews, dialogue and batch approvals',async({page})=>{
@@ -1547,7 +1790,7 @@ test('film workflow restores progress and sends outdated shots to review',async(
   await expect(page.locator('#film-export')).toBeFocused()
   second={...ready,approved:false,selected:false,available:false}
   await page.reload()
-  await guide.getByText(/Review opening frame/).click()
+  await guide.getByRole('button',{name:/Review opening frame/}).click()
   await expect(page.getByText('Close artwork')).toBeVisible()
   await guide.getByText(/2 · Characters/).click()
   await expect(page.getByText('Close library')).toBeVisible()
@@ -1704,6 +1947,12 @@ test('visual review requests only the chosen shot and reports sampled evidence',
   await page.getByRole('button',{name:'Review selected shot'}).click()
   await expect(page.getByText('Scarf colour changes')).toBeVisible()
   await expect(page.getByText('Reviewed Selected opening frame · Take middle')).toBeVisible()
+  await expect(page.getByText('Verify this observation in the retained boundary and playback first')).toBeVisible()
+  await page.locator('summary').filter({hasText:'Film health'}).click()
+  const health=page.getByRole('region',{name:'Film health'})
+  await expect(health).toContainText('1 shots visually reviewed; 1 suggestions reported')
+  await page.getByLabel('Action',{exact:true}).fill('Dragon sleeps')
+  await expect(health).toContainText('No current AI review evidence')
 })
 
 test('saved series opens an account episode and supports alternate cuts',async({page})=>{

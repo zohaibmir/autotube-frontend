@@ -20,6 +20,7 @@ import {sameFilmContent,filmContentKey} from './filmInputs'
 import { LocationLibrary, ShotLocation } from './CinematicLocations'
 import CinematicCast, { useLibrary, type FilmCast } from './CinematicCast'
 import { useState, useRef, useEffect } from 'react'
+import { z } from 'zod'
 import { Link,useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, Clapperboard, Plus, Trash2 } from 'lucide-react'
@@ -109,8 +110,12 @@ function project(template?:number) {
     format:'9:16', native_audio:true, shots: starter ? starter.scenes.map(shot) : [shot()],
   }
 }
-export type Project = Omit<ReturnType<typeof project>,'native_audio'> & {steady_dialogue?:boolean;opening?:import('./FilmScreens').Screen|null;closing?:import('./FilmScreens').Screen|null;cloud_revision?:number;delivery_format?:""|"9:16"|"16:9";reframe?:"fit"|"fill";burn_captions?:boolean;series_id?:string;series_title?:string;episode_number?:number;previous_episode?:string;reference_version?:string;props?:string;relationships?:string;cast?:FilmCast;location?:string;music?:string;ambience?:string;ambience_db?:number;score_prompt?:string;native_audio?:boolean;music_db?:number;voice_db?:number;grade?:string;letterbox?:boolean;resolution?:'720p'|'1080p';ending?:'cut'|'fade'}
 const field = 'mt-1 min-h-11 w-full min-w-0 rounded-lg border border-neutral-300 bg-white p-2 text-sm text-neutral-900'
+export type Project = Omit<ReturnType<typeof project>,'native_audio'|'id'> & {
+  id:string
+  budget?:{credits:number;approved_at:string}|null
+  steady_dialogue?:boolean;opening?:import('./FilmScreens').Screen|null;closing?:import('./FilmScreens').Screen|null;cloud_revision?:number;delivery_format?:""|"9:16"|"16:9";reframe?:"fit"|"fill";burn_captions?:boolean;series_id?:string;series_title?:string;episode_number?:number;previous_episode?:string;reference_version?:string;props?:string;relationships?:string;cast?:FilmCast;location?:string;music?:string;ambience?:string;ambience_db?:number;score_prompt?:string;native_audio?:boolean;music_db?:number;voice_db?:number;grade?:string;letterbox?:boolean;resolution?:'720p'|'1080p';ending?:'cut'|'fade'
+}
 const button = 'min-h-11 rounded-lg border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 focus-visible:ring-2 disabled:opacity-40'
 const time = (s:number) => [Math.floor(s/60),s%60].map(n=>String(n).padStart(2,'0')).join(':')
 type Genre={id:string;label:string;idea:string;look:string;continuity:string;style:string}
@@ -180,6 +185,54 @@ function PlanCard(){
   </section>
 }
 
+const finite=z.number().finite()
+const identifier=finite.int().safe().nonnegative()
+const audioEdit=z.object({start:finite.nonnegative(),trim:finite.nonnegative(),length:finite.positive().nullable().optional()}).passthrough()
+const savedShot=z.object({
+  action:z.string(),framing:z.string(),movement:z.string(),seconds:finite.int().min(1).max(30),
+  scene:z.string().default(''),start_state:z.string().default(''),end_state:z.string().default(''),
+  relationship_state:z.string().default(''),motion:z.string().default(''),sound:z.string().default(''),
+  lens:z.string().default(''),lighting:z.string().default(''),focus:z.string().default(''),
+  frame:z.string().default(''),take:z.string().default(''),location:z.string().default(''),
+  recording:z.string().default(''),transition:z.string().default('cut'),
+  audio_driven:z.boolean().default(false),kling_refs:z.boolean().default(false),
+  castIds:z.array(identifier).default([]),outfits:z.record(z.string()).default({}),
+  prop_ids:z.array(z.string()).default([]),prop_states:z.record(z.string()).default({}),
+  blocking:z.record(z.object({position:z.enum(['left','center','right']),
+    depth:z.enum(['foreground','middle','background']),gaze:z.enum(['left','right','camera','away',''])}).passthrough()).default({}),
+  lines:z.array(z.object({speaker:identifier,text:z.string(),delivery:z.string().default('natural'),
+    speed:finite.positive().default(1),start:finite.nonnegative().nullable().optional()}).passthrough()).default([]),
+  captions:z.array(z.object({start:finite.nonnegative(),end:finite.nonnegative(),text:z.string()}).passthrough())
+    .nullable().default(null),
+  effects:z.array(audioEdit.extend({asset:z.string(),db:finite})).default([]),
+  recording_edit:audioEdit.default({start:0,trim:0}),
+  trim_start:finite.nonnegative().default(0),trim_end:finite.nonnegative().default(0),
+  reframe_x:finite.min(0).max(100).default(50),reframe_y:finite.min(0).max(100).default(50),
+}).passthrough()
+const savedScreen=z.object({kind:z.enum(['card','library','plotfinch']),seconds:finite.int().min(1).max(30),
+  title:z.string().default(''),line:z.string().default(''),asset:z.string().default(''),
+  theme:z.enum(['cinematic','anime','fantasy','kids','minimal']).default('cinematic')}).passthrough()
+const savedProjects=z.array(z.object({
+  id:z.string().min(1),title:z.string(),idea:z.string(),look:z.string(),continuity:z.string(),
+  style:z.string().default(''),format:z.enum(['9:16','16:9']),shots:z.array(savedShot).min(1),
+  cast:z.object({channel:z.string().default(''),members:z.array(z.object({
+    id:identifier,outfit:z.string().default(''),voice_direction:z.string().optional(),
+  }).passthrough())}).passthrough().optional(),
+  budget:z.object({credits:identifier.max(1_000_000_000),
+    approved_at:z.string().refine(value=>Number.isFinite(Date.parse(value)))}).passthrough().nullable().optional(),
+  opening:savedScreen.nullable().optional(),closing:savedScreen.nullable().optional(),
+  cloud_revision:identifier.optional(),episode_number:identifier.optional(),
+  delivery_format:z.enum(['','9:16','16:9']).optional(),reframe:z.enum(['fit','fill']).optional(),
+  resolution:z.enum(['720p','1080p']).optional(),ending:z.enum(['cut','fade']).optional(),
+  native_audio:z.boolean().optional(),steady_dialogue:z.boolean().optional(),
+  burn_captions:z.boolean().optional(),letterbox:z.boolean().optional(),
+  series_id:z.string().optional(),series_title:z.string().optional(),previous_episode:z.string().optional(),
+  reference_version:z.string().optional(),props:z.string().optional(),relationships:z.string().optional(),
+  location:z.string().optional(),music:z.string().optional(),ambience:z.string().optional(),
+  score_prompt:z.string().optional(),grade:z.string().optional(),
+  music_db:finite.optional(),voice_db:finite.optional(),ambience_db:finite.optional(),
+}).passthrough())
+
 export default function CinematicPage() {
   const {hash}=useLocation()
   const review=new URLSearchParams(hash.replace(/^#/,'')).get('review')
@@ -198,13 +251,9 @@ function Editor({storage,legacy}:{storage:string;legacy:string}) {
     try {
       raw=sessionStorage.getItem(storage)??localStorage.getItem(legacy)
       const saved = JSON.parse(raw || '[]')
-      if (Array.isArray(saved) && saved.every(p=>typeof p?.id==='string'&&p.id&&typeof p.title==='string'&&
-          typeof p.idea==='string'&&typeof p.look==='string'&&typeof p.continuity==='string'&&
-          (p.format==='9:16'||p.format==='16:9')&&
-          Array.isArray(p.shots)&&p.shots.length&&p.shots.every((s:Project['shots'][number])=>
-            s&&typeof s.action==='string'&&typeof s.framing==='string'&&typeof s.movement==='string'&&
-            (s.sound===undefined||typeof s.sound==='string')&&Number.isInteger(s.seconds)&&s.seconds>=1&&s.seconds<=30))) {
-        return {projects:saved.length?saved.map(p=>({...p,shots:p.shots.map((s:Project['shots'][number])=>({...shot(),...s}))})):[project(0)],problem:'',raw:null}
+      const parsed=savedProjects.safeParse(saved)
+      if (parsed.success) {
+        return {projects:parsed.data.length?parsed.data:[project(0)],problem:'',raw:null}
       }
       return {projects:[project(0)],problem:'Browser drafts could not be read. Original browser data is protected from replacement.',raw}
     } catch {
@@ -323,7 +372,7 @@ function Editor({storage,legacy}:{storage:string;legacy:string}) {
   }
   function openCopy(copy:Project) {
     const projects=latest.current
-    const next={...copy,id:crypto.randomUUID(),cloud_revision:undefined}
+    const next={...copy,id:crypto.randomUUID(),cloud_revision:undefined,budget:null}
     let n=2
     while(projects.some(p=>p.title===next.title))next.title=copy.title+' ('+(n++)+')'
     save([next,...projects]);select(0)
@@ -350,7 +399,7 @@ function Editor({storage,legacy}:{storage:string;legacy:string}) {
     const source={...current,series_id,series_title,episode_number:current.episode_number??1}
     const suffix=' · Episode '+episode_number
     const ending='\nContinue from the ending: '+(last.end_state||last.action)
-    const next={...source,previous_episode:current.id,episode_number,title:series_title.slice(0,200-suffix.length)+suffix,
+    const next={...source,budget:null,previous_episode:current.id,episode_number,title:series_title.slice(0,200-suffix.length)+suffix,
       idea:'Previous story: '+current.idea.slice(0,Math.max(0,6000-16-ending.length))+ending,
       location:last.location||current.location,
       shots:[{...shot(),seconds:last.seconds,scene:'Opening',start_state:last.end_state??'',castIds:last.castIds??[],
@@ -385,7 +434,7 @@ function Editor({storage,legacy}:{storage:string;legacy:string}) {
         <button className={button} disabled={continuing||!shots.some(s=>s.action.trim())||(current.episode_number??1)>=9999} onClick={()=>void continueEpisode()}>{continuing?'Saving previous episode…':'Continue as next episode'}</button>
       </div>
     </header>
-    <FilmGuide film={current} guide={guide}/>
+    <FilmGuide film={current} guide={guide} edit={edit}/>
     {locked&&<PlanCard/>}
     {!locked&&<>
       <Checkpoints key={"Checkpoints-"+current.id} film={current} open={openCopy}/>

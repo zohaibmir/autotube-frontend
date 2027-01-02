@@ -12,7 +12,7 @@ import { useAuthStore } from '@store/auth'
 import {useFilmVoices} from './FilmVoices'
 import { Picture } from './VisualBoard'
 import type { Project } from './CinematicPage'
-import {sameFilmContent} from './filmInputs'
+import {sameFilmCreativeContent,filmExportKey} from './filmInputs'
 import {ApplySeriesCover} from './SeriesCover'
 import {ReviewLinks} from './CinematicReviewLinks'
 import {FilmHandoff,TechnicalReview} from './FilmHandoff'
@@ -93,10 +93,8 @@ function Mixer({film,index,select,edit,update}:Props){
       }
     }
   })
-  const exportInputs=({cloud_revision:_revision,...project}:Project)=>JSON.stringify({
-    ...project,shots:project.shots.map(({scene:_scene,...shot})=>shot),
-  })
-  const current=!!preview.variables&&(preview.variables===film||exportInputs(preview.variables)===exportInputs(film))
+  const exportContent=filmExportKey(film)
+  const current=!!preview.variables&&(preview.variables===film||filmExportKey(preview.variables)===exportContent)
   useEffect(()=>{
     setPlaying(-1)
     if(!current||!preview.data){setUrl('');return}
@@ -110,6 +108,9 @@ function Mixer({film,index,select,edit,update}:Props){
   film.shots.forEach(s=>{starts.push(seconds+(film.opening?.seconds??0));seconds+=cutSeconds(s)})
   const total=seconds+extraTime(film)
   const guide=useContext(GuideContext)
+  useEffect(()=>{
+    if(current&&preview.data)guide.recordExport?.({fingerprint:exportContent,exportId:preview.data.id})
+  },[current,preview.data?.id,exportContent,guide.recordExport])
   const missing=film.shots.findIndex((s,i)=>!s.take||(guide.rows&&!guide.rows[i].selected))
   const tracks=catalogue.data?.enabled?catalogue.data.tracks:[]
   const assets=catalogue.data?.enabled&&catalogue.data.uploads_enabled?library.data?.assets??[]:[]
@@ -286,8 +287,8 @@ function Mixer({film,index,select,edit,update}:Props){
           video.scrollIntoView({block:'center'})
           void video.play().catch(()=>video.focus())
         }}/>
-      <ReviewLinks key={preview.data.id} exportId={preview.data.id}/>
-      <Publish key={preview.data.id} id={preview.data.id} film={film}/>
+      <ReviewLinks key={'reviews-'+preview.data.id} exportId={preview.data.id}/>
+      <Publish key={'publish-'+preview.data.id} id={preview.data.id} film={film}/>
       {admin&&<Feature key={'sample-'+preview.data.id} id={preview.data.id} film={film}/>}
     </>}
   </>
@@ -445,8 +446,8 @@ function SoundDirector({film,edit,seconds}:Pick<Props,'film'|'edit'>&{seconds:nu
         onClick={()=>suggest.mutate(film)}>{suggest.isPending?'Writing…':'Suggest music instructions'}</button>
       {(!film.idea.trim()||film.shots.length>30)&&<p>Suggestions need a story idea and up to 30 shots.</p>}
       {suggest.data&&<div className="rounded-lg bg-amber-50 p-3"><p>{suggest.data.score_prompt}</p>
-        {!sameFilmContent(suggest.variables,film)&&<p>Draft changed. Request a fresh suggestion.</p>}
-        <button disabled={!sameFilmContent(suggest.variables,film)} className="underline" onClick={()=>{edit({score_prompt:suggest.data.score_prompt});suggest.reset()}}>Use suggestion</button></div>}
+        {!sameFilmCreativeContent(suggest.variables,film)&&<p>Draft changed. Request a fresh suggestion.</p>}
+        <button disabled={!sameFilmCreativeContent(suggest.variables,film)} className="underline" onClick={()=>{edit({score_prompt:suggest.data.score_prompt});suggest.reset()}}>Use suggestion</button></div>}
       <label className="block">Music instructions<textarea className={input} rows={4} maxLength={1000} value={prompt} onChange={e=>edit({score_prompt:e.target.value})}/></label>
       <button className={btn} disabled={generate.isPending||prompt.trim().length<4||duration>180} onClick={()=>generate.mutate()}>
         {generate.isPending?'Preparing music…':'Check ElevenLabs cost · '+duration+'s'}</button>

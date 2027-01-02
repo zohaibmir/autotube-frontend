@@ -2,7 +2,7 @@ import {useState} from 'react'
 import {useMutation,useQueryClient} from '@tanstack/react-query'
 import apiClient from '@api/client'
 import {useAuthStore} from '@store/auth'
-import {filmContentKey} from './filmInputs'
+import {filmCreativeKey} from './filmInputs'
 import type {Project} from './CinematicPage'
 
 const path='/api/cinematic/animation/retake'
@@ -19,7 +19,7 @@ export default function RetakeControls({film,index,onCreated}:{film:Project;inde
   const [prompt,setPrompt]=useState('')
   const [rights,setRights]=useState(false)
   const body={film,index,start,length,mode,prompt}
-  const fingerprint=JSON.stringify({...body,film:filmContentKey(film)})
+  const fingerprint=JSON.stringify({...body,film:filmCreativeKey(film)})
   const quote=useMutation({mutationFn:async(value:{body:typeof body;fingerprint:string})=>(await apiClient.post<{credits:number;usd:number;byok:boolean;signature:string}>(path+'/quote',value.body)).data})
   const current=quote.variables?.fingerprint===fingerprint?quote.data:undefined
   const generate=useMutation({mutationFn:async(signature:string)=>apiClient.post<{id:string}>(path,{...body,signature,attempt:crypto.randomUUID(),rights_confirmed:true}),onSuccess:response=>{
@@ -48,7 +48,7 @@ export function ExtendControls({film,index,onCreated}:{film:Project;index:number
   const [prompt,setPrompt]=useState('')
   const [rights,setRights]=useState(false)
   const body={film,index,length,prompt}
-  const fingerprint=JSON.stringify({...body,film:filmContentKey(film)})
+  const fingerprint=JSON.stringify({...body,film:filmCreativeKey(film)})
   const quote=useMutation({mutationFn:async(value:{body:typeof body;fingerprint:string})=>(await apiClient.post<{credits:number;usd:number;byok:boolean;signature:string;extension:{context:number;length:number}}>('/api/cinematic/animation/extend/quote',value.body)).data})
   const current=quote.variables?.fingerprint===fingerprint?quote.data:undefined
   const generate=useMutation({mutationFn:async(signature:string)=>apiClient.post<{id:string}>('/api/cinematic/animation/extend',{...body,signature,attempt:crypto.randomUUID(),rights_confirmed:true}),onSuccess:response=>{

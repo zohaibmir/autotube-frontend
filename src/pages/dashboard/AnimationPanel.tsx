@@ -1,6 +1,6 @@
 import ShotSuggestion from './ShotSuggestion'
 import RetakeControls,{ExtendControls} from './RetakeControls'
-import {filmContentKey} from './filmInputs'
+import {filmCreativeKey} from './filmInputs'
 import { exportFilm } from './filmExport'
 import { useGuidePanel } from './FilmGuide'
 import { useEffect, useState } from 'react'
@@ -10,7 +10,7 @@ import apiClient from '@api/client'
 import { apiErrorMessage } from '@lib/apiError'
 import { useAuthStore } from '@store/auth'
 import type { Project } from './CinematicPage'
-import {sameFilmContent} from './filmInputs'
+import {sameFilmCreativeContent} from './filmInputs'
 
 const path='/api/cinematic/animation'
 const root='cinematic-animation'
@@ -148,7 +148,7 @@ export default function AnimationPanel({film,index,select,choose,update,edit,fit
   const [test,setTest]=useState('')
   const [showLegacy,setShowLegacy]=useState(false)
   const request={film,index,model,direction,end_on_next:endOnNext}
-  const fingerprint=JSON.stringify({...request,film:filmContentKey(film)})
+  const fingerprint=JSON.stringify({...request,film:filmCreativeKey(film)})
   useEffect(()=>{
     if(!open)return
     const timer=setTimeout(()=>setReady(fingerprint),350)
@@ -253,7 +253,7 @@ function TakeReview({film,index,select,choose,latest}:Omit<Props,'update'|'edit'
     mutationFn:async(id:string)=>(await apiClient.post<{status:string;moved:boolean}>(path+'/sample/'+id+'/resume')).data,
     onSettled:()=>cache.invalidateQueries({queryKey:[root,owner]}),
   })
-  const history=useQuery({queryKey:[root,owner,'takes',filmContentKey(film)],retry:false,
+  const history=useQuery({queryKey:[root,owner,'takes',filmCreativeKey(film)],retry:false,
     queryFn:async()=>(await apiClient.post<Take[][]>(path+'/takes',film)).data,
     refetchInterval:q=>q.state.data?.flat().some(t=>!['failed','ready'].includes(t.status))?5000:false})
   const mixed=!!film.music||!!film.ambience||film.shots.some(s=>s.recording||s.effects?.length)
@@ -345,7 +345,7 @@ function BatchReview({film,model}:{film:Project;model:string}){
   const done=progress.data?.filter(s=>s==='ready').length??0
   const failed=progress.data?.filter(s=>s==='failed').length??0
   const cancelled=progress.data?.filter(s=>s==='cancelled').length??0
-  const plan=sameFilmContent(quote.variables?.film,film)&&quote.variables?.model===model?quote.data:undefined
+  const plan=sameFilmCreativeContent(quote.variables?.film,film)&&quote.variables?.model===model?quote.data:undefined
   return <details className="rounded-lg border p-3">
     <summary className="cursor-pointer font-semibold">Generate remaining shots</summary>
     <div className="mt-3 space-y-3">
