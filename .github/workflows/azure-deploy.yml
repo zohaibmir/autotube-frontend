@@ -75,7 +75,8 @@ jobs:
           docker run --rm "$image" nginx -t
           az acr login --name "$ACR_NAME"
           docker push "$image"
-          az containerapp update -g "$AZURE_RESOURCE_GROUP" -n "$APP_NAME" --image "$image" -o none
+          az containerapp update -g "$AZURE_RESOURCE_GROUP" -n "$APP_NAME" --image "$image" \
+            --min-replicas 1 --max-replicas 2 -o none
           for attempt in $(seq 1 36); do
             read -r latest ready deployed < <(az containerapp show -g "$AZURE_RESOURCE_GROUP" -n "$APP_NAME" \
               --query '[[properties.latestRevisionName, properties.latestReadyRevisionName, properties.template.containers[0].image]]' -o tsv)
@@ -85,3 +86,8 @@ jobs:
           [[ -n "$latest" && "$latest" == "$ready" && "$deployed" == "$image" ]]
           host="$(az containerapp show -g "$AZURE_RESOURCE_GROUP" -n "$APP_NAME" --query properties.configuration.ingress.fqdn -o tsv)"
           curl --fail --retry 20 --retry-delay 5 --retry-all-errors "https://$host/app"
+          public_headers="$(curl --fail --silent --show-error --head "https://$host/")"
+          asset="$(curl --fail --silent --show-error "https://$host/" | grep -Eo '/assets/[^\" ]+\.js' | head -n 1)"
+          asset_headers="$(curl --fail --silent --show-error --head "https://$host$asset")"
+          grep -Fiq 'Cache-Control: public, max-age=0, s-maxage=300, must-revalidate' <<<"$public_headers"
+          grep -Fiq 'Cache-Control: public, max-age=31536000, immutable' <<<"$asset_headers"

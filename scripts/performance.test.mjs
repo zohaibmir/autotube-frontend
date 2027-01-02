@@ -1,11 +1,36 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { gzipSync } from 'node:zlib'
-import { mkdtemp, mkdir, rm, rmdir, unlink, writeFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { mkdtemp, mkdir, readFile, rm, rmdir, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createServer } from 'vite'
 import { assertPerformanceBudgets, measureInitialJs, PERFORMANCE_BUDGETS } from './performance-budget.mjs'
+
+test('container cache directives retain global headers and do not cache missing assets', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'plotfinch-package-test-'))
+  try {
+    await mkdir(path.join(root, 'public'))
+    await mkdir(path.join(root, 'deploy'))
+    await mkdir(path.join(root, 'dist'))
+    await writeFile(path.join(root, 'public/staticwebapp.config.json'), JSON.stringify({
+      globalHeaders: { 'X-Frame-Options': 'SAMEORIGIN' },
+      routes: [{ route: '/app', rewrite: '/app-shell.html' }],
+    }))
+    await writeFile(path.join(root, 'deploy/Dockerfile'), 'FROM nginx\n')
+    execFileSync(process.execPath, [path.resolve('deploy/package.mjs'), path.join(root, 'output')], { cwd: root })
+    const config = await readFile(path.join(root, 'output/site.conf'), 'utf8')
+    for (const location of ['location ^~ /assets/', 'location ^~ /videos/', 'location ^~ /icons/', 'location ~*', 'location / {']) {
+      const block = config.slice(config.indexOf(location), config.indexOf('}', config.indexOf(location)))
+      assert.match(block, /add_header X-Frame-Options "SAMEORIGIN" always;/)
+      assert.match(block, /add_header Cache-Control "[^"]+";/)
+    }
+    assert.match(config, /location = \/app \{[^}]*Cache-Control "private, no-store" always;/)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
 
 function chunk(fileName, code, imports = [], isEntry = false) {
   return { type: 'chunk', fileName, code, imports, isEntry, modules: {} }
