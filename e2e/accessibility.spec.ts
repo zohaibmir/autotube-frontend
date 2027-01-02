@@ -122,32 +122,23 @@ test('homepage preview and hero actions remain usable across screen sizes', asyn
     const consent = page.getByRole('dialog', { name: 'Cookies and stored data' })
     if (await consent.isVisible()) await consent.getByRole('button', { name: 'Essential only' }).click()
 
-    const preview = page.getByRole('figure', { name: 'Illustrative Plotfinch production workflow' })
-    await expect(page.locator('h1')).toHaveText('Your AI video studio for YouTube.')
-    await expect(preview.getByText('Example', { exact: true })).toBeVisible()
-    const reassurance = page.getByText('7 stock Shorts or 1 standard video every 30 days · No credit card', { exact: true })
+    const preview = page.getByRole('figure', { name: 'Illustrative Plotfinch Cinematic Studio workflow' })
+    await expect(page.locator('h1')).toHaveText('Make AI films, shot by shot.')
+    await expect(preview.getByText('Sample workflow', { exact: true })).toBeVisible()
+    const reassurance = page.getByText(/Free story planning/)
     expect((await reassurance.boundingBox())!.y).toBeLessThan((await preview.boundingBox())!.y)
-    const stages = preview.locator('.public-preview-stage')
-    await expect(stages).toHaveCount(6)
-    for (const stage of await stages.all()) {
-      await expect(stage).toBeVisible()
-      const bounds = await stage.boundingBox()
-      expect(bounds!.x).toBeGreaterThanOrEqual(0)
-      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width)
-      expect(await stage.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
-    }
-    if (width < 768) {
-      await expect(preview.getByText('Script beat')).toBeHidden()
-      await expect(preview.getByText('Format', { exact: true })).toBeHidden()
-    } else {
-      await expect(preview.getByText('Script beat')).toBeVisible()
-      await expect(preview.getByText('Format', { exact: true })).toBeVisible()
-    }
-
-    const start = page.getByRole('link', { name: 'Start creating', exact: true })
-    const workflow = page.getByRole('link', { name: /See the workflow/ })
+    const frame = preview.getByRole('img', { name: /wizard facing a dragon/ })
+    await expect(frame).toBeVisible()
+    await expect.poll(() => frame.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+    const example = preview.getByRole('link', { name: /18 shots/ })
+    await expect(example).toHaveAttribute('href', '/blog/cinematic-studio-last-dragon-mage-ai-short-film')
+    await expect(preview.locator('.cinematic-preview-step')).toHaveCount(4)
+    await expect(preview.locator('.cinematic-preview-sidebar')).toBeVisible({ visible: width >= 768 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    const start = page.getByRole('link', { name: 'Plan a film for free', exact: true })
+    const workflow = page.getByRole('link', { name: /See the studio workflow/ })
     await expect(start).toHaveAttribute('href', '/signup')
-    for (const action of [start, workflow]) {
+    for (const action of [start, workflow, example]) {
       const bounds = await action.boundingBox()
       expect(bounds!.height).toBeGreaterThanOrEqual(44)
       expect(bounds!.x).toBeGreaterThanOrEqual(0)
@@ -155,7 +146,7 @@ test('homepage preview and hero actions remain usable across screen sizes', asyn
     }
     await workflow.click()
     await expect(page).toHaveURL(/#product-tour$/)
-    const heading = page.getByRole('heading', { name: 'From idea to review, in one workflow.' })
+    const heading = page.getByRole('heading', { name: 'How to make an AI film in Plotfinch' })
     await expect(heading).toBeInViewport()
     expect((await heading.boundingBox())!.y).toBeGreaterThanOrEqual((await page.locator('header').boundingBox())!.height)
   }
@@ -459,4 +450,29 @@ test('video article prioritizes its poster in the initial document', async ({ pa
   }
   await page.goto('/blog/plotfinch-platform-tour-one-publishing-system')
   await expect(page.locator('video')).toHaveAttribute('poster', '/videos/plotfinch-platform-overview.webp')
+})
+
+test('homepage fits phones, landscape, tablets and wide desktops', async ({ page }) => {
+  await page.goto('/', { waitUntil: 'networkidle' })
+  const essential = page.getByRole('button', { name: 'Essential only' })
+  if (await essential.isVisible()) await essential.click()
+  for (const [width, height] of [
+    [320, 568], [360, 800], [375, 667], [390, 844], [430, 932],
+    [499, 850], [500, 850], [667, 375], [767, 1024], [768, 1024],
+    [820, 1180], [844, 390], [1024, 768], [1280, 720], [1440, 900],
+    [1920, 1080], [2560, 1440],
+  ]) {
+    await page.setViewportSize({ width, height })
+    const clipped = await page.evaluate(async () => {
+      await document.fonts.ready
+      const elements = document.querySelectorAll('header a, main a, main button, main h1, main h2, main summary, footer a, .public-hero-workbench, .public-distribution-platform')
+      return Array.from(elements).filter(element => {
+        const rect = element.getBoundingClientRect()
+        return rect.width && (rect.left < -1 || rect.right > innerWidth + 1 ||
+          (element.clientWidth && element.scrollWidth > element.clientWidth + 1))
+      }).map(element => element.textContent?.trim().slice(0, 50))
+    })
+    expect.soft(clipped, width + 'px clipped controls or headings').toEqual([])
+    expect.soft(await page.evaluate(() => document.documentElement.scrollWidth), width + 'px horizontal scrolling').toBeLessThanOrEqual(width)
+  }
 })

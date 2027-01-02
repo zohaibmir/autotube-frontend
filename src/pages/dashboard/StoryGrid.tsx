@@ -31,7 +31,6 @@ export default function StoryGrid({film,index,rows,checking,statusError,select,u
   const cast=useLibrary(film.cast?.channel??'')
   const places=useLocations()
   const atLimit=film.shots.length>=180
-  const seconds=film.shots.reduce((sum,shot)=>sum+shot.seconds,0)
   const characterName=(id:number)=>cast.data?.find(p=>p.id===id)?.profile_name??(cast.isLoading?'Loading character':'Character unavailable')
   function locationName(id:string|undefined){
     if(!id||id==='none')return 'No location'
@@ -78,7 +77,7 @@ export default function StoryGrid({film,index,rows,checking,statusError,select,u
           <button type="button" className="block w-full text-left" aria-pressed={i===index} onClick={()=>select(i)}>
             <span className="flex justify-between font-semibold"><span>Shot {i+1}</span><span>{shot.seconds}s</span></span>
             <span className="mt-2 grid h-36 place-items-center overflow-hidden rounded-lg bg-slate-950 text-xs text-white">
-              {shot.frame?<Picture key={shot.frame} id={shot.frame} label={'Shot '+(i+1)+' selected artwork'}/>:<span>No selected frame</span>}
+              {shot.frame?<Picture key={shot.frame} id={shot.frame} label={'Shot '+(i+1)+' selected artwork'} priority={i===index}/>:<span>No selected frame</span>}
             </span>
             <span className="mt-2 block break-words">{shot.action||'Add the action for this shot'}</span>
           </button>
@@ -103,12 +102,12 @@ export default function StoryGrid({film,index,rows,checking,statusError,select,u
           <div className="flex flex-wrap gap-1">
             <button className={button} aria-label={'Move shot '+(i+1)+' earlier'} disabled={i===0} onClick={()=>move(i,i-1)}>Earlier</button>
             <button className={button} aria-label={'Move shot '+(i+1)+' later'} disabled={i===film.shots.length-1} onClick={()=>move(i,i+1)}>Later</button>
-            <button className={button} aria-label={'Duplicate shot '+(i+1)} disabled={atLimit||seconds+shot.seconds>180} onClick={()=>duplicate(i)}>Duplicate</button>
+            <button className={button} aria-label={'Duplicate shot '+(i+1)} disabled={atLimit} onClick={()=>duplicate(i)}>Duplicate</button>
             <button className={button} aria-label={'Delete shot '+(i+1)} disabled={film.shots.length===1} onClick={()=>remove(i)}>Delete</button>
             {!locked&&<><button className={button} onClick={()=>review('board',i)}>Review artwork</button>
               <button className={button} onClick={()=>review('animation',i)}>Review take / quote</button></>}
           </div>
-          {i+1<film.shots.length&&<button className={button+' w-full'} disabled={atLimit||seconds+shot.seconds>180} onClick={()=>insert(i)}>Insert bridge between shots {i+1} and {i+2}</button>}
+          {i+1<film.shots.length&&<button className={button+' w-full'} disabled={atLimit} onClick={()=>insert(i)}>Insert bridge between shots {i+1} and {i+2}</button>}
         </article></Fragment>
       })}
     </div>

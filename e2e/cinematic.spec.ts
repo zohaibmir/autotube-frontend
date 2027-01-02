@@ -1144,12 +1144,18 @@ test('visual board reviews takes and preserves an approved frame',async ({page})
   await expect(page.getByAltText('Location and layout reference image')).toBeVisible()
   await click('Close reference')
   expect(takes).toHaveLength(0)
-  page.on('dialog',d=>d.accept())
   await click('Generate frame · 2 credits')
+  await expect(page.getByRole('group',{name:'Confirm frame generation'})).toBeVisible()
+  expect(takes).toHaveLength(0)
+  await click('Cancel frame generation')
+  expect(takes).toHaveLength(0)
+  await click('Generate frame · 2 credits')
+  await click('Confirm frame generation')
   await expect(page.getByAltText('Selected frame')).toBeVisible()
   await click('Approve frame')
   await expect(page.getByText('1 of 6 approved')).toBeVisible()
   await click('Generate another · 2 credits')
+  await click('Confirm frame generation')
   await expect(page.getByLabel('Artwork take')).toHaveValue('take1')
   await page.reload()
   await click('Review artwork')
@@ -1191,8 +1197,8 @@ test('Cinematic Studio default and shot comparison on mobile',async({page})=>{
   await page.getByLabel('Motion notes for this shot').fill('Slow push in')
   await page.getByText('Review motion instructions').click()
   await expect(page.locator('details p').getByText('Slow push in')).toBeVisible()
-  page.once('dialog',dialog=>dialog.dismiss())
-  await page.getByText('Test shot 1 · 4 credits').click()
+  await page.getByText('Generate shot 1 · 4 credits').click()
+  await page.getByRole('group',{name:'Confirm shot generation'}).getByRole('button',{name:'Cancel shot generation',exact:true}).click()
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(391)
 })
 
@@ -1217,12 +1223,15 @@ test('LTX Pro recording-driven animation requires explicit recording confirmatio
   await page.getByRole('button',{name:'Compare models',exact:true}).click()
   await page.getByLabel('Animate to selected recording · LTX Pro').check()
   await expect(page.getByText('$0.48 this shot')).toBeVisible()
-  page.once('dialog',dialog=>{expect(dialog.message()).toContain('permission');void dialog.dismiss()})
-  await page.getByRole('button',{name:'Test shot 1 · 9 credits'}).click()
+  await page.getByRole('button',{name:'Generate shot 1 · 9 credits'}).click()
+  const confirmation=page.getByRole('group',{name:'Confirm shot generation'})
+  await expect(confirmation).toContainText('permission')
+  await confirmation.getByRole('button',{name:'Cancel shot generation',exact:true}).click()
   expect(submitted).toBeUndefined()
-  page.once('dialog',dialog=>dialog.accept())
-  await page.getByRole('button',{name:'Test shot 1 · 9 credits'}).click()
+  await page.getByRole('button',{name:'Generate shot 1 · 9 credits'}).click()
+  await confirmation.getByRole('button',{name:'Confirm generate shot 1',exact:true}).click()
   await expect.poll(()=>submitted).toMatchObject({audio_rights_confirmed:true,film:{shots:[{audio_driven:true,recording:'upload:voice'}]}})
+  await expect(page.getByText(/Shot 1 submitted.*fixture-take/)).toBeVisible()
 })
 
 test('worker outage explains why a shot cannot be started',async({page})=>{
@@ -1234,9 +1243,72 @@ test('worker outage explains why a shot cannot be started',async({page})=>{
   await page.route('**/api/cinematic/animation/sample',route=>route.fulfill({status:503,json:{detail}}))
   await page.goto('/app/cinematic')
   await page.getByRole('button',{name:'Compare models',exact:true}).click()
-  page.once('dialog',dialog=>dialog.accept())
-  await page.getByRole('button',{name:'Test shot 1 · 4 credits'}).click()
+  await page.getByRole('button',{name:'Generate shot 1 · 4 credits'}).click()
+  await page.getByRole('group',{name:'Confirm shot generation'}).getByRole('button',{name:'Confirm generate shot 1',exact:true}).click()
   await expect(page.getByRole('alert').getByText(detail)).toBeVisible()
+})
+
+test('action and sound AI help applies only the reviewed field',async({page})=>{
+  const requests:string[]=[]
+  await page.route('**/api/cinematic/films/director',route=>{
+    const mode=route.request().postDataJSON().mode
+    requests.push(mode)
+    return route.fulfill({json:mode==='action'?{action:'They pause together at the doorway.'}:{sound:'Quiet hum below clear voices; no score.'}})
+  })
+  await page.goto('/app/cinematic')
+  const beforeAction=await page.getByLabel('Action',{exact:true}).inputValue()
+  const movement=await page.getByLabel('Camera movement',{exact:true}).inputValue()
+  await page.getByRole('button',{name:'Suggest action with AI',exact:true}).click()
+  await expect(page.getByText('They pause together at the doorway.')).toBeVisible()
+  await expect(page.getByLabel('Action',{exact:true})).toHaveValue(beforeAction)
+  await page.getByRole('button',{name:'Use action',exact:true}).click()
+  await expect(page.getByLabel('Action',{exact:true})).toHaveValue('They pause together at the doorway.')
+  await page.getByRole('button',{name:'Suggest sound direction with AI',exact:true}).click()
+  await page.getByRole('button',{name:'Use sound direction',exact:true}).click()
+  await expect(page.getByLabel('Sound direction',{exact:true})).toHaveValue('Quiet hum below clear voices; no score.')
+  await expect(page.getByLabel('Action',{exact:true})).toHaveValue('They pause together at the doorway.')
+  await expect(page.getByLabel('Camera movement',{exact:true})).toHaveValue(movement)
+  expect(requests).toEqual(['action','sound'])
+})
+
+test('longer draft remains editable without forcing another chapter',async({page})=>{
+  await page.addInitScript(()=>{
+    const shots=Array.from({length:37},(_,i)=>({action:'Action '+i,framing:'Wide',movement:'Hold',sound:'Quiet',seconds:5,lines:[],effects:[],frame:'',take:'',castIds:[],outfits:{}}))
+    sessionStorage.setItem('cinematic:session:v1:studio-fixture',JSON.stringify([{id:'long-draft',title:'One chapter',idea:'A journey',look:'',continuity:'',style:'',format:'16:9',shots}]))
+  })
+  await page.goto('/app/cinematic')
+  await expect(page.getByText('Storyboard · 37 shots · 03:05')).toBeVisible()
+  await expect(page.getByRole('alert').filter({hasText:'chapter render/export limit'})).toBeVisible()
+  await expect(page.getByRole('button',{name:'Add shot',exact:true})).toBeEnabled()
+  await page.getByRole('button',{name:'Add shot',exact:true}).click()
+  await expect(page.getByText('Storyboard · 38 shots · 03:10')).toBeVisible()
+})
+
+test('multiple artwork copies recover together without generating',async({page})=>{
+  let imageRequests=0
+  let generated=0
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64')
+  await page.addInitScript(()=>{
+    const shot={action:'Wait together',framing:'Wide',movement:'Hold',sound:'Quiet',seconds:5,lines:[],effects:[],frame:'saved-frame',take:'',castIds:[],outfits:{}}
+    sessionStorage.setItem('cinematic:session:v1:studio-fixture',JSON.stringify([{id:'media-draft',title:'Artwork',idea:'A journey',look:'',continuity:'',style:'',format:'16:9',shots:[shot]}]))
+  })
+  await page.route('**/api/cinematic/frames/**',route=>{
+    if(route.request().url().endsWith('/review'))return route.fulfill({json:{credits:2,byok:false,shots:[{signature:'sig',labels:[],takes:['saved-frame'],approved:true,references:[]}]}})
+    if(route.request().url().endsWith('/generate')){generated++;return route.fulfill({json:{id:'unexpected'}})}
+    imageRequests++
+    return imageRequests===1?route.fulfill({status:503,json:{detail:'Storage temporarily unavailable'}}):route.fulfill({contentType:'image/png',body:png})
+  })
+  await page.goto('/app/cinematic')
+  await page.getByRole('button',{name:'Review artwork',exact:true}).click()
+  await expect(page.getByRole('button',{name:'Retry Selected frame',exact:true})).toBeVisible()
+  await page.getByRole('button',{name:'Retry Selected frame',exact:true}).click()
+  await expect(page.getByAltText('Selected frame',{exact:true})).toBeVisible()
+  await page.getByRole('button',{name:'Story grid',exact:true}).click()
+  await expect(page.getByAltText('Shot 1 selected artwork',{exact:true})).toBeVisible()
+  const images=page.locator('img[alt="Selected frame"], img[alt="Shot 1 selected artwork"]')
+  await expect.poll(()=>images.evaluateAll(items=>items.every(item=>item instanceof HTMLImageElement&&item.complete&&item.naturalWidth>0))).toBe(true)
+  expect(imageRequests).toBe(2)
+  expect(generated).toBe(0)
 })
 
 test('choose an earlier take and download without generation',async({page})=>{
@@ -1619,6 +1691,12 @@ test('mobile timeline saves audio and transitions and invalidates a changed mix'
   }}))
   await page.getByText('Scan finished film').click()
   await expect(page.getByText('Shot 1 – Shot 2 · 0:04.0–0:06.0')).toBeVisible()
+  await expect(page.getByText('A quiet ending may be intentional.',{exact:false})).toHaveCount(0)
+  await page.route('**/api/cinematic/animation/exports/job/inspect',r=>r.fulfill({json:{
+    duration:10,width:1080,height:1920,has_audio:true,issues:[{kind:'quiet_audio',start:8.5,end:10,message:'Quiet audio interval.'}],
+  }}))
+  await page.getByRole('button',{name:'Check again',exact:true}).click()
+  await expect(page.getByText('A quiet ending may be intentional.',{exact:false})).toBeVisible()
   await page.locator('summary').filter({hasText:'Film health'}).click()
   await expect(page.getByRole('region',{name:'Film health'})).toContainText('1080 × 1920; audio present; 1 technical findings')
   await page.getByText('Compare voices across shots').click()
@@ -1629,7 +1707,7 @@ test('mobile timeline saves audio and transitions and invalidates a changed mix'
   await page.getByLabel('Scene for shot 1').fill('Opening')
   await expect(page.getByRole('link',{name:'Download final mix'})).toBeVisible()
   await expect(page.getByRole('region',{name:'Film health'})).toContainText('1080 × 1920; audio present; 1 technical findings')
-  await expect(page.getByText('Shot 1 – Shot 2 · 0:04.0–0:06.0')).toBeVisible()
+  await expect(page.getByText('Shot 2 · 0:08.5–0:10.0')).toBeVisible()
   await page.getByLabel('Keep original take audio').uncheck()
   await expect(page.getByRole('link',{name:'Download final mix'})).toHaveCount(0)
   await expect(page.getByRole('region',{name:'Film health'})).toContainText('No current finished-export scan')
@@ -1969,6 +2047,144 @@ test('saved series opens an account episode and supports alternate cuts',async({
   await expect(page.getByLabel('Film title')).toHaveValue('Sky guardian · Alternate cut')
   await expect(page.getByLabel('Episode number')).toHaveValue('2')
   await expect(page.getByRole('region',{name:'Series library'}).getByRole('button',{name:/Episode 2 · Sky guardian.*Account draft/})).toHaveCount(1)
+  await page.getByRole('button',{name:'Move this draft to a new series',exact:true}).click()
+  await expect(page.getByLabel('Episode number')).toHaveValue('1')
+  await expect(page.getByLabel('Film title')).toHaveValue('Sky guardian · Alternate cut')
+  const drafts=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('cinematic:session:v1:studio-fixture')!) as {
+    title:string;series_id:string;shots:{frame:string;take:string}[]}[])
+  expect(drafts.find(draft=>draft.title==='Sky guardian')?.series_id).toBe('sky-series')
+  const moved=drafts.find(draft=>draft.title==='Sky guardian · Alternate cut')!
+  expect(moved.series_id).not.toBe('sky-series')
+  expect(moved.shots[0]).toMatchObject({frame:'f1',take:'t1'})
+})
+
+test('full movie requires saved review and explicit confirmation, then reconnects and downloads',async({page})=>{
+  let queued=0,reviewed=0,statusRequests=0
+  const options:Record<string,unknown>[]=[]
+  const job={id:'movie-job',status:'working',progress:60}
+  await page.route('**/api/cinematic/series/*/exports',route=>{
+    if(route.request().method()==='POST'){
+      queued++
+      options.push(route.request().postDataJSON())
+      return route.fulfill({status:202,json:job})
+    }
+    return route.fulfill({json:queued?[{...job,title:'One movie',seconds:37}]:[]})
+  })
+  await page.route('**/api/cinematic/series/*/exports/preview',async route=>{
+    reviewed++
+    const request=route.request().postDataJSON()
+    await new Promise(resolve=>setTimeout(resolve,500))
+    return route.fulfill({json:{signature:'review-'+reviewed,title:request.title,seconds:37,max_seconds:900,
+      chapter_limit_seconds:180,note:'Only saved chapters',issues:[],chapters:[
+        {id:'chapter-1',title:'First chapter',episode_number:1,shots:6,seconds:30,issue:null,accepted_shots:[],alternatives:[]}]}})
+  })
+  await page.route('**/api/cinematic/animation/exports/movie-job',route=>{
+    statusRequests++
+    if(statusRequests===1)return route.fulfill({status:503,json:{detail:'Status temporarily unavailable'}})
+    return route.fulfill({json:{...job,status:'ready',progress:100}})
+  })
+  await page.route('**/api/cinematic/animation/exports/movie-job/video',route=>route.fulfill({
+    body:Buffer.from('existing private movie'),contentType:'video/mp4'}))
+  await page.goto('/app/cinematic')
+  await page.getByRole('button',{name:'Create series from this film',exact:true}).click()
+  await page.locator('summary').filter({hasText:'Export full movie'}).click()
+  await expect(page.getByText('All changes saved · account autosave')).toBeVisible()
+  await page.getByLabel('Full movie title',{exact:true}).fill('One movie')
+  await page.getByRole('button',{name:'Review full movie',exact:true}).click()
+  const confirm=page.getByRole('button',{name:'Confirm full movie export',exact:true})
+  await expect(confirm).toBeVisible()
+  expect(queued).toBe(0)
+  await page.getByLabel('Full movie title',{exact:true}).fill('Reviewed movie')
+  await expect(confirm).toHaveCount(0)
+  await page.getByRole('button',{name:'Review full movie',exact:true}).click()
+  await expect(confirm).toHaveCount(0)
+  await expect(confirm).toBeVisible()
+  await confirm.click()
+  expect(queued).toBe(1)
+  expect(options[0]).toMatchObject({title:'Reviewed movie',title_seconds:2,outro_seconds:5,signature:'review-2'})
+  await page.getByRole('button',{name:'Reconnect to export status',exact:true}).click()
+  const downloading=page.waitForEvent('download')
+  await page.getByRole('button',{name:'Download full movie',exact:true}).click()
+  const download=await downloading
+  expect(download.suggestedFilename()).toBe('One movie.mp4')
+  await page.reload()
+  await page.locator('summary').filter({hasText:'Export full movie'}).click()
+  await page.getByRole('button',{name:'Open One movie · 0:37 · working',exact:true}).click()
+  await expect(page.getByRole('button',{name:'Download full movie',exact:true})).toBeVisible()
+  expect(queued).toBe(1)
+})
+
+test('full movie older footage acceptance leaves source draft warnings unchanged',async({page})=>{
+  let queued=0
+  await page.route('**/api/cinematic/series/*/exports',route=>route.request().method()==='POST'?
+    (queued++,route.fulfill({status:202,json:{id:'accepted-movie',status:'waiting',progress:0}})):route.fulfill({json:[]}))
+  await page.route('**/api/cinematic/series/*/exports/preview',route=>{
+    const request=route.request().postDataJSON()
+    const accepted=!!request.takes[0]?.accept_changed
+    return route.fulfill({json:{signature:accepted?'accepted':'blocked',title:'Movie',seconds:37,max_seconds:900,
+      chapter_limit_seconds:180,note:'Saved chapters only',issues:accepted?[]:['Review older footage'],chapters:[
+        {id:'chapter-1',title:'Chapter',episode_number:1,shots:6,seconds:30,issue:accepted?null:'Review older footage',
+          accepted_shots:accepted?[1]:[],alternatives:[{index:0,selected:'',takes:[
+            {id:'older-take',model:'Wan',created:'2027-01-02T09:00:00Z',usable:false,issues:['The saved frame no longer matches.']}]}]}]}})
+  })
+  await page.goto('/app/cinematic')
+  await page.getByRole('button',{name:'Create series from this film',exact:true}).click()
+  await page.locator('summary').filter({hasText:'Export full movie'}).click()
+  await expect(page.getByText('All changes saved · account autosave')).toBeVisible()
+  const original=await page.evaluate(()=>sessionStorage.getItem('cinematic:session:v1:studio-fixture'))
+  await page.getByRole('button',{name:'Review full movie',exact:true}).click()
+  await page.getByLabel('Chapter 1 shot 1 export take').selectOption('older-take')
+  await page.getByRole('button',{name:'Review full movie',exact:true}).click()
+  await expect(page.getByRole('button',{name:'Confirm full movie export',exact:true})).toHaveCount(0)
+  await page.getByRole('checkbox',{name:/I reviewed this older footage/}).check()
+  await page.getByRole('button',{name:'Review full movie',exact:true}).click()
+  await expect(page.getByRole('note').getByText(/Older footage accepted for this export only/)).toBeVisible()
+  expect(queued).toBe(0)
+  expect(await page.evaluate(()=>sessionStorage.getItem('cinematic:session:v1:studio-fixture'))).toBe(original)
+  await page.getByRole('button',{name:'Confirm full movie export',exact:true}).click()
+  expect(queued).toBe(1)
+})
+
+test('full movie blocks unsaved chapters rather than exporting browser changes',async({page})=>{
+  let previews=0
+  await page.route('**/api/cinematic/films/drafts/*',route=>route.fulfill({status:503,json:{detail:'Account save unavailable'}}))
+  await page.route('**/api/cinematic/series/*/exports/preview',route=>{
+    previews++
+    return route.fulfill({status:503})
+  })
+  await page.goto('/app/cinematic')
+  await page.getByRole('button',{name:'Create series from this film',exact:true}).click()
+  await page.locator('summary').filter({hasText:'Export full movie'}).click()
+  await expect(page.getByRole('button',{name:'Review full movie',exact:true})).toBeDisabled()
+  await expect(page.getByText('Save the current chapter to your account first. Unsaved browser changes are not included.')).toBeVisible()
+  expect(previews).toBe(0)
+})
+
+test('retake opens the current cost confirmation without submitting another paid take',async({page})=>{
+  let submissions=0
+  await page.route('**/api/cinematic/animation/quote',route=>route.fulfill({json:{
+    model:'wan2.7-i2v',models:{'wan2.7-i2v':{label:'Wan',usd:.5,total:3,conflicts:[],durations:[5],resolution_supported:true}},
+    approved:1,issues:[],credits:0,byok:true,signature:'current-shot',prompt:'Hold'}}))
+  await page.route('**/api/cinematic/animation/takes',route=>route.fulfill({json:
+    route.request().postDataJSON().shots.map((_:unknown,index:number)=>index?[]:[{
+      id:'failed-take',model:'Wan',created:'2027-01-02T09:00:00Z',seconds:5,status:'failed',usable:false,direction:'',end:'',
+      failure:{message:'Provider balance needs attention',phase:'render',provider_code:'Arrearage'}}])}))
+  await page.route('**/api/cinematic/animation/sample',route=>{
+    submissions++
+    return route.fulfill({json:{id:'new-take'}})
+  })
+  await page.goto('/app/cinematic')
+  await page.getByRole('button',{name:'Compare models',exact:true}).click()
+  await page.getByRole('button',{name:'Retake shot 1 · review cost',exact:true}).click()
+  const confirmation=page.getByRole('group',{name:'Confirm shot generation'})
+  await expect(confirmation).toBeInViewport()
+  await expect(confirmation).toContainText('plus personal provider costs')
+  expect(submissions).toBe(0)
+  await confirmation.getByRole('button',{name:'Cancel shot generation',exact:true}).click()
+  await page.getByRole('button',{name:'Retake shot 1 · review cost',exact:true}).click()
+  await confirmation.getByRole('button',{name:'Confirm generate shot 1',exact:true}).click()
+  await expect.poll(()=>submissions).toBe(1)
+  await expect(page.getByText(/Shot 1 submitted.*new-take/)).toBeVisible()
 })
 
 test('account revision updates preserve a paid Director preview but creative edits invalidate it',async({page})=>{

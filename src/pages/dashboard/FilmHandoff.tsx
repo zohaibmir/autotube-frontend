@@ -82,6 +82,9 @@ export function TechnicalReview({exportId,seek,film,starts,storyEnd}:{
             {first}{first!==last?' – '+last:''} · {timecode(item.start)}–{timecode(item.end)}
           </button>
           <p>{item.message}</p>
+          {item.kind==='quiet_audio'&&item.end>=report.duration-0.25&&item.start<report.duration&&<p className="mt-1 text-xs text-neutral-600">
+            A quiet ending may be intentional. Listen first; keep it, trim the last shot, or add an ambience track you have permission to use. A fade lowers existing sound; it cannot fill silence. Preview again without generation credits.
+          </p>}
         </div>
       })}
     </>}

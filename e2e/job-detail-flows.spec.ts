@@ -55,6 +55,23 @@ test.describe('Job detail states', () => {
     })
   })
 
+  test('download requests a fresh private link and saves the attachment', async ({ page }) => {
+    await mockJob(page, { job_id: 'job-flow', topic: 'Private film', user_id: 'test',
+      status: 'done', progress: 100, events: [], channel_slug: 'truthnevershared' })
+    await page.route('**/api/pipeline/jobs/job-flow/preview-url', route => route.fulfill({
+      json: { url: '/api/pipeline/jobs/job-flow/preview?token=fixture' },
+    }))
+    await page.route('**/api/pipeline/jobs/job-flow/preview?token=fixture&download=true', route =>
+      route.fulfill({ contentType: 'video/mp4', headers: { 'Content-Disposition': 'attachment; filename="film.mp4"' }, body: 'fixture' }))
+    await gotoAuthed(page, '/app/jobs/job-flow')
+    await expect(page.getByRole('heading', { name: 'Video preview', exact: true })).toHaveCount(1)
+    const saved = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Download MP4' }).click()
+    const file = await saved
+    expect(file.suggestedFilename()).toBe('film.mp4')
+    expect(await file.failure()).toBeNull()
+  })
+
   test('running job shows live progress and actions', async ({ page }) => {
     await mockJob(page, {
       job_id: 'job-flow',

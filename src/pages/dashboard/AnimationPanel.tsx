@@ -3,7 +3,7 @@ import RetakeControls,{ExtendControls} from './RetakeControls'
 import {filmCreativeKey} from './filmInputs'
 import { exportFilm } from './filmExport'
 import { useGuidePanel } from './FilmGuide'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import apiClient from '@api/client'
@@ -20,7 +20,7 @@ type Quote={visual_refs?:{name:string;role:string}[];voice_refs?:{name:string;kl
 export type CinematicAccess={plan:string;admin:boolean;studio:boolean;hosted:boolean}
 type Choice={label:string;provider:string;durations:number[];rate:number;own_key:boolean;credits_5s:number;native_audio:boolean}
 type Preferences={model:string;default:string;models:Record<string,Choice>;frame_quality:string;
-  frame_options:Record<string,{credits:number;byok:boolean;usd:number}>;access:CinematicAccess}
+  max_film_seconds?:number;frame_options:Record<string,{credits:number;byok:boolean;usd:number}>;access:CinematicAccess}
 const PROVIDERS:Record<string,string>={kling:'Kling',minimax:'MiniMax',ltx:'LTX',wan:'Wan'}
 // Capabilities verified against each provider's API docs (see docs/CINEMATIC_STUDIO_PLAN.md).
 const BEST_FOR:Record<string,string>={
@@ -50,6 +50,10 @@ export function useCinematicDurations(){
   const {data}=useCinematicPreferences()
   if(!data)return undefined
   return data.models[data.model==='current'?data.default:data.model]?.durations
+}
+
+export function useCinematicFilmLimit(){
+  return useCinematicPreferences().data?.max_film_seconds??180
 }
 
 function span(d:number[]){return d.length>3?d[0]+'–'+d[d.length-1]+'s':d.join(', ')+'s'}
@@ -115,19 +119,22 @@ function Preview({id}:{id:string}){
   const owner=useAuthStore(s=>s.user?.id)
   const url=path+'/sample/'+id
   const [src,setSrc]=useState('')
+  const [badVideo,setBadVideo]=useState(false)
   const status=useQuery({queryKey:[root,owner,id],queryFn:async()=>(await apiClient.get(url)).data.status as string,
     refetchInterval:q=>['waiting','preparing','reserving','queued','submitting','rendering','saving','releasing'].includes(q.state.data??'')?4000:false})
   const video=useQuery({queryKey:[root,owner,id,'video'],enabled:status.data==='ready',
-    queryFn:async()=>(await apiClient.get<Blob>(url+'/video',{responseType:'blob'})).data,staleTime:Infinity})
+    queryFn:async({signal})=>(await apiClient.get<Blob>(url+'/video',{responseType:'blob',signal})).data,
+    staleTime:Infinity,refetchOnWindowFocus:false})
   useEffect(()=>{
     if(!video.data)return
     const object=URL.createObjectURL(video.data)
     setSrc(object)
+    setBadVideo(false)
     return ()=>URL.revokeObjectURL(object)
   },[video.data])
-  if(status.isError||video.isError)return <button className={button} onClick={()=>status.isError?status.refetch():video.refetch()}>Retry loading test</button>
+  if(status.isError||video.isError||badVideo)return <div role="alert"><p>Could not load this saved take. Retrying only reloads the video; it does not generate another take.</p><button className={button} onClick={()=>{setBadVideo(false);void(status.isError?status.refetch():video.refetch())}}>Retry loading test</button></div>
   if(status.data==='failed')return <p>Test failed. Check provider status before trying again.</p>
-  return src?<video controls className="max-h-96 w-full bg-black" src={src}/>:<p role="status">Test shot · {status.data??'checking'}…</p>
+  return src?<video controls className="max-h-96 w-full bg-black" src={src} onError={()=>setBadVideo(true)}/>:<p role="status">Test shot · {status.data??'checking'}…</p>
 }
 
 type Props={update:(patch:Partial<Project['shots'][number]>)=>void;edit:(patch:Partial<Project>)=>void;film:Project;index:number;select:(index:number)=>void;choose:(id:string,seconds?:number)=>void;fit?:(durations:number[])=>void}
@@ -158,7 +165,17 @@ export default function AnimationPanel({film,index,select,choose,update,edit,fit
     queryFn:async()=>(await apiClient.post<Quote>(path+'/quote',request)).data})
   const data=quote.data
   const selected=data?.models?.[data.model]
-  const submit=useMutation({mutationFn:async(signature:string)=>(await apiClient.post(path+'/sample',{...request,signature,attempt:crypto.randomUUID(),audio_rights_confirmed:driven})).data.id as string,
+  const [confirmation,setConfirmation]=useState<string>()
+  const confirmationPanel=useRef<HTMLDivElement>(null)
+  useEffect(()=>{
+    confirmationPanel.current?.scrollIntoView({block:'nearest'})
+    confirmationPanel.current?.focus({preventScroll:true})
+  },[confirmation])
+  const submit=useMutation({mutationFn:async(snapshot:{signature:string;request:typeof request})=>{
+    const {data:result}=await apiClient.post<{id:string}>(path+'/sample',{...snapshot.request,signature:snapshot.signature,attempt:crypto.randomUUID(),audio_rights_confirmed:!!snapshot.request.film.shots[snapshot.request.index].audio_driven})
+    if(typeof result.id!=='string'||!result.id)throw new Error('Submission did not return a job ID. Check take history before retrying.')
+    return result.id
+  },
     onSuccess(id){
       setTest(id)
       cache.invalidateQueries({queryKey:[root,owner,'takes']});cache.invalidateQueries({queryKey:[root,owner,'progress']})
@@ -224,13 +241,23 @@ export default function AnimationPanel({film,index,select,choose,update,edit,fit
         <details><summary className="cursor-pointer">Review motion instructions</summary><p className="mt-2 whitespace-pre-wrap break-words">{data.prompt}</p></details>
         {data.issues.map(issue=><p key={issue} className="text-amber-900">{issue}</p>)}
         {selected&&<button className="rounded-lg bg-black px-4 py-2 text-white disabled:opacity-50" disabled={!!data.issues.length||quote.isFetching||submit.isPending||ready!==fingerprint}
-          onClick={()=>{if(confirm('Generate only shot '+(index+1)+' with '+selected.label+' for '+data.credits+' credits'+(data.byok?' plus personal provider costs':'')+'?'+(driven?' Confirm that you have permission to send the edited recording to LTX.':'')+(data.visual_refs?.length||data.voice_refs?.length?' The selected Film Bible images or voice profiles will be sent to Kling.':'')))submit.mutate(data.signature)}}>
-          Test shot {index+1} · {data.credits} credits{data.byok?' + personal key':''}</button>}
+          onClick={()=>setConfirmation(fingerprint+':'+data.signature)}>
+          Generate shot {index+1} · {data.credits} credits{data.byok?' + personal key':''}</button>}
+        <p className="text-xs text-neutral-600">For a full-shot retake, generate again or use “Retake shot” below. Older takes are kept. Personal-provider costs still apply even when platform credits are zero.</p>
+        {selected&&confirmation===fingerprint+':'+data.signature&&<div ref={confirmationPanel} tabIndex={-1} role="group" aria-label="Confirm shot generation" className="space-y-2 rounded-lg border p-3">
+          <p>Generate only shot {index+1} with {selected.label} for {data.credits} credits{data.byok?' plus personal provider costs':''}?{driven?' Confirm that you have permission to send the edited recording to LTX.':''}{data.visual_refs?.length||data.voice_refs?.length?' The selected Film Bible images or voice profiles will be sent to Kling.':''}</p>
+          <button className={button+' bg-slate-900 text-white'} disabled={!!data.issues.length||quote.isFetching||submit.isPending||ready!==fingerprint}
+            onClick={()=>{setConfirmation(undefined);submit.mutate({signature:data.signature,request})}}>Confirm generate shot {index+1}</button>
+          <button className={button} disabled={submit.isPending} onClick={()=>setConfirmation(undefined)}>Cancel shot generation</button>
+        </div>}
         {submit.isError&&<p role="alert">{apiErrorMessage(submit.error,'Could not confirm submission. Check provider history before retrying.')}</p>}
       </>}
+      {submit.isSuccess&&<p role="status">Shot {(submit.variables?.request.index??index)+1} submitted · Job {submit.data}. Follow the take status below; submission does not mean the video is finished.</p>}
       {studio&&<BatchReview film={film} model={model}/>}
       {studio&&ready===fingerprint&&
-        <TakeReview key={test} film={film} index={index} select={select} choose={choose} latest={test}/>}
+        <TakeReview key={test} film={film} index={index} select={select} choose={choose} latest={test}
+          retake={data?.signature&&selected&&!data.issues.length&&!quote.isFetching&&!submit.isPending
+            ?()=>setConfirmation(fingerprint+':'+data.signature):undefined}/>}
       {legacy&&<details onToggle={e=>setShowLegacy(e.currentTarget.open)}>
         <summary className="cursor-pointer">Earlier draft preview · no shot assignment</summary>
         {showLegacy&&<Preview id={legacy}/>}
@@ -239,12 +266,13 @@ export default function AnimationPanel({film,index,select,choose,update,edit,fit
   </section>
 }
 
-type Take={worker_available?:boolean|null;can_extend?:boolean;extension?:{length:number;source_seconds:number};synced?:boolean;opening_difference?:number|null;issues?:string[];legacy_inputs?:boolean;id:string;model:string;created:string;seconds:number;status:string;usable:boolean;direction:string;end:string;cuts?:number[]|null}
+type Take={failure?:{message:string;phase:string;provider_code?:string;http_status?:number}|null;worker_available?:boolean|null;can_extend?:boolean;extension?:{length:number;source_seconds:number};synced?:boolean;opening_difference?:number|null;issues?:string[];legacy_inputs?:boolean;id:string;model:string;created:string;seconds:number;status:string;usable:boolean;direction:string;end:string;cuts?:number[]|null}
 
-function TakeReview({film,index,select,choose,latest}:Omit<Props,'update'|'edit'> & {latest:string}){
+function TakeReview({film,index,select,choose,latest,retake}:Omit<Props,'update'|'edit'> & {latest:string;retake?:()=>void}){
   const owner=useAuthStore(s=>s.user?.id)
   const [watch,setWatch]=useState(latest)
   const cache=useQueryClient()
+  const limit=useCinematicFilmLimit()
   const cancel=useMutation({
     mutationFn:(id:string)=>apiClient.post(path+'/sample/'+id+'/cancel'),
     onSettled:()=>cache.invalidateQueries({queryKey:[root,owner]}),
@@ -274,11 +302,12 @@ function TakeReview({film,index,select,choose,latest}:Omit<Props,'update'|'edit'
   const options=rows[index]??[]
   const missing=film.shots.flatMap((s,i)=>rows[i]?.some(t=>t.id===s.take&&t.usable)?[]:[i])
   const active=options.find(t=>t.id===watch)??options.find(t=>t.id===shot.take)??options.find(t=>t.id===latest)??options[0]
-  const tooLong=film.shots.reduce((sum,s)=>sum+s.seconds,0)>180
+  const tooLong=film.shots.reduce((sum,s)=>sum+s.seconds,0)>limit
   return <section className="space-y-3 border-t pt-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-semibold">Shot {index+1} takes · {options.length}</h3>
       <span>{film.shots.length-missing.length} of {film.shots.length} shots selected</span>
+      {!!options.length&&<button className={button} disabled={!retake||options.some(take=>!['ready','failed','cancelled'].includes(take.status))} onClick={retake}>Retake shot {index+1} · review cost</button>}
     </div>
     {cancel.isSuccess&&<p role="status">Waiting take cancelled. Its reservation was released.</p>}
     {cancel.isError&&<p role="alert">Could not confirm cancellation. Check the latest status before retrying.</p>}
@@ -307,7 +336,9 @@ function TakeReview({film,index,select,choose,latest}:Omit<Props,'update'|'edit'
           if(confirm('Cancel the waiting take for shot '+(index+1)+' and release its reservation?'))cancel.mutate(active.id)
         }}>Cancel waiting take</button>
       </div>:active.status==='ready'?<Preview key={active.id} id={active.id}/>:active.status==='failed'?
-        <p>Check provider history before starting another paid test.</p>:<p role="status">Preparing this take… You can leave and return later.</p>}
+        <div role="alert"><p>{active.failure?.message??'Check provider history before starting another paid test.'}</p>
+          <p className="text-xs">Job {active.id}{active.failure?.http_status?` · HTTP ${active.failure.http_status}`:''}{active.failure?.provider_code?` · ${active.failure.provider_code}`:''}</p>
+        </div>:<p role="status">Preparing this take… You can leave and return later.</p>}
       {shot.take===active.id&&active.usable&&!active.synced&&!shot.audio_driven&&!shot.kling_refs&&shot.seconds>=4&&<><RetakeControls key={active.id+":"+index} film={film} index={index} onCreated={setWatch}/>{!shot.recording&&!active.end&&<ExtendControls key={active.id+":extend:"+index} film={film} index={index} onCreated={setWatch}/>}</>}
       {active.can_extend&&<button className={button} onClick={()=>{if(confirm(`Use this ${active.seconds}-second extension and preserve the existing caption and trim edits?`))choose(active.id,active.seconds)}}>Use extended take · {active.seconds}s</button>}
       {active.usable?<button className={button} onClick={()=>choose(active.id===shot.take?'':active.id)}>
@@ -317,7 +348,7 @@ function TakeReview({film,index,select,choose,latest}:Omit<Props,'update'|'edit'
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-neutral-50 p-3">
       <p>{mixed?'Mixed':film.native_audio===false?'Silent':'Take audio if available ·'} MP4 · {film.format} · No generation credits</p>
       {missing.length?<button className={button} onClick={()=>select(missing.find(i=>i>index)??missing[0])}>
-        Review shot {(missing.find(i=>i>index)??missing[0])+1}</button>:tooLong?<p>Keep this cut within three minutes.</p>:
+        Review shot {(missing.find(i=>i>index)??missing[0])+1}</button>:tooLong?<p>Keep this cut within the current {limit}-second chapter limit.</p>:
         <button className={button} disabled={cut.isPending} onClick={()=>cut.mutate()}>{cut.isPending?cutStatus:mixed?'Download final mix':film.native_audio===false?'Download silent cut':'Download film'}</button>}
     </div>
     {cut.isError&&<p role="alert">{apiErrorMessage(cut.error,'Could not assemble the cut. Refresh takes and check your selections.')}</p>}

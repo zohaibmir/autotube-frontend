@@ -23,7 +23,7 @@ env:
   VITE_API_URL: ${{ vars.VITE_API_URL }}
   VITE_MARKETING_ORIGIN: https://plotfinch.com
   VITE_AUTH_PROVIDER: local
-  VITE_SITE_INDEXABLE: "false"
+  VITE_SITE_INDEXABLE: "true"
 
 jobs:
   deploy:
@@ -60,6 +60,9 @@ jobs:
         env:
           VITE_PRODUCT_REPORTS_ENABLED: ${{ vars.VITE_PRODUCT_REPORTS_ENABLED }}
         run: npm run build
+
+      - name: Verify public indexing and social images
+        run: node scripts/check-production-seo.mjs
 
       - uses: azure/login@v2
         with:

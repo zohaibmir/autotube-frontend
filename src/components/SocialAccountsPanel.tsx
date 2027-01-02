@@ -228,6 +228,9 @@ function PlatformCard({ def, status, channelSlug, onChanged }: {
             ))}
           </div>
           <StatusLine status={status} />
+          {status.shared_destination && <p className="mt-1 text-xs text-amber-800">
+            This destination is linked in more than one place. Check the account before enabling automatic posting.
+          </p>}
           {!status.connected && <p className="text-[11px] text-[#A3A3A3] mt-1">{def.pitch}</p>}
           {status.connected && status.recent_posts_count ? (
             <p className="text-[11px] text-[#A3A3A3] mt-0.5">

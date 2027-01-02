@@ -6,6 +6,7 @@ import { useLibrary } from './CinematicCast'
 import type { Project } from './CinematicPage'
 import {filmContentKey,sameFilmContent,sameFilmCreativeContent} from './filmInputs'
 import {download} from './FilmHandoff'
+import {useCinematicFilmLimit} from './AnimationPanel'
 
 type Version = {id:string;title:string;created_at:string;channel_slug:string}
 type Board = Project['shots']
@@ -216,6 +217,7 @@ export function FilmBible({film,apply}:{film:Project;apply:(version:string)=>voi
 }
 
 export function Director({film,open}:{film:Project;open:(p:Project)=>void}){
+  const chapterLimit=useCinematicFilmLimit()
   const [mode,setMode]=useState(film.shots.some(s=>s.action.trim())?'refine':'new')
   const [count,setCount]=useState(6)
   const [target,setTarget]=useState<number|undefined>()
@@ -246,7 +248,7 @@ export function Director({film,open}:{film:Project;open:(p:Project)=>void}){
         {!refine&&<>
           <select className={button+' bg-white'} aria-label="Target film length" value={target??''} onChange={e=>setTarget(e.target.value?Number(e.target.value):undefined)}>
             <option value="">Choose shot count</option>
-            {[30,60,90,120,180].map(n=><option key={n} value={n}>{n<60?`${n} seconds`:`${n/60} min film`}</option>)}
+            {[30,60,90,120,180,300,600,900].filter(n=>n<=chapterLimit).map(n=><option key={n} value={n}>{n<60?`${n} seconds`:`${n/60} min film`}</option>)}
           </select>
           <select className={button+' bg-white'} aria-label="Shot pacing" value={pacing} onChange={e=>setPacing(e.target.value as typeof pacing)}><option value="balanced">Balanced pacing</option><option value="long_takes">Long cinematic takes</option><option value="quick_cuts">Quick action cuts</option></select>
           {target==null&&<select className={button+' bg-white'} aria-label="Sequence length" value={count} onChange={e=>setCount(Number(e.target.value))}>

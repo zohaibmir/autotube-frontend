@@ -1,5 +1,5 @@
 import { useGuidePanel } from './FilmGuide'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import apiClient from '@api/client'
 import { useAuthStore } from '@store/auth'
@@ -55,20 +55,39 @@ function ReferenceList({film,index,row}:{film:Project;index:number;row:Row}){
   </div>
 }
 
-export function Picture({id,label}:{id:string;label:string}){
+export function Picture({id,label,priority=true,retryable=false}:{id:string;label:string;priority?:boolean;retryable?:boolean}){
   const owner=useAuthStore(s=>s.user?.id)
-  const [url,setUrl]=useState('')
-  const image=useQuery({queryKey:['frame',owner,id],retry:false,staleTime:Infinity,
-    queryFn:async()=>(await apiClient.get<Blob>(path+'/'+id,{responseType:'blob'})).data})
+  const host=useRef<HTMLSpanElement>(null)
+  const [visible,setVisible]=useState(priority)
+  const [preview,setPreview]=useState<{blob:Blob;url:string}>()
+  const [badImage,setBadImage]=useState(false)
+  useEffect(()=>{
+    if(priority){setVisible(true);return}
+    const element=host.current
+    if(!element)return
+    const observer=new IntersectionObserver(entries=>{
+      if(entries.some(entry=>entry.isIntersecting)){setVisible(true);observer.disconnect()}
+    },{rootMargin:'200px'})
+    observer.observe(element)
+    return ()=>observer.disconnect()
+  },[id,priority])
+  const image=useQuery({queryKey:['frame',owner,id],enabled:visible,retry:false,staleTime:Infinity,
+    refetchOnWindowFocus:false,
+    queryFn:async({signal})=>(await apiClient.get<Blob>(path+'/'+id,{responseType:'blob',signal})).data})
   useEffect(()=>{
     if(!image.data)return
     const src=URL.createObjectURL(image.data)
-    setUrl(src)
+    setPreview({blob:image.data,url:src})
+    setBadImage(false)
     return ()=>URL.revokeObjectURL(src)
   },[image.data])
-  if(image.isError)return <span>Unavailable</span>
-  // Absolute fill: a portrait frame's natural height must not grow a grid or flex box and get clipped.
-  return url?<span className="relative block h-full w-full"><img className="absolute inset-0 h-full w-full object-contain" src={url} alt={label}/></span>:<span>Loading…</span>
+  const url=preview?.blob===image.data?preview?.url:undefined
+  return <span ref={host} className="relative block h-full w-full">
+    {image.isError||badImage?<span role="alert" className="grid h-full place-items-center text-xs">
+      Could not load {label}.
+      {retryable&&<button type="button" className="underline" onClick={event=>{event.stopPropagation();setBadImage(false);void image.refetch()}}>Retry {label}</button>}
+    </span>:url?<img className="absolute inset-0 h-full w-full object-contain" src={url} alt={label} onError={()=>setBadImage(true)}/>:<span role="status">Loading artwork…</span>}
+  </span>
 }
 
 type Props={film:Project;index:number;select:(i:number)=>void;approve:(frame:string)=>void}
@@ -90,6 +109,7 @@ function ReviewBoard({film,index,select,approve}:Props){
   const [error,setError]=useState('')
   const [playing,play]=useState(false)
   const [ready,setReady]=useState('')
+  const [confirmation,setConfirmation]=useState<string>()
   const content=filmCreativeKey(film)
   useEffect(()=>{
     play(false)
@@ -123,7 +143,8 @@ function ReviewBoard({film,index,select,approve}:Props){
   if(!data||!row||ready!==content)return <p role="status">Checking storyboard references…</p>
   async function generate(){
     if(!data||!row||busy)return
-    if(!confirm('Generate one image for '+data.credits+' credits? '+(data.byok?'Your OpenAI account will also be billed.':'')+' No video will be generated.'))return
+    if(confirmation!==content+':'+index+':'+row.signature)return
+    setConfirmation(undefined)
     setBusy(true);setError('')
     try {
       const result=await apiClient.post<{id:string}>(path+'/generate',{
@@ -168,14 +189,14 @@ function ReviewBoard({film,index,select,approve}:Props){
         const id=r.approved?film.shots[i].frame:r.takes[0]
         return <button key={i} aria-pressed={i===index} className={'w-32 shrink-0 rounded-lg border p-1 '+(i===index?'border-amber-600 bg-amber-50':'')} onClick={()=>jump(i)}>
           <div className="grid h-20 place-items-center overflow-hidden rounded bg-slate-900 text-xs text-white">
-            {id?<Picture key={id} id={id} label={'Shot '+(i+1)+' artwork'}/>:<span>{film.shots[i].seconds}s</span>}
+            {id?<Picture key={id} id={id} label={'Shot '+(i+1)+' artwork'} priority={i===index}/>:<span>{film.shots[i].seconds}s</span>}
           </div>
           <span className="text-xs">{i+1} · {r.approved?'Approved':film.shots[i].frame?'Changed':id?'Review':'No frame'}</span>
         </button>
       })}
     </div>
     {previous&&!playing&&<div className="flex flex-wrap items-center gap-3 rounded-lg bg-neutral-50 p-3">
-      {priorId&&<div className="h-28 w-36"><Picture key={priorId} id={priorId} label="Previous shot reference"/></div>}
+      {priorId&&<div className="h-28 w-36"><Picture key={priorId} id={priorId} label="Previous shot reference" retryable/></div>}
       <div className="min-w-40 flex-1">
         <p className="font-medium">From shot {index} to {index+1}</p>
         <p className="text-xs">{changes.length?changes.join(' · ')+' changed':'Same planned cast, location and outfit overrides'}</p>
@@ -184,7 +205,7 @@ function ReviewBoard({film,index,select,approve}:Props){
     </div>}
     <div className="grid gap-4 md:grid-cols-2">
       <div className={'grid place-items-center overflow-hidden rounded-xl bg-slate-950 p-2 text-center text-white '+(film.format==='9:16'?'h-[30rem]':'h-72')}>
-        {chosen?<Picture key={chosen} id={chosen} label="Selected frame"/>:<p>{shot.action||'Add a shot description below.'}</p>}
+        {chosen?<Picture key={chosen} id={chosen} label="Selected frame" retryable/>:<p>{shot.action||'Add a shot description below.'}</p>}
       </div>
       <div className="space-y-3">
         <h3 className="font-semibold">Shot {index+1} · {shot.seconds}s · {film.format}</h3>
@@ -193,16 +214,21 @@ function ReviewBoard({film,index,select,approve}:Props){
         {row.error?<p role="alert">{row.error}</p>:<>
           <p className="text-xs">{row.labels.length?'Reference images · '+row.labels.join(', '):'Text only · No reference images attached'}</p>
           <ReferenceList key={row.signature+':'+index} film={film} index={index} row={row}/>
-          {shot.frame&&!row.approved&&<p className="text-amber-900">The saved frame no longer matches. Review the current references.</p>}
+          {shot.frame&&!row.approved&&<p className="text-amber-900">The saved frame no longer matches. Review the current references. Generate and review a current frame, or continue from a compatible previous take, before approving and rendering.</p>}
           {row.takes.length>1&&<select aria-label="Artwork take" className={btn} value={chosen} onChange={e=>setTake(e.target.value)}>
             {row.takes.map((id,i)=><option value={id} key={id}>Take {row.takes.length-i}{id===shot.frame?' · approved':''}</option>)}
           </select>}
           <div className="flex flex-wrap gap-2">
-            <button className={main} disabled={busy||playing||review.isFetching||!shot.action.trim()} onClick={generate}>{busy?'Generating…':(row.takes.length?'Generate another':'Generate frame')+' · '+data.credits+' credits'}</button>
+            <button className={main} disabled={busy||playing||review.isFetching||!shot.action.trim()} onClick={()=>setConfirmation(content+':'+index+':'+row.signature)}>{busy?'Generating…':(row.takes.length?'Generate another':'Generate frame')+' · '+data.credits+' credits'}</button>
             {chosen&&<button className={btn} disabled={busy||playing||review.isFetching} onClick={()=>approve(chosen===shot.frame?'':chosen)}>{chosen===shot.frame?'Undo approval':'Approve frame'}</button>}
             {previous?.take&&<button className={btn} disabled={busy||playing||review.isFetching} onClick={carryOver}
               title="Seamless continuity: start this shot exactly where the chosen take for the previous shot ends.">Continue from shot {index}’s last frame · free</button>}
           </div>
+          {confirmation===content+':'+index+':'+row.signature&&<div role="group" aria-label="Confirm frame generation" className="space-y-2 rounded-lg border p-3">
+            <p>Generate one image for {data.credits} credits? {data.byok?'Your OpenAI account will also be billed. ':''}No video will be generated.</p>
+            <button className={main} disabled={busy||review.isFetching} onClick={generate}>Confirm frame generation</button>
+            <button className={btn} onClick={()=>setConfirmation(undefined)}>Cancel frame generation</button>
+          </div>}
           <p className="text-xs text-neutral-600">One OpenAI image per request. {data.byok?'Your provider charges apply separately. ':''}Preview is silent. Save to account to keep your selections across devices.</p>
         </>}
         {error&&<p role="alert">{error}</p>}

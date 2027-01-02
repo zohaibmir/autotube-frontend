@@ -39,7 +39,7 @@ function ScreenEditor({film,edit,side}:Props & {side:keyof Pair}){
     <label className="block font-medium">{label} screen
       <select className={field} value={choosing?'library':screen?.kind??''} onChange={e=>choose(e.target.value)}>
         <option value="">None</option><option value="card">{side==='opening'?'Film title':'Title & credits'}</option>
-        {side==='closing'&&<><option value="series">To be continued</option><option value="subscribe">Subscribe</option><option value="plotfinch">Plotfinch · 10s</option></>}
+        {side==='closing'&&<><option value="series">To be continued</option><option value="subscribe">Subscribe</option><option value="plotfinch">Plotfinch · {screen?.kind==='plotfinch'?screen.seconds:10}s</option></>}
         <option value="library">Studio video</option>
       </select>
     </label>
@@ -58,7 +58,7 @@ function ScreenEditor({film,edit,side}:Props & {side:keyof Pair}){
       </label>}
       {choosing&&<button className={button} onClick={()=>setChoosing(false)}>Cancel selection</button>}
     </>}
-    {!choosing&&screen?.kind==='plotfinch'&&<p>Animated logo and plotfinch.com · {vertical?'Vertical':'Widescreen'} · Includes sound</p>}
+    {!choosing&&screen?.kind==='plotfinch'&&<><p>Animated logo and plotfinch.com · {vertical?'Vertical':'Widescreen'} · Includes sound</p><label className="block text-xs">Company outro length<select className={field} aria-label="Closing company outro duration" value={screen.seconds} onChange={event=>put({...screen,seconds:Number(event.target.value)})}><option value={5}>5 seconds · final logo and website</option><option value={10}>10 seconds · full animation</option></select></label></>}
     {!choosing&&screen?.kind==='card'&&<>
       <div className="mx-auto flex w-full flex-col items-center justify-center gap-2 rounded-lg px-3 text-center text-white [overflow-wrap:anywhere]" style={{background:colors[screen.theme][0],aspectRatio:vertical?'9/16':'16/9',maxWidth:vertical?160:360}}>
         <strong>{screen.title.trim()||film.title||'Untitled'}</strong>
@@ -69,7 +69,7 @@ function ScreenEditor({film,edit,side}:Props & {side:keyof Pair}){
       <textarea className={field} aria-label={label+' line'} placeholder={side==='opening'?'One line to set the scene':'Credits or invitation'} maxLength={200} value={screen.line} onChange={e=>put({...screen,line:e.target.value})}/>
       <div className="flex gap-2">
         <select aria-label={label+' style'} className={field+' capitalize'} value={screen.theme} onChange={e=>put({...screen,theme:e.target.value as Screen['theme']})}>{Object.keys(colors).map(k=><option key={k}>{k}</option>)}</select>
-        <select aria-label={label+' duration'} className={field} value={screen.seconds} onChange={e=>put({...screen,seconds:Number(e.target.value)})}>{[3,5,8].map(n=><option key={n} value={n}>{n}s</option>)}</select>
+        <select aria-label={label+' duration'} className={field} value={screen.seconds} onChange={e=>put({...screen,seconds:Number(e.target.value)})}>{[2,3,5,8].map(n=><option key={n} value={n}>{n}s</option>)}</select>
       </div>
     </>}
   </section>

@@ -2,8 +2,15 @@ import { lazy, Suspense, useEffect, type ComponentType } from 'react'
 import { useLocation, useNavigationType } from 'react-router-dom'
 import Navbar from '@components/Navbar'
 
+const creatorRoutes = [
+  '/ai-film-generator', '/youtube-shorts-maker', '/faceless-video-generator',
+  '/compare/plotfinch-vs-ltx-studio', '/compare/plotfinch-vs-invideo',
+  '/gallery', '/gallery/the-last-dragon-mage', '/gallery/the-last-sky-guardian',
+].map(path => ({ path, source: 'src/pages/CreatorPage.tsx', load: () => import('./pages/CreatorPage') }))
+
 export const PUBLIC_PAGES = [
   { path: '/', source: 'src/pages/HomePage.tsx', load: () => import('./pages/HomePage') },
+  ...creatorRoutes,
   { path: '/how-it-works', source: 'src/pages/HowItWorksPage.tsx', load: () => import('./pages/HowItWorksPage') },
   { path: '/pricing', source: 'src/pages/PricingPage.tsx', load: () => import('./pages/PricingPage') },
   { path: '/about', source: 'src/pages/AboutPage.tsx', load: () => import('./pages/AboutPage') },

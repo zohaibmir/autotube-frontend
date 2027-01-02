@@ -153,13 +153,13 @@ export function JobSharePanel({ jobId, manualOnly = false }: { jobId: string; ma
   const usable = (p: SocialConnection) => p.connected && p.active && !p.needs_reconnect
   const busy = (p: string) => isLive(lastPost[p]) || ['published', 'draft', 'unconfirmed'].includes(lastPost[p]?.status ?? '')
 
-  // New video: preselect every usable platform it is not already posted or queued on.
+  // Require explicit selection for shared or inherited destinations.
   useEffect(() => {
     if (!video) return
     setCaptions({})
     setTikTokDirect(false)
     setTikTokApproval(undefined)
-    setSelected(rows.filter((p) => usable(p) && !busy(p.platform) && lastPost[p.platform]?.status !== 'review').map((p) => p.platform))
+    setSelected(rows.filter((p) => usable(p) && !p.shared_destination && !p.inherited && !busy(p.platform) && lastPost[p.platform]?.status !== 'review').map((p) => p.platform))
   }, [video?.key, data?.platforms?.length])
 
   const missing = selected.filter((p) => captions[p] === undefined)
@@ -296,6 +296,9 @@ export function JobSharePanel({ jobId, manualOnly = false }: { jobId: string; ma
                   <p className="text-[12px] text-[#0A0A0A] truncate">
                     {p.label}{p.account_name ? <span className="text-[#A3A3A3]"> · {p.account_name}</span> : null}
                   </p>
+                  {canUse && (p.shared_destination || p.inherited) && <span className="block text-xs text-amber-800">
+                    {p.inherited ? 'Account default' : 'Shared destination'} · Check the account before sharing.
+                  </span>}
                   {p.platform === 'linkedin' && canUse && <span className="block text-xs text-amber-800">{p.destination_kind === "organization" ? "Company Page" : "Personal profile"}</span>}
                   {(canUse || lastPost[p.platform]) && (
                     <LastPost post={lastPost[p.platform]} cancelling={cancel.isPending}

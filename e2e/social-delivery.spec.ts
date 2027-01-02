@@ -38,7 +38,7 @@ test('history distinguishes review, draft and uncertain delivery, with real API 
 
 test('Facebook Page sharing requires explicit mode selection on mobile',async({page})=>{
   await page.setViewportSize({width:390,height:844})
-  const config={platform:'facebook',label:'Facebook Page',account_name:'Test page',connected:true,
+  const config={platform:'facebook',label:'Facebook Page',account_name:'Test page',connected:true,shared_destination:true,
     active:true,available:true,enabled:true,auto_post:false,review_first:false,plan_allowed:true,
     choices:[],method:'oauth',formats:['short','link','story']}
   const changes:unknown[]=[]
@@ -50,6 +50,7 @@ test('Facebook Page sharing requires explicit mode selection on mobile',async({p
     return r.fulfill({json:{ok:true,status:config}})
   })
   await page.goto('/app/settings?tab=social')
+  await expect(page.getByText(/This destination is linked in more than one place/)).toBeVisible()
   await page.getByRole('button',{name:'Facebook Page settings'}).click({timeout:8000})
   const modes=page.getByRole('combobox',{name:'Facebook Page sharing mode'})
   await expect(modes).toHaveValue('manual')
@@ -76,7 +77,7 @@ test('TikTok Direct Post requires video-specific privacy and consent', async ({p
     return route.fulfill({json:{
       ok:true,ready:true,channel_slug:'film-channel',posts:[],caption_limits:{tiktok:2200},
       videos:[{key:'main',label:'Film',kind:'short',title:'Test film',available:true,youtube_url:''}],
-      platforms:[{platform:'tiktok',label:'TikTok',account_name:'Test creator',connected:true,
+      platforms:[{platform:'tiktok',label:'TikTok',account_name:'Test creator',connected:true,shared_destination:true,
         active:true,enabled:true,available:true,needs_reconnect:false,plan_allowed:true,formats:['short']}],
     }})
   })
@@ -93,6 +94,10 @@ test('TikTok Direct Post requires video-specific privacy and consent', async ({p
   await page.goto('/app/jobs/tiktok-demo')
   const share = page.getByRole('region',{name:'Share to social'})
   await expect(share).toBeVisible()
+  await expect(share.getByText(/Shared destination/)).toBeVisible()
+  const destination = share.getByRole('checkbox', {name:'Post to TikTok'})
+  await expect(destination).not.toBeChecked()
+  await destination.check()
   await share.getByLabel('TikTok delivery').selectOption('direct')
   const post = share.getByRole('button',{name:'Post to 1 platform'})
   await expect(post).toBeDisabled()

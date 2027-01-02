@@ -4,6 +4,7 @@ import CameraControls, {type Blocking} from './CameraControls'
 import CinematicProps from './CinematicProps'
 import CharacterContinuity from './CharacterContinuity'
 import {SeriesCover} from './SeriesCover'
+import SeriesExport from './SeriesExport'
 import {ReviewPage} from './CinematicReviewLinks'
 import ShotDialogue, {slowVoice} from './ShotDialogue'
 import ShotSuggestion from './ShotSuggestion'
@@ -11,7 +12,7 @@ import { FilmGuide, GuideContext, useFilmGuide } from './FilmGuide'
 import FilmTimeline from './FilmTimeline'
 import FilmReview from './FilmReview'
 import SampleFilms from './SampleFilms'
-import AnimationPanel, { useCinematicAccess, useCinematicDurations } from './AnimationPanel'
+import AnimationPanel, { useCinematicAccess, useCinematicDurations, useCinematicFilmLimit } from './AnimationPanel'
 import VisualBoard from './VisualBoard'
 import StoryGrid from './StoryGrid'
 import { Checkpoints, Director, FilmBible, AccountDraft } from './FilmTools'
@@ -243,6 +244,7 @@ export default function CinematicPage() {
 }
 
 function Editor({storage,legacy}:{storage:string;legacy:string}) {
+  const chapterLimit=useCinematicFilmLimit()
   const access=useCinematicAccess()
   const studio=!!access?.studio
   const locked=!!access&&!access.studio
@@ -441,7 +443,9 @@ function Editor({storage,legacy}:{storage:string;legacy:string}) {
       <section className="app-surface rounded-xl p-3 space-y-2" aria-label="Series library">
         <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Series library</h2>{!current.series_id&&<button className={button} onClick={()=>edit({series_id:crypto.randomUUID(),series_title:current.title||'Untitled series',episode_number:1})}>Create series from this film</button>}</div>
         {current.series_id&&<div className="grid gap-2 sm:grid-cols-2"><label>Series name<input className={field} value={current.series_title??''} maxLength={200} onChange={e=>save(projects.map(p=>p.series_id===current.series_id?{...p,series_title:e.target.value}:p))}/></label><label>Episode number<input className={field} type="number" min={1} max={9999} value={current.episode_number??1} onChange={e=>edit({episode_number:Math.max(1,Math.min(9999,Math.trunc(Number(e.target.value))||1))})}/></label></div>}
+        {current.series_id&&<button className={button} onClick={()=>edit({series_id:crypto.randomUUID(),series_title:(current.series_title||current.title||'Untitled series').slice(0,180)+' · New series',episode_number:1})}>Move this draft to a new series</button>}
         {current.series_id&&<SeriesCover key={current.series_id} series={current.series_id} frame={active.frame}/>}
+        {studio&&current.series_id&&<SeriesExport key={owner+':'+current.series_id} film={current} saved={confirmed.current.get(current.id)===filmContentKey(current)}/>}
         {[...seriesGroups].map(([id,episodes])=><details key={id} open={id===current.series_id} className="rounded-lg border p-3">
           <summary className="cursor-pointer font-medium">{episodes[0].series_title||'Untitled series'} <span className="text-xs font-normal text-neutral-500">· {episodes.length} {episodes.length===1?'episode':'episodes'}</span></summary>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">{[...episodes].sort((a,b)=>(a.episode_number??1)-(b.episode_number??1)).map(p=><button key={p.id} className={button+' text-left'} disabled={p.id===current.id} onClick={()=>{save([p,...projects.filter(item=>item.id!==p.id)]);select(0)}}><strong>Episode {p.episode_number??1} · {p.title}</strong><span className="block text-xs text-neutral-500">{p.shots.length} shots · {p.cloud_revision!=null?'Account draft':'Local draft'}</span></button>)}</div>
@@ -523,11 +527,12 @@ function Editor({storage,legacy}:{storage:string;legacy:string}) {
     {!locked&&<FilmBible key={"FilmBible-"+current.id} film={current} apply={reference_version=>save(latest.current.map(p=>p.id===current.id?{...p,reference_version}:p))}/> }
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-base font-semibold">Storyboard · {shots.length} {shots.length===1?'shot':'shots'} · {time(duration)}</h2>
-      <button className={button+' flex items-center gap-1'} title="Adds a shot after the selected shot" disabled={duration+active.seconds>180||shots.length>=180}
+      <button className={button+' flex items-center gap-1'} title="Adds a shot after the selected shot" disabled={shots.length>=180}
         onClick={()=>{edit({shots:[...shots.slice(0,index+1),{...shot(),seconds:active.seconds,scene:active.scene??''},...shots.slice(index+1)]}); select(index+1)}}><Plus size={16}/>Add shot</button>
     </div>
-    {duration>180&&<p role="alert" className="rounded-lg bg-amber-50 p-3 text-amber-900">This draft is over the three minute export limit. Shorten it before generating video.</p>}
-    {!locked&&duration<180&&<ShotSuggestion film={current} mode="next" index={shots.length-1}
+    <p className="text-xs text-neutral-600">One chapter can contain up to 180 shots. Another chapter is optional. Current server render/export limit: {time(chapterLimit)}; longer drafts can be edited and saved for planning.</p>
+    {duration>chapterLimit&&<p role="alert" className="rounded-lg bg-amber-50 p-3 text-amber-900">This draft exceeds the current {time(chapterLimit)} chapter render/export limit. You can keep editing; shorten it or move a scene to an optional next chapter before generating video.</p>}
+    {!locked&&duration<chapterLimit&&<ShotSuggestion film={current} mode="next" index={shots.length-1}
       apply={next=>{edit({shots:[...shots,{...shot(),...next}]});select(shots.length)}}/>}
     <div role="group" aria-label="Storyboard view" className="flex flex-wrap gap-2">
       <button className={button} aria-pressed={storyView==='timeline'} onClick={()=>setStoryView('timeline')}>Timeline</button>
@@ -604,14 +609,30 @@ function Editor({storage,legacy}:{storage:string;legacy:string}) {
           })}
           {index>0 && <button className="text-xs underline" onClick={()=>update({castIds:shots[index-1].castIds??[],outfits:shots[index-1].outfits??{}})}>Copy previous shot’s cast</button>}
         </fieldset>}
-        <label className="block">Action<textarea aria-label="Action" className={field} value={active.action} onChange={e=>update({action:e.target.value})}/></label>
+        <label className="block">Action<textarea aria-label="Action" aria-describedby="shot-action-help" className={field} maxLength={3000} placeholder="Who is where, what changes, and where the shot ends" value={active.action} onChange={e=>update({action:e.target.value})}/></label>
+        <p id="shot-action-help" className="text-xs text-neutral-600">Describe one filmable action with starting positions and an ending pose. Keep talking characters visible. Put their actual words in Spoken line below, not here.</p>
+        {!locked&&<ShotSuggestion key={current.id+':'+index+':action'} film={current} index={index} mode="action" apply={update}/>}
+        <details className="rounded-lg border p-3 text-xs text-neutral-600"><summary className="cursor-pointer font-medium">Help writing this shot</summary>
+          <ul className="mt-2 list-disc space-y-1 pl-4">
+            <li>Action: one believable change, no duplicate characters or unexplained entrances.</li>
+            <li>Opening / ending state: who stands where, which hand holds a prop, and how the next shot connects.</li>
+            <li>Framing: shot size and which side each character occupies. A side-on two-shot can keep both speakers visible.</li>
+            <li>Camera movement: one feasible move, or locked-off. Request one continuous take, no cuts when needed.</li>
+            <li>Lens / lighting / focus: establish the visual look; keep it consistent with adjacent shots.</li>
+            <li>Sound direction: ambience, relative loudness, voice delivery and whether music is wanted. Silence is valid.</li>
+            <li>Spoken line: exact dialogue with the correct speaker and a natural reply. Keep lines short enough for the shot length.</li>
+            <li>Native voice directions guide delivery but do not guarantee a fixed voice. Review the actual audio before selecting a take.</li>
+          </ul>
+        </details>
         <details className="rounded-lg border border-neutral-200 p-3"><summary className="cursor-pointer font-medium">Action continuity · start and end</summary>
           <label className="block mt-2">Opening state<textarea className={field} maxLength={400} value={active.start_state??''} onChange={e=>update({start_state:e.target.value})}/></label>
           {index>0&&shots[index-1].end_state&&<button className={button} onClick={()=>update({start_state:shots[index-1].end_state})}>Copy previous ending</button>}
           <label className="block mt-2">Ending state<textarea className={field} maxLength={400} value={active.end_state??''} onChange={e=>update({end_state:e.target.value})}/></label>
         </details>
         <CameraControls key={current.id+':'+index} shot={active} update={update} actors={cast.members.filter(m=>assigned.includes(m.id)).map(m=>({id:m.id,name:library.data?.find(p=>p.id===m.id)?.profile_name??'Character'}))}/>
-        <label className="block">Sound direction<input className={field} value={active.sound} onChange={e=>update({sound:e.target.value})}/></label>
+        <label className="block">Sound direction<textarea aria-label="Sound direction" className={field} aria-describedby="shot-sound-help" maxLength={1500} placeholder="Quiet train hum below clear voices; soft footsteps after the reply. No score." value={active.sound} onChange={e=>update({sound:e.target.value})}/></label>
+        <p id="shot-sound-help" className="text-xs text-neutral-600">Add ambience, sound effects, relative volume, pauses and voice delivery. Example: quiet wheels below normal conversational voices; no loud brakes or extra speech. Actual dialogue belongs in Spoken line. Editing sound requires a new native-audio take, not a new visual frame.</p>
+        {!locked&&<ShotSuggestion key={current.id+':'+index+':sound'} film={current} index={index} mode="sound" apply={update}/>}
         <ShotDialogue shot={active} preferred={assigned} update={update}
           speakers={cast.members.flatMap(m=>{const p=voiceProfiles.find(v=>v.id===m.id);return p?[{id:p.id,name:p.name,slow:slowVoice('Voice direction: '+(m.voice_direction?.trim()||p.direction))}]:[]})}/>
         <label className="block">Shot length<select className={field} value={active.seconds} onChange={e=>update({seconds:Number(e.target.value)})}>{lengths.map(n=><option key={n} value={n}>{n} seconds{modelDurations&&!modelDurations.includes(n)?" · incompatible with default model":""}</option>)}</select></label>

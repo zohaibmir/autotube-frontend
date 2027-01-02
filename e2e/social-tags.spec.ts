@@ -352,10 +352,13 @@ for (const decision of ['unset', 'granted', 'denied', 'stale', 'malformed', 'una
     const decided = decision === 'granted' || decision === 'denied'
     try {
       await page.goto('/', { waitUntil: 'commit' })
-      await expect(page.locator('[data-consent-banner]')).toHaveCount(1)
+      // Public configuration resolves after hydration. The inline bootstrap
+      // records prior choices without rendering an interactive banner yet.
+      await expect(page.locator('body')).toBeAttached()
+      expect(await page.locator('html').evaluate(el => el.hasAttribute('data-consent-decided'))).toBe(decided)
+      await expect(page.locator('[data-consent-banner]')).toHaveCount(0)
       await expect(page.locator('h1')).toBeVisible()
-      if (decided) await expect(banner).toBeHidden()
-      else await expect(banner).toBeVisible()
+      await expect(banner).toBeHidden()
     } finally {
       releaseScripts()
     }
@@ -394,7 +397,7 @@ test('slow first navigation keeps site navigation visible while the next page lo
   } finally {
     release()
   }
-  await expect(page.getByRole('heading', { name: 'Your AI video studio for YouTube.' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Make AI films, shot by shot.' })).toBeVisible()
 })
 
 test('hydration and client navigation replace metadata without stale tags', async ({ page }) => {
@@ -555,5 +558,38 @@ test('private routes load on demand and unauthenticated workspaces still redirec
       await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible()
     }
     await expect(page.locator('head meta[name="robots"]')).toHaveAttribute('content', 'noindex, nofollow')
+  }
+})
+
+test('creator pages and film previews work on phones', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 812 })
+  const media: string[] = []
+  page.on('request', request => {
+    if (request.resourceType() === 'media') media.push(request.url())
+  })
+  await page.goto('/', { waitUntil: 'networkidle' })
+  const essential = page.getByRole('button', { name: 'Essential only' })
+  if (await essential.isVisible()) await essential.click()
+  expect(media).toHaveLength(0)
+  await page.getByRole('button', { name: /Play 18s preview/ }).click()
+  const player = page.locator('main video')
+  await expect(player).toHaveAttribute('controls', '')
+  if (await player.evaluate((v: HTMLVideoElement) => v.canPlayType('video/mp4; codecs="avc1.42E01E"'))) {
+    await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0)
+  }
+  await page.getByText('Watch film previews', { exact: false }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('AI film gallery')
+  const pages = await page.locator('main a').evaluateAll(links => links.map(link => link.getAttribute('href')!))
+  expect(new Set(pages).size).toBe(7)
+  for (const path of pages) {
+    await page.goto(path, { waitUntil: 'networkidle' })
+    await expect(page.locator('h1')).toHaveCount(1)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(320)
+    if (path.startsWith('/gallery/')) {
+      await expect(player).toHaveAttribute('preload', 'none')
+      const src = await player.getAttribute('src')
+      expect((await page.request.get(src!)).headers()['content-type']).toContain('video/mp4')
+      if (origin) expect(await page.locator('script[type="application/ld+json"]').first().textContent()).toContain(origin + src)
+    }
   }
 })

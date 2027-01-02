@@ -4,6 +4,7 @@ import apiClient from '@api/client'
 import {useAuthStore} from '@store/auth'
 import {filmCreativeKey} from './filmInputs'
 import type {Project} from './CinematicPage'
+import {useCinematicFilmLimit} from './AnimationPanel'
 
 const path='/api/cinematic/animation/retake'
 const button='rounded-lg border border-neutral-300 px-3 py-2 text-sm disabled:opacity-50'
@@ -41,9 +42,10 @@ export default function RetakeControls({film,index,onCreated}:{film:Project;inde
 }
 
 export function ExtendControls({film,index,onCreated}:{film:Project;index:number;onCreated?:(id:string)=>void}){
+  const chapterLimit=useCinematicFilmLimit()
   const owner=useAuthStore(s=>s.user?.id)
   const cache=useQueryClient()
-  const max=Math.min(19,30-film.shots[index].seconds,180-film.shots.reduce((sum,s)=>sum+s.seconds,0))
+  const max=Math.min(19,30-film.shots[index].seconds,chapterLimit-film.shots.reduce((sum,s)=>sum+s.seconds,0))
   const [length,setLength]=useState(Math.min(4,Math.max(2,max)))
   const [prompt,setPrompt]=useState('')
   const [rights,setRights]=useState(false)

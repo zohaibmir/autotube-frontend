@@ -17,6 +17,7 @@ const COLUMNS = [
     heading: 'Product',
     links: [
       { label: 'How it works', to: '/how-it-works' },
+      { label: 'Film gallery', to: '/gallery' },
       { label: 'Publishing & sharing', to: '/how-it-works#publishing' },
       { label: 'Pricing', to: '/pricing' },
       { label: 'Free SEO Analyzer', to: '/tools/seo-analyzer' },

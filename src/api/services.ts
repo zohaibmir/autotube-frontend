@@ -1265,6 +1265,7 @@ export interface SocialConnection extends SocialProvider {
   review_first?: boolean
   active: boolean
   inherited: boolean
+  shared_destination?: boolean
   account_name: string
   avatar_url: string
   stories_enabled: boolean

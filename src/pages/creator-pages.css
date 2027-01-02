@@ -1,0 +1,15 @@
+.creator-page { background: #fbfaf7; color: #172a32; padding: 60px 0; }
+.creator-page .site-container { max-width: 990px; }
+.creator-page h1 { font-size: clamp(2.4rem, 6vw, 4.8rem); line-height: 1.05; font-weight: 700; text-wrap: balance; }
+.creator-page p { max-width: 68ch; margin: 12px 0 22px; line-height: 1.65; }
+.creator-page .creator-label { color: #005989; text-transform: uppercase; letter-spacing: .1em; font-weight: 700; font-size: 13px; }
+.creator-page .creator-lead { font-size: 1.2rem; }
+.creator-page h2 { font-size: 1.7rem; font-weight: 650; margin: 36px 0 8px; line-height: 1.2; }
+.creator-page h3 { font-weight: 650; font-size: 1.15rem; }
+.creator-page ol { list-style: decimal; padding: 16px 0 0 24px; }
+.creator-page a:not(.public-primary-action) { color: #005989; text-decoration: underline; text-underline-offset: 4px; }
+.creator-page video { width: 100%; max-height: 64vh; background: #10232b; object-fit: contain; }
+.creator-gallery { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,310px),1fr)); gap: 26px; }
+.creator-gallery img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; }
+.creator-gallery h2 { margin-top: 16px; }
+.creator-page nav { display: flex; gap: 20px; flex-wrap: wrap; border-top: 1px solid #ccc; padding-top: 28px; margin-top: 48px; }

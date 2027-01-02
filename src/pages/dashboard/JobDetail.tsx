@@ -89,6 +89,14 @@ function YouTubeStatusControl({ query, videoId }: {
 
 function RenderPreview({ jobId, isPreview }: { jobId: string; isPreview: boolean }) {
   const preview = useMutation({ mutationFn: () => jobsApi.previewUrl(jobId) })
+  const download = useMutation({
+    mutationFn: () => jobsApi.previewUrl(jobId),
+    onSuccess: link => {
+      const url = new URL(link, window.location.origin)
+      url.searchParams.set('download', 'true')
+      window.location.assign(url.href)
+    },
+  })
   return (
     <section className="bg-white border border-[#E5E5E5] rounded-md p-5 space-y-3">
       <h2 className="text-sm font-semibold">Video preview</h2>
@@ -96,6 +104,11 @@ function RenderPreview({ jobId, isPreview }: { jobId: string; isPreview: boolean
       <button className="text-sm underline" disabled={preview.isPending} onClick={() => preview.mutate()}>
         {preview.isPending ? 'Opening preview…' : preview.data ? 'Refresh playback link' : 'Watch preview'}
       </button>
+      <button type="button" className="ml-4 min-h-11 text-sm font-medium underline disabled:opacity-50"
+        disabled={download.isPending} onClick={() => download.mutate()}>
+        {download.isPending ? 'Preparing download…' : 'Download MP4'}
+      </button>
+      {download.isError && <p role="alert">{apiErrorMessage(download.error, 'Could not prepare your download.')}</p>}
       {preview.isError && <p role="alert">{apiErrorMessage(preview.error, 'Could not open this preview.')}</p>}
     </section>
   )
@@ -776,10 +789,10 @@ export default function JobDetail() {
             )}
 
             {jobId && !isShort && (job.status === 'ready' || job.status === 'done') && (
-              <RenderPreview key={jobId} jobId={jobId} isPreview={job.job_kind === 'preview'} />
+              <RenderPreview key={`RenderPreview-${jobId}`} jobId={jobId} isPreview={job.job_kind === 'preview'} />
             )}
             {jobId && companions && <CompanionShortsPanel jobId={jobId} details={companions} />}
-            {jobId && showPublication && <JobPublicationPanel key={jobId} jobId={jobId}
+            {jobId && showPublication && <JobPublicationPanel key={`JobPublicationPanel-${jobId}`} jobId={jobId}
               query={publication} channels={connectedChannels} defaultChannel={preferredChannel} />}
             {isShort && readyToUpload && connectedChannels.length === 0 && (
               <Link className="text-sm underline" to="/app/channels">Connect YouTube to publish this video</Link>
@@ -866,7 +879,7 @@ export default function JobDetail() {
                 <YouTubeStatusControl query={youtubeStatus} videoId={job.youtube_id} />
               </section>
             )}
-            {jobId && (job.status === 'ready' || job.status === 'done') && <JobSharePanel key={jobId} jobId={jobId} />}
+            {jobId && (job.status === 'ready' || job.status === 'done') && <JobSharePanel key={`JobSharePanel-${jobId}`} jobId={jobId} />}
           </div>
 
           {/* Right sidebar: Details + Actions */}
